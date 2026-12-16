@@ -815,7 +815,11 @@ pub fn render_tokens(toks: &[Token]) -> String {
                 || t.is_sym(')')
                 || t.is_sym(',')
                 || t.is_sym('.')
-                || (t.is_sym('(') && matches!(pv.kind, TokKind::Word));
+                || (t.is_sym('(') && matches!(pv.kind, TokKind::Word))
+                // `<>`, `>=`, `<=`, `!=` kommen als einzelne Zeichen
+                || (["<", ">", "!"].contains(&pv.text.as_str())
+                    && pv.kind == TokKind::Sym
+                    && (t.is_sym('>') || t.is_sym('=')));
             if !glue {
                 s.push(' ');
             }
@@ -1268,6 +1272,13 @@ mod tests {
         assert_eq!(p.views.len(), 1);
         assert_eq!(p.views[0].name, "V");
         assert_eq!(p.views[0].body[0].text, "SELECT");
+        let v =
+            parse("USE D\nGO\nCREATE VIEW dbo.W AS SELECT a FROM t WHERE a <> 1 AND b >= 2\nGO\n");
+        assert!(
+            v.views[0].source_sql.contains("a <> 1 AND b >= 2"),
+            "{}",
+            v.views[0].source_sql
+        );
     }
 
     #[test]

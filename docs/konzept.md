@@ -273,6 +273,42 @@ Prompt-Aufbau je Objekt:
 
 Vor dem Senden prüft maigrate die LLM-Ausgabe: Sie muss mit `REPLACE VIEW <db>.<name>` beginnen, mit genau dem Zielnamen. Eine falsche Antwort zählt als Fehlversuch und geht mit dieser Meldung zurück ans LLM.
 
+## Regelwerk
+
+Die Übersetzungsregeln stehen in Dateien, nicht im Code. So lassen sie sich ändern, ohne maigrate neu zu bauen. Im Code bleibt nur der Ablauf.
+
+| Datei | Inhalt |
+|---|---|
+| `rules.toml` | Typ-Mapping, Defaults von Spalten, Collation-Regel, Reihenfolge der PI-Regel, Namensregel (Anhang `_`, Länge), Tabellen-Hints und Funktionen der Views |
+| `reserved_words.txt` | reservierte Wörter, ein Wort pro Zeile |
+| `prompts/system.txt`, `prompts/view_translate.txt`, `prompts/view_repair.txt` | Prompts fürs LLM, Platzhalter `{{source_sql}}`, `{{rule_sql}}`, `{{reasons}}`, `{{context}}`, `{{error}}`, `{{failed_sql}}` |
+
+- maigrate liest die Dateien beim Start aus dem Regel-Ordner (Standard `./rules`, einstellbar mit `[rules] dir` in `maigrate.toml`). Die Konsole zeigt, welche Dateien gelten.
+- Die eingebaute Fassung ist Rückfall. `rules.toml` überlagert sie Schlüssel für Schlüssel, Listen ganz. Die Textdateien ersetzen die eingebaute Fassung ganz.
+- `maigrate rules export --dir rules` schreibt die eingebaute Fassung heraus, als Ausgangspunkt für eigene Regeln.
+- Fest im Code: Text-Typen bekommen immer `CHARACTER SET UNICODE`. Steht `LATIN` oder `CHARACTER SET` in `rules.toml`, bricht maigrate beim Start ab.
+- Keine Skriptsprache, keine Plugins. Funktionsregeln kennen vier Formen: `rename`, `template` mit `{1}`, `{2}` …, `cases` (je nach Wert eines Arguments) und `llm`.
+
+Ausschnitt:
+
+```toml
+[types.varchar]
+sql = "VARCHAR({1})"
+defaults = [1]
+text = true                      # → CHARACTER SET UNICODE, [NOT] CASESPECIFIC
+max = { sql = "VARCHAR(32000)", note = "{dt} → VARCHAR(32000); längere Werte gehen nicht" }
+
+[primary_index]
+order = ["primary_key", "unique_constraint", "unique_index"]
+
+[view.functions.IIF]
+template = "CASE WHEN {1} THEN {2} ELSE {3} END"
+args = 3
+
+[view.functions.CONVERT]
+cases = [{ arg = 3, values = ["104"], template = "TO_CHAR({2}, 'DD.MM.YYYY')" }]
+```
+
 ## Module in `maigrate-core`
 
 | Modul | Aufgabe |

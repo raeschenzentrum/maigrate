@@ -69,6 +69,10 @@ pub struct ViewOutcome {
     pub error: Option<TdError>,
     /// Grund, falls nicht gesendet.
     pub note: Option<String>,
+    /// Sekunden, die das LLM für diese View gebraucht hat (Cache-Treffer fast 0).
+    pub llm_secs: f64,
+    /// Aufrufe ans LLM für diese View (Übersetzung und Reparaturen).
+    pub llm_requests: u32,
 }
 
 /// Optionen für [`deploy`].
@@ -574,7 +578,8 @@ pub fn deploy(
 }
 
 /// Teradata-Fehler, die das LLM nicht beheben kann: Objekt fehlt.
-const NOT_REPAIRABLE: &[u32] = &[3802, 3807];
+/// 5315: Rechte fehlen (SELECT WITH GRANT OPTION).
+const NOT_REPAIRABLE: &[u32] = &[3802, 3807, 5315];
 
 /// Spielt Views in Abhängigkeitsreihenfolge ein, mit LLM und Reparaturschleife.
 #[allow(clippy::too_many_arguments)]
@@ -625,6 +630,34 @@ fn deploy_views(
         visit(i, tr, &pos, &mut state, &mut order);
     }
 
+    // Views über Datenbanken hinweg: die Datenbank der View braucht SELECT WITH GRANT OPTION
+    // auf die Datenbank, auf die sie verweist (sonst Fehler 5315).
+    let ours: HashSet<String> = tr.databases.iter().map(|d| up(&d.name)).collect();
+    let mut grants: BTreeSet<(String, String)> = BTreeSet::new();
+    for &i in &order {
+        let v = &tr.views[i];
+        for (d, _) in v.table_refs.iter().chain(&v.view_refs) {
+            if !d.eq_ignore_ascii_case(&v.database) && ours.contains(&up(d)) {
+                grants.insert((d.clone(), v.database.clone()));
+            }
+        }
+    }
+    for (from, to) in &grants {
+        let sql = format!(
+            "GRANT SELECT ON {} TO {} WITH GRANT OPTION",
+            ident(from),
+            ident(to)
+        );
+        run(
+            exec,
+            rep,
+            &format!("{to} → {from}"),
+            "GRANT SELECT",
+            sql,
+            dry_run,
+        )?;
+    }
+
     // Views, die schon bestehen, gelten als Grundlage für abhängige Views
     let mut ok_views: HashSet<(String, String)> = existing.clone();
     for i in order {
@@ -640,6 +673,8 @@ fn deploy_views(
             sql: v.sql.clone(),
             error: None,
             note: None,
+            llm_secs: 0.0,
+            llm_requests: 0,
         };
         let blocked = if !v.missing.is_empty() {
             Some(format!("Objekt fehlt im Bestand: {}", v.missing.join(", ")))
@@ -679,7 +714,11 @@ fn deploy_views(
                 rep.views.push(out);
                 continue;
             };
-            match l.translate_view(&v.source_sql, &v.sql, &v.llm_reasons, &context) {
+            let t0 = std::time::Instant::now();
+            let res = l.translate_view(&v.source_sql, &v.sql, &v.llm_reasons, &context);
+            out.llm_secs += t0.elapsed().as_secs_f64();
+            out.llm_requests += 1;
+            match res {
                 Ok(s) => {
                     out.sql = normalize_view_sql(&s);
                     out.origin = "llm".into();
@@ -724,7 +763,11 @@ fn deploy_views(
                 break;
             }
             let l = llm.as_deref_mut().unwrap();
-            match l.repair_view(&v.source_sql, &out.sql, &err.to_string(), &context) {
+            let t0 = std::time::Instant::now();
+            let res = l.repair_view(&v.source_sql, &out.sql, &err.to_string(), &context);
+            out.llm_secs += t0.elapsed().as_secs_f64();
+            out.llm_requests += 1;
+            match res {
                 Ok(s) => {
                     out.sql = normalize_view_sql(&s);
                     out.origin = "llm".into();
