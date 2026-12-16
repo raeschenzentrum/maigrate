@@ -20,15 +20,15 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | O1 | Datenbanken anlegen (`CREATE DATABASE`, Name aus `USE` mit Präfix) | 2 | erledigt (2026-12-16) |
 | O2 | Tabellen | 1 | erledigt (2026-12-16) |
 | O3 | Primary Key und Primary Index | 1 | erledigt (2026-12-16) |
-| O4 | Indizes (USI, NUSI; Filtered Index weglassen) | 3 | offen |
-| O5 | Constraints aus `ALTER TABLE` (PK, FK als Soft-RI, CHECK, DEFAULT) | 3 | offen |
+| O4 | Indizes: USI; NUSI per Schalter `create_nusi`; Filtered Index weglassen | 3 | erledigt (2026-12-16) |
+| O5 | Constraints aus `ALTER TABLE` (PK, Unique, FK als Soft-RI, CHECK, DEFAULT); CHECK mit Funktionen in Stufe 4 | 3 | erledigt (2026-12-16) |
 | O6 | Views | 4 | offen |
 | O7 | Stored Procedures | 5 | offen |
 | O8 | Functions | 5 | offen |
 | O9 | Trigger | 5 | offen |
 | O10 | Synonyme und Sequences | 5 | offen |
 | O11 | DML-Skripte (Updates, Ladeprozesse) | 5 | offen |
-| O12 | Kommentare (`COMMENT ON` aus Kopfkommentar und `MS_Description`) | 3 | offen |
+| O12 | Kommentare: `COMMENT ON` aus `MS_Description`. Kopfkommentar nicht genutzt, er enthält nur Standardtext | 3 | erledigt (2026-12-16) |
 
 ## Frontends
 

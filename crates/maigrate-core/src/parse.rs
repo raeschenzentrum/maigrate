@@ -32,6 +32,14 @@ enum Pending {
         db: Option<String>,
         index: IndexDef,
     },
+    /// `MS_Description` aus `sp_addextendedproperty`.
+    Comment {
+        table: ObjName,
+        db: Option<String>,
+        column: Option<String>,
+        text: String,
+        loc: Loc,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -179,6 +187,13 @@ fn parse_batch(
                 continue;
             }
         }
+        if (p.kw("EXEC") || p.kw("EXECUTE")) && is_extended_property(p) {
+            p.i += 1;
+            if let Some(c) = parse_extended_property(p, db.as_deref(), &loc) {
+                pending.push(c);
+            }
+            continue;
+        }
         if ["INSERT", "UPDATE", "DELETE", "MERGE", "TRUNCATE"]
             .iter()
             .any(|k| p.kw(k))
@@ -259,6 +274,7 @@ fn parse_create_table(p: &mut P, db: Option<&str>) -> Result<Table, String> {
         foreign_keys: Vec::new(),
         checks: Vec::new(),
         indexes: Vec::new(),
+        comment: None,
         loc,
     };
     let mut msgs = Vec::new();
@@ -475,6 +491,7 @@ fn parse_column(p: &mut P) -> Result<(Column, Vec<Constraint>), String> {
         default: None,
         collation: None,
         computed: None,
+        comment: None,
     };
     let mut cons = Vec::new();
     if p.kw("AS") {
@@ -721,6 +738,90 @@ fn is_statement_start(p: &P) -> bool {
     .any(|k| p.kw(k))
 }
 
+// ---------------------------------------------------------------- MS_Description
+
+/// `EXEC [sys].[sp_addextendedproperty] …`
+fn is_extended_property(p: &P) -> bool {
+    let mut j = p.i + 1;
+    let mut last = None;
+    while let Some(t) = p.t.get(j) {
+        if t.is_name() {
+            last = Some(t.text.clone());
+            j += 1;
+            if p.t.get(j).is_some_and(|t| t.is_sym('.')) {
+                j += 1;
+                continue;
+            }
+        }
+        break;
+    }
+    last.is_some_and(|n| n.eq_ignore_ascii_case("sp_addextendedproperty"))
+}
+
+/// Liest die Argumente, benannt (`@name = N'…'`) oder nach Position.
+fn parse_extended_property(p: &mut P, db: Option<&str>, loc: &Loc) -> Option<Pending> {
+    let _ = p.name();
+    const ORDER: [&str; 8] = [
+        "@name",
+        "@value",
+        "@level0type",
+        "@level0name",
+        "@level1type",
+        "@level1name",
+        "@level2type",
+        "@level2name",
+    ];
+    let mut args: HashMap<String, String> = HashMap::new();
+    let mut pos = 0;
+    while !p.at_end() {
+        let mut key = ORDER.get(pos).map(|s| s.to_string());
+        if p.cur()
+            .is_some_and(|t| t.kind == TokKind::Word && t.text.starts_with('@'))
+            && p.peek(1).is_some_and(|t| t.is_sym('='))
+        {
+            key = Some(p.t[p.i].text.to_lowercase());
+            p.i += 2;
+        }
+        let Some(t) = p.cur() else { break };
+        if !(matches!(t.kind, TokKind::Str | TokKind::Ident | TokKind::Num)
+            || t.kind == TokKind::Word)
+        {
+            break;
+        }
+        if let Some(k) = key {
+            args.insert(k, t.text.clone());
+        }
+        p.i += 1;
+        pos += 1;
+        if p.sym(',') {
+            p.i += 1;
+            continue;
+        }
+        break;
+    }
+    let get = |k: &str| args.get(k).map(String::as_str).unwrap_or("");
+    if !get("@name").eq_ignore_ascii_case("MS_Description")
+        || !get("@level1type").eq_ignore_ascii_case("TABLE")
+    {
+        return None;
+    }
+    let schema = get("@level0name");
+    let column = get("@level2type")
+        .eq_ignore_ascii_case("COLUMN")
+        .then(|| get("@level2name").to_owned());
+    Some(Pending::Comment {
+        table: ObjName {
+            database: None,
+            schema: (!schema.is_empty()).then(|| schema.to_owned()),
+            name: get("@level1name").to_owned(),
+        },
+        db: db.map(str::to_owned),
+        column,
+        text: get("@value").to_owned(),
+        loc: loc.clone(),
+    })
+}
+
 // ---------------------------------------------------------------- Auflösen
 
 fn apply_elements(t: &mut Table, elements: Vec<Element>, msgs: &mut Vec<String>) {
@@ -775,6 +876,7 @@ fn resolve(out: &mut Parsed, pending: Vec<Pending>) {
         let (name, db, loc) = match &pd {
             Pending::Alter { table, db, loc, .. } => (table, db, loc.clone()),
             Pending::Index { table, db, index } => (table, db, index.loc.clone()),
+            Pending::Comment { table, db, loc, .. } => (table, db, loc.clone()),
         };
         let Ok(database) = resolve_db(name, db.as_deref()) else {
             out.messages.push(Message::error(
@@ -808,6 +910,27 @@ fn resolve(out: &mut Parsed, pending: Vec<Pending>) {
                 }
             }
             Pending::Index { index, .. } => t.indexes.push(index),
+            Pending::Comment {
+                column: None, text, ..
+            } => t.comment = Some(text),
+            Pending::Comment {
+                column: Some(col),
+                text,
+                loc,
+                ..
+            } => {
+                match t
+                    .columns
+                    .iter_mut()
+                    .find(|c| c.name.eq_ignore_ascii_case(&col))
+                {
+                    Some(c) => c.comment = Some(text),
+                    None => out.messages.push(Message::warn(
+                        Some(loc),
+                        format!("Beschreibung für unbekannte Spalte {col}"),
+                    )),
+                }
+            }
         }
     }
 }
@@ -1072,6 +1195,19 @@ mod tests {
         assert_eq!(t.foreign_keys[0].ref_table.name, "O");
         assert_eq!(t.checks[0].expr, "(R > 0)");
         assert_eq!(t.columns[3].computed.as_deref(), Some("(Id * 2)"));
+    }
+
+    #[test]
+    fn ms_description() {
+        let p = parse(
+            "USE D\nGO\nCREATE TABLE dbo.T (A int)\nGO\n\
+             EXEC sys.sp_addextendedproperty @name=N'MS_Description', @value=N'Kunden', \
+             @level0type=N'SCHEMA', @level0name=N'dbo', @level1type=N'TABLE', @level1name=N'T'\nGO\n\
+             EXEC sp_addextendedproperty N'MS_Description', N'Nummer', N'SCHEMA', N'dbo', N'TABLE', N'T', N'COLUMN', N'A'\nGO\n",
+        );
+        assert!(p.messages.is_empty(), "{:?}", p.messages);
+        assert_eq!(p.tables[0].comment.as_deref(), Some("Kunden"));
+        assert_eq!(p.tables[0].columns[0].comment.as_deref(), Some("Nummer"));
     }
 
     #[test]

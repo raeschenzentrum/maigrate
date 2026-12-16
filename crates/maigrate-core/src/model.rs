@@ -87,6 +87,8 @@ pub struct Column {
     pub collation: Option<String>,
     /// Formel einer berechneten Spalte.
     pub computed: Option<String>,
+    /// Beschreibung aus `MS_Description`.
+    pub comment: Option<String>,
 }
 
 /// Primary Key oder Unique Constraint.
@@ -136,6 +138,8 @@ pub struct Table {
     pub foreign_keys: Vec<ForeignKey>,
     pub checks: Vec<CheckDef>,
     pub indexes: Vec<IndexDef>,
+    /// Beschreibung aus `MS_Description`.
+    pub comment: Option<String>,
     pub loc: Loc,
 }
 

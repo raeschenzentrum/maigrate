@@ -1,9 +1,10 @@
 //! Übersetzung von Datenbanken und Tabellen nach Teradata (regelbasiert).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::Serialize;
 
+use super::extras::{Extra, comment_text, object_name, translate_check};
 use super::names::{check_length, ident, target_name};
 use super::types::{TdType, map_type};
 use crate::config::Config;
@@ -55,9 +56,19 @@ pub struct TargetTable {
     pub body: String,
     /// Spalten in der Zieltabelle (Zielnamen).
     pub columns: Vec<String>,
+    /// Quellspalte (gross) → Zielspalte.
+    pub column_map: BTreeMap<String, String>,
+    /// Indizes, Constraints, Kommentare und Foreign Keys nach dem `CREATE TABLE`.
+    pub extras: Vec<Extra>,
     pub messages: Vec<Message>,
-    /// Teile der Quelltabelle, die erst eine spätere Stufe übersetzt.
+    /// Teile der Quelltabelle, die nicht umgesetzt sind, mit Grund.
     pub deferred: Vec<String>,
+    /// Foreign Keys der Quelle; die Pipeline löst sie auf, wenn alle Tabellen bekannt sind.
+    #[serde(skip)]
+    pub source_fks: Vec<ForeignKey>,
+    /// Spalten des Primary Keys der Quelle.
+    #[serde(skip)]
+    pub source_pk: Vec<String>,
 }
 
 impl TargetTable {
@@ -318,40 +329,143 @@ pub fn translate_table(
         ident(&tname)
     );
 
-    // Später
+    // Stufe 3: Indizes, Constraints, Kommentare
+    let mut extras: Vec<Extra> = Vec::new();
     let mut deferred = Vec::new();
+    let exists = |c: &str| t.column(c).is_some_and(|x| x.computed.is_none());
+    // Spaltenmengen mit eindeutigem Index: PI, PK (wenn nicht PI) und bereits angelegte
+    let set = |c: &[String]| -> Vec<String> {
+        let mut v: Vec<String> = c.iter().map(|x| x.to_uppercase()).collect();
+        v.sort();
+        v
+    };
+    let mut indexed: Vec<Vec<String>> = Vec::new();
+    match &pi {
+        PiChoice::Unique(c, _) | PiChoice::NonUnique(c) => indexed.push(set(c)),
+        PiChoice::None => {}
+    }
+    if !pk_is_pi && !pk_cols.is_empty() {
+        indexed.push(set(&pk_cols));
+    }
     for u in &t.uniques {
-        if !matches!(&pi, PiChoice::Unique(cols, PiSource::Unique(n)) if same_cols(cols, &u.columns) && n == &label(&u.name))
+        if matches!(&pi, PiChoice::Unique(cols, PiSource::Unique(n)) if same_cols(cols, &u.columns) && n == &label(&u.name))
         {
+            continue;
+        }
+        if indexed.contains(&set(&u.columns)) {
             deferred.push(format!(
-                "Unique Constraint {} ({})",
+                "Unique Constraint {} ({}): gleiche Spalten wie PI oder anderer Index, weggelassen",
                 label(&u.name),
                 u.columns.join(", ")
             ));
+            continue;
         }
+        if !u.columns.iter().all(|c| exists(c)) {
+            deferred.push(format!(
+                "Unique Constraint {}: Spalte fehlt",
+                label(&u.name)
+            ));
+            continue;
+        }
+        indexed.push(set(&u.columns));
+        let name = u
+            .name
+            .clone()
+            .unwrap_or_else(|| format!("UQ_{}_{}", tname, extras.len() + 1));
+        extras.push(Extra::Unique {
+            name: object_name(&name),
+            columns: u.columns.iter().map(|c| cname(c)).collect(),
+        });
     }
     for i in &t.indexes {
         if matches!(&pi, PiChoice::Unique(_, PiSource::Index(n)) if n == &i.name) {
             continue;
         }
-        let mut s = format!(
+        let what = format!(
             "{}Index {} ({})",
             if i.unique { "Unique " } else { "" },
             i.name,
             i.columns.join(", ")
         );
         if let Some(f) = &i.filter {
-            s.push_str(&format!(
-                " WHERE {f} – Filtered Index gibt es in Teradata nicht"
+            deferred.push(format!(
+                "{what} WHERE {f}: Filtered Index gibt es in Teradata nicht, weggelassen"
+            ));
+            msgs.push(Message::warn(
+                loc.clone(),
+                format!("Filtered Index {} weggelassen", i.name),
+            ));
+            continue;
+        }
+        if !i.unique && !cfg.target.create_nusi {
+            deferred.push(format!("{what}: NUSI weggelassen ([target] create_nusi)"));
+            continue;
+        }
+        if indexed.contains(&set(&i.columns)) {
+            deferred.push(format!(
+                "{what}: gleiche Spalten wie PI oder anderer Index, weggelassen"
+            ));
+            continue;
+        }
+        if !i.columns.iter().all(|c| exists(c)) {
+            deferred.push(format!("{what}: Spalte fehlt"));
+            continue;
+        }
+        if !i.include.is_empty() {
+            msgs.push(Message::info(
+                loc.clone(),
+                format!(
+                    "Index {}: INCLUDE ({}) gibt es in Teradata nicht, weggelassen",
+                    i.name,
+                    i.include.join(", ")
+                ),
             ));
         }
-        deferred.push(s);
+        indexed.push(set(&i.columns));
+        extras.push(Extra::Index {
+            name: object_name(&i.name),
+            unique: i.unique,
+            columns: i.columns.iter().map(|c| cname(c)).collect(),
+        });
     }
-    for f in &t.foreign_keys {
-        deferred.push(format!("Foreign Key {} → {}", label(&f.name), f.ref_table));
-    }
+    let colmap = |c: &str| exists(c).then(|| cname(c));
     for c in &t.checks {
-        deferred.push(format!("Check {} {}", label(&c.name), c.expr));
+        match translate_check(&c.expr, &colmap) {
+            Ok(expr) => extras.push(Extra::Check {
+                name: c.name.as_deref().map(object_name),
+                expr,
+            }),
+            Err(e) => deferred.push(format!(
+                "Check {} {}: {e} (Stufe 4)",
+                label(&c.name),
+                c.expr
+            )),
+        }
+    }
+    if let Some(text) = &t.comment {
+        let (text, cut) = comment_text(text);
+        if cut {
+            msgs.push(Message::info(
+                loc.clone(),
+                "Kommentar der Tabelle auf 255 Zeichen gekürzt",
+            ));
+        }
+        extras.push(Extra::TableComment { text });
+    }
+    for c in t.columns.iter().filter(|c| c.computed.is_none()) {
+        if let Some(text) = &c.comment {
+            let (text, cut) = comment_text(text);
+            if cut {
+                msgs.push(Message::info(
+                    loc.clone(),
+                    format!("Kommentar der Spalte {} auf 255 Zeichen gekürzt", c.name),
+                ));
+            }
+            extras.push(Extra::ColumnComment {
+                column: cname(&c.name),
+                text,
+            });
+        }
     }
 
     let status = if msgs.iter().any(|m| m.level == Level::Fehler) {
@@ -375,8 +489,16 @@ pub fn translate_table(
         ddl,
         body,
         columns,
+        column_map: t
+            .columns
+            .iter()
+            .map(|c| (c.name.to_uppercase(), cname(&c.name)))
+            .collect(),
+        extras,
         messages: msgs,
         deferred,
+        source_fks: t.foreign_keys.clone(),
+        source_pk: pk_cols.clone(),
     }
 }
 

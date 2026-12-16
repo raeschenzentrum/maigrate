@@ -13,6 +13,7 @@ use serde::Serialize;
 use crate::config::Config;
 use crate::lint::{lint, strip_comments};
 use crate::pipeline::Translation;
+use crate::rules::extras::Extra;
 use crate::rules::names::{MAX_NAME_LEN, ident};
 use crate::rules::table::{Status, TargetTable};
 use crate::td::{Executor, TdError, lit};
@@ -234,34 +235,83 @@ pub fn check(tr: &Translation, cfg: &Config, exec: &mut dyn Executor) -> Result<
             }
         },
     }
+    // Alle Tabellen anlegen, dann die Teile, dann Foreign Keys; am Schluss alles löschen.
+    let mut created: Vec<(&TargetTable, String, String)> = Vec::new();
     for (i, t) in tr.tables.iter().enumerate() {
         let object = format!("{}.{}", t.database, t.name);
         if !sendable(t) {
             rep.skipped.push(object);
             continue;
         }
-        let mut name = format!("C{i:04}_{}", t.name);
-        name = name.chars().take(MAX_NAME_LEN).collect();
+        let name: String = format!("C{i:04}_{}", t.name)
+            .chars()
+            .take(MAX_NAME_LEN)
+            .collect();
         let sql = strip_comments(&t.create_sql(&chk, &name));
-        if run(
-            exec,
-            &mut rep,
-            &object,
-            "CREATE TABLE (Prüfung)",
-            sql,
-            false,
-        )? {
-            run(
-                exec,
-                &mut rep,
-                &object,
-                "DROP TABLE (Prüfung)",
-                format!("DROP TABLE {}.{}", ident(&chk), ident(&name)),
-                false,
-            )?;
+        let sql = sql.trim_end().trim_end_matches(';').to_owned();
+        if run(exec, &mut rep, &object, "CREATE TABLE", sql, false)? {
+            created.push((t, chk.clone(), name));
         }
     }
+    apply_extras(exec, &mut rep, &created, false)?;
+    run(
+        exec,
+        &mut rep,
+        &chk,
+        "DELETE DATABASE",
+        format!("DELETE DATABASE {} ALL", ident(&chk)),
+        false,
+    )?;
     Ok(rep)
+}
+
+/// Legt Indizes, Constraints und Kommentare an, danach die Foreign Keys.
+/// `created`: Tabelle mit Datenbank und Name, unter denen sie angelegt wurde.
+/// Ein Foreign Key wird nur gesendet, wenn auch die Eltern-Tabelle angelegt wurde.
+fn apply_extras(
+    exec: &mut dyn Executor,
+    rep: &mut RunReport,
+    created: &[(&TargetTable, String, String)],
+    dry_run: bool,
+) -> Result<()> {
+    let names: HashMap<(String, String), (String, String)> = created
+        .iter()
+        .map(|(t, d, n)| ((up(&t.database), up(&t.name)), (d.clone(), n.clone())))
+        .collect();
+    let parent = |d: &str, t: &str| -> (String, String) {
+        names
+            .get(&(up(d), up(t)))
+            .cloned()
+            .unwrap_or_else(|| (d.to_owned(), t.to_owned()))
+    };
+    for fk_pass in [false, true] {
+        for (t, d, n) in created {
+            for x in t.extras.iter().filter(|x| x.is_fk() == fk_pass) {
+                let object = format!("{}.{}", t.database, t.name);
+                if let Extra::ForeignKey {
+                    parent_database,
+                    parent_table,
+                    ..
+                } = x
+                    && !names.contains_key(&(up(parent_database), up(parent_table))) {
+                        rep.skipped.push(format!(
+                            "{object}: {} (Eltern-Tabelle nicht angelegt)",
+                            x.label()
+                        ));
+                        continue;
+                    }
+                run(
+                    exec,
+                    rep,
+                    &object,
+                    &x.label(),
+                    x.sql(d, n, &parent),
+                    dry_run,
+                )?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Spielt Datenbanken und Tabellen ein.
@@ -312,9 +362,60 @@ pub fn deploy(
             }
         }
     }
+    // Foreign Keys in maigrate-Datenbanken: vor dem Ersetzen entfernen
+    let mut drop_fks: Vec<(String, String, String)> = Vec::new();
+    let ours_valid: Vec<String> = ours
+        .iter()
+        .filter(|d| existing.get(*d) == Some(&parent))
+        .cloned()
+        .collect();
+    if replace && !ours_valid.is_empty() {
+        let list: Vec<String> = ours_valid.iter().map(|n| lit(n)).collect();
+        let sql = format!(
+            "SELECT DISTINCT TRIM(ChildDB) AS child_db, TRIM(ChildTable) AS child_table, TRIM(IndexName) AS fk_name, TRIM(ParentDB) AS parent_db \
+             FROM DBC.All_RI_ChildrenV WHERE ChildDB IN ({0}) OR ParentDB IN ({0})",
+            list.join(", ")
+        );
+        match exec.exec(&sql)? {
+            Err(e) => conflicts.push(format!("Foreign Keys lesen: {e}")),
+            Ok(rows) => {
+                for r in rows {
+                    let g = |k: &str| r.get(k).cloned().flatten().unwrap_or_default();
+                    let (cdb, ct, n) = (g("child_db"), g("child_table"), g("fk_name"));
+                    if !ours_valid.contains(&up(&cdb)) {
+                        conflicts.push(format!("{cdb}.{ct} verweist mit Foreign Key {n} auf eine maigrate-Datenbank; zuerst dort entfernen"));
+                    } else if n.is_empty() {
+                        conflicts.push(format!(
+                            "Foreign Key ohne Name auf {cdb}.{ct}; von Hand entfernen"
+                        ));
+                    } else {
+                        drop_fks.push((cdb, ct, n));
+                    }
+                }
+            }
+        }
+    }
     if !conflicts.is_empty() {
         rep.aborted = Some(conflicts.join("\n"));
         return Ok(rep);
+    }
+    drop_fks.sort();
+    drop_fks.dedup();
+    for (cdb, ct, n) in &drop_fks {
+        let sql = format!(
+            "ALTER TABLE {}.{} DROP CONSTRAINT {}",
+            ident(cdb),
+            ident(ct),
+            ident(n)
+        );
+        run(
+            exec,
+            &mut rep,
+            &format!("{cdb}.{ct}"),
+            "DROP FOREIGN KEY",
+            sql,
+            dry_run,
+        )?;
     }
 
     if let Err(e) = ensure_parent(exec, cfg, &mut rep, dry_run)? {
@@ -338,7 +439,7 @@ pub fn deploy(
     }
 
     // Tabellen
-    let mut created: Vec<&TargetTable> = Vec::new();
+    let mut created: Vec<(&TargetTable, String, String)> = Vec::new();
     for t in &tr.tables {
         let object = format!("{}.{}", t.database, t.name);
         if !sendable(t) {
@@ -361,12 +462,14 @@ pub fn deploy(
         let sql = strip_comments(&t.create_sql(&t.database, &t.name));
         let sql = sql.trim_end().trim_end_matches(';').to_owned();
         if run(exec, &mut rep, &object, "CREATE TABLE", sql, dry_run)? {
-            created.push(t);
+            created.push((t, t.database.clone(), t.name.clone()));
         }
     }
+    apply_extras(exec, &mut rep, &created, dry_run)?;
 
     if !dry_run {
-        verify(exec, &created, &mut rep)?;
+        let tables: Vec<&TargetTable> = created.iter().map(|(t, _, _)| *t).collect();
+        verify(exec, &tables, &mut rep)?;
     }
     Ok(rep)
 }
@@ -430,6 +533,8 @@ mod tests {
     struct Fake {
         dbs: HashMap<String, String>,
         tables: HashMap<String, BTreeMap<String, Vec<String>>>,
+        /// Foreign Keys: (Kind-Datenbank, Kind-Tabelle, Name)
+        ri: Vec<(String, String, String)>,
         log: Vec<String>,
     }
 
@@ -443,6 +548,23 @@ mod tests {
         fn exec(&mut self, sql: &str) -> Result<Result<Vec<Row>, TdError>> {
             self.log.push(sql.to_owned());
             let u = sql.to_uppercase();
+            if u.contains("FROM DBC.ALL_RI_CHILDRENV") {
+                return Ok(Ok(self
+                    .ri
+                    .iter()
+                    .map(|(d, t, n)| row(&[("child_db", d), ("child_table", t), ("fk_name", n)]))
+                    .collect()));
+            }
+            if u.contains("DROP CONSTRAINT") {
+                self.ri.clear();
+                return Ok(Ok(vec![]));
+            }
+            if u.starts_with("DROP TABLE") && !self.ri.is_empty() {
+                return Ok(Err(TdError {
+                    code: Some(5313),
+                    message: "Referenced table".into(),
+                }));
+            }
             if u.contains("FROM DBC.DATABASESV") {
                 return Ok(Ok(self
                     .dbs
@@ -506,6 +628,11 @@ mod tests {
                     .insert(t.into(), cols);
                 return Ok(Ok(vec![]));
             }
+            if let Some(rest) = u.strip_prefix("DELETE DATABASE ") {
+                let d = rest.split_whitespace().next().unwrap();
+                self.tables.remove(d);
+                return Ok(Ok(vec![]));
+            }
             if let Some(rest) = u.strip_prefix("DROP TABLE ") {
                 let (d, t) = rest.trim().split_once('.').unwrap();
                 self.tables.get_mut(d).map(|m| m.remove(t));
@@ -560,6 +687,28 @@ mod tests {
         let rep3 = deploy(&tr, &cfg, &mut fake, true, false).unwrap();
         assert!(rep3.aborted.is_none());
         assert!(rep3.steps.iter().any(|s| s.action == "DROP TABLE"));
+    }
+
+    #[test]
+    fn replace_entfernt_foreign_keys_zuerst() {
+        let (tr, cfg) = translation("MG_");
+        let mut fake = Fake::default();
+        deploy(&tr, &cfg, &mut fake, false, false).unwrap();
+        fake.ri.push(("MG_DB1".into(), "A".into(), "FK_X".into()));
+        let rep = deploy(&tr, &cfg, &mut fake, true, false).unwrap();
+        assert!(rep.aborted.is_none(), "{:?}", rep.aborted);
+        let pos = |p: &str| fake.log.iter().rposition(|s| s.starts_with(p)).unwrap();
+        assert!(pos("ALTER TABLE MG_DB1.A DROP CONSTRAINT FK_X") < pos("DROP TABLE"));
+        assert!(
+            rep.steps
+                .iter()
+                .all(|s| s.ok || s.object.ends_with("Fehler"))
+        );
+
+        // Verweis aus fremder Datenbank: Abbruch
+        fake.ri.push(("FREMD".into(), "T".into(), "FK_Y".into()));
+        let rep = deploy(&tr, &cfg, &mut fake, true, false).unwrap();
+        assert!(rep.aborted.unwrap().contains("FREMD.T"));
     }
 
     #[test]

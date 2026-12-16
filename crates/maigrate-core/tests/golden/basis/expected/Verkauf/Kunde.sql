@@ -12,3 +12,7 @@ CREATE MULTISET TABLE Verkauf.Kunde
     Guid CHAR(36) CHARACTER SET UNICODE NOT CASESPECIFIC
 )
 UNIQUE PRIMARY INDEX (KundeId);
+CREATE UNIQUE INDEX UX_Kunde_Guid (Guid) ON Verkauf.Kunde;
+ALTER TABLE Verkauf.Kunde ADD CONSTRAINT CK_Kunde_Umsatz CHECK (Umsatz >= (0) AND Kurzname <> '');
+COMMENT ON TABLE Verkauf.Kunde AS 'Kunden des Verkaufs';
+COMMENT ON COLUMN Verkauf.Kunde.Date_ AS 'Erfassungsdatum (Kunde''s Start)';

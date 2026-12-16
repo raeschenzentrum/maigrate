@@ -43,6 +43,8 @@ pub struct Target {
     pub check_perm_space: u64,
     /// Collation der Quelle ohne Unterschied von Gross/Klein, wenn eine Spalte keine `COLLATE`-Angabe hat.
     pub default_case_insensitive: bool,
+    /// Nonunique Indizes (NUSI) anlegen. Standard: nein, sie kosten beim Laden und helfen selten.
+    pub create_nusi: bool,
 }
 
 impl Default for Target {
@@ -56,6 +58,7 @@ impl Default for Target {
             check_database: "MAIGRATE_CHECK".into(),
             check_perm_space: 100_000_000,
             default_case_insensitive: true,
+            create_nusi: false,
         }
     }
 }

@@ -9,7 +9,13 @@ use anyhow::{Context, Result};
 
 use crate::model::{Level, ObjectKind};
 use crate::pipeline::Translation;
+use crate::rules::extras::Extra;
 use crate::rules::table::Status;
+
+/// Eltern-Tabelle unter ihrem Zielnamen.
+fn same_parent(db: &str, t: &str) -> (String, String) {
+    (db.to_owned(), t.to_owned())
+}
 
 /// Dateiname für einen Objektnamen: alles ausser Buchstaben, Ziffern, `_`, `-`, `$`, `#` wird `_`.
 fn file_name(name: &str) -> String {
@@ -47,8 +53,22 @@ pub fn write_output(tr: &Translation, out: &Path) -> Result<()> {
             text.push_str("-- MANUELL: braucht Nacharbeit, siehe bericht.md\n");
         }
         text.push_str(&t.ddl);
+        for x in t.extras.iter().filter(|x| !x.is_fk()) {
+            text.push_str(&x.sql(&t.database, &t.name, &same_parent));
+            text.push_str(";\n");
+        }
         fs::write(&p, text).with_context(|| format!("Datei schreiben: {}", p.display()))?;
     }
+
+    // Foreign Keys zuletzt, weil die Eltern-Tabellen bestehen müssen
+    let mut fks = String::from("-- Foreign Keys (Soft-RI). Erst nach allen Tabellen einspielen.\n");
+    for t in &tr.tables {
+        for x in t.extras.iter().filter(|x| x.is_fk()) {
+            fks.push_str(&x.sql(&t.database, &t.name, &same_parent));
+            fks.push_str(";\n");
+        }
+    }
+    fs::write(sql.join("90_foreign_keys.sql"), fks)?;
 
     fs::write(out.join("bericht.json"), serde_json::to_string_pretty(tr)?)?;
     fs::write(
@@ -153,11 +173,52 @@ pub fn markdown(tr: &Translation) -> String {
                 let _ = writeln!(s, "| {db} | {} | {v} |", k.label());
             }
         }
-        let parts: usize = tr.tables.iter().map(|t| t.deferred.len()).sum();
-        let _ = writeln!(
-            s,
-            "\nDazu kommen {parts} Indizes, Foreign Keys und Checks an den Tabellen (Stufe 3).\n"
-        );
+        let _ = writeln!(s);
+    }
+
+    // Stufe 3: Teile an den Tabellen
+    let mut made: BTreeMap<String, usize> = BTreeMap::new();
+    for x in tr.tables.iter().flat_map(|t| &t.extras) {
+        let k = match x {
+            Extra::Index { unique: true, .. } => "Unique Index (USI)",
+            Extra::Index { .. } => "Nonunique Index (NUSI)",
+            Extra::Unique { .. } => "Unique Constraint",
+            Extra::Check { .. } => "Check Constraint",
+            Extra::TableComment { .. } | Extra::ColumnComment { .. } => "Kommentar",
+            Extra::ForeignKey { .. } => "Foreign Key (Soft-RI)",
+        };
+        *made.entry(k.into()).or_insert(0) += 1;
+    }
+    let mut left: BTreeMap<String, usize> = BTreeMap::new();
+    for d in tr.tables.iter().flat_map(|t| &t.deferred) {
+        // Grund nach dem letzten Doppelpunkt, ohne Einzelheiten
+        let why = d.rsplit(": ").next().unwrap_or(d);
+        let why = why.split(" (").next().unwrap_or(why);
+        let kind = d.split(' ').next().unwrap_or("");
+        let kind = if d.starts_with("Unique Index") {
+            "Unique Index"
+        } else if d.starts_with("Foreign Key") {
+            "Foreign Key"
+        } else if d.starts_with("Unique Constraint") {
+            "Unique Constraint"
+        } else {
+            kind
+        };
+        *left.entry(format!("{kind}: {why}")).or_insert(0) += 1;
+    }
+    if !made.is_empty() || !left.is_empty() {
+        let _ = writeln!(s, "## Indizes, Constraints, Kommentare\n");
+        let _ = writeln!(s, "| Umgesetzt | Anzahl |\n|---|---|");
+        for (k, v) in &made {
+            let _ = writeln!(s, "| {k} | {v} |");
+        }
+        if !left.is_empty() {
+            let _ = writeln!(s, "\n| Nicht umgesetzt | Anzahl |\n|---|---|");
+            for (k, v) in &left {
+                let _ = writeln!(s, "| {k} | {v} |");
+            }
+        }
+        let _ = writeln!(s);
     }
 
     // Umbenennungen
@@ -225,16 +286,17 @@ pub fn markdown(tr: &Translation) -> String {
     let _ = writeln!(s, "## Alle Tabellen\n");
     let _ = writeln!(
         s,
-        "| Tabelle | Status | Primary Index | später |\n|---|---|---|---|"
+        "| Tabelle | Status | Primary Index | Teile | nicht umgesetzt |\n|---|---|---|---|---|"
     );
     for t in &tr.tables {
         let _ = writeln!(
             s,
-            "| {}.{} | {} | {} | {} |",
+            "| {}.{} | {} | {} | {} | {} |",
             t.database,
             t.name,
             status_label(t.status),
             t.primary_index,
+            t.extras.len(),
             t.deferred.len()
         );
     }

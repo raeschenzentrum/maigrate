@@ -24,3 +24,11 @@ ALTER TABLE [dbo].[Kunde] WITH NOCHECK ADD
 GO
 CREATE NONCLUSTERED INDEX [IX_Kunde_Name] ON [dbo].[Kunde] ([Name]) INCLUDE ([Kurzname]) ON [INDEXFG]
 GO
+CREATE UNIQUE NONCLUSTERED INDEX [UX_Kunde_Guid] ON [dbo].[Kunde] ([Guid] ASC) ON [INDEXFG]
+GO
+ALTER TABLE [dbo].[Kunde] ADD CONSTRAINT [CK_Kunde_Umsatz] CHECK ([Umsatz]>=(0) AND [Kurzname]<>N'')
+GO
+EXEC sys.sp_addextendedproperty @name=N'MS_Description', @value=N'Kunden des Verkaufs', @level0type=N'SCHEMA', @level0name=N'dbo', @level1type=N'TABLE', @level1name=N'Kunde'
+GO
+EXEC sys.sp_addextendedproperty @name=N'MS_Description', @value=N'Erfassungsdatum (Kunde''s Start)', @level0type=N'SCHEMA', @level0name=N'dbo', @level1type=N'TABLE', @level1name=N'Kunde', @level2type=N'COLUMN', @level2name=N'Date'
+GO

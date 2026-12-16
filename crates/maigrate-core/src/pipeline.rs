@@ -110,6 +110,7 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
         out_tables.push(translate_table(t, target_db, cfg, &mut renames));
     }
     out_tables.sort_by_key(|a| (a.database.to_uppercase(), a.name.to_uppercase()));
+    resolve_foreign_keys(&mut out_tables);
 
     Ok(Translation {
         source: source.describe(),
@@ -121,4 +122,89 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
         renames,
         messages,
     })
+}
+
+/// Macht aus den Foreign Keys der Quelle Soft-RI-Constraints im Ziel.
+/// Die Eltern-Tabelle muss im Bestand sein und darf nicht `manuell` sein.
+fn resolve_foreign_keys(tables: &mut [TargetTable]) {
+    let key = |db: &str, schema: &str, name: &str| {
+        (
+            db.to_uppercase(),
+            schema.to_uppercase(),
+            name.to_uppercase(),
+        )
+    };
+    let pos: HashMap<(String, String, String), usize> = tables
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (key(&t.source_database, &t.source_schema, &t.source_name), i))
+        .collect();
+
+    for i in 0..tables.len() {
+        let fks = std::mem::take(&mut tables[i].source_fks);
+        for (n, fk) in fks.iter().enumerate() {
+            let child = &tables[i];
+            let pdb = fk
+                .ref_table
+                .database
+                .clone()
+                .unwrap_or_else(|| child.source_database.clone());
+            let psch = fk.ref_table.schema.clone().unwrap_or_else(|| "dbo".into());
+            let label = fk.name.clone().unwrap_or_else(|| "(ohne Name)".into());
+            let Some(&j) = pos.get(&key(&pdb, &psch, &fk.ref_table.name)) else {
+                tables[i].deferred.push(format!(
+                    "Foreign Key {label}: Eltern-Tabelle nicht im Bestand ({})",
+                    fk.ref_table
+                ));
+                continue;
+            };
+            let parent = &tables[j];
+            if parent.status == crate::rules::table::Status::Manuell {
+                tables[i].deferred.push(format!(
+                    "Foreign Key {label}: Eltern-Tabelle braucht Nacharbeit"
+                ));
+                continue;
+            }
+            let parent_cols_src = if fk.ref_columns.is_empty() {
+                parent.source_pk.clone()
+            } else {
+                fk.ref_columns.clone()
+            };
+            let map = |m: &std::collections::BTreeMap<String, String>,
+                       cols: &[String]|
+             -> Option<Vec<String>> {
+                cols.iter()
+                    .map(|c| m.get(&c.to_uppercase()).cloned())
+                    .collect()
+            };
+            let (Some(columns), Some(parent_columns)) = (
+                map(&child.column_map, &fk.columns),
+                map(&parent.column_map, &parent_cols_src),
+            ) else {
+                tables[i]
+                    .deferred
+                    .push(format!("Foreign Key {label}: Spalte fehlt"));
+                continue;
+            };
+            if columns.len() != parent_columns.len() || columns.is_empty() {
+                tables[i]
+                    .deferred
+                    .push(format!("Foreign Key {label}: Spaltenzahl passt nicht"));
+                continue;
+            }
+            let name = crate::rules::extras::object_name(
+                &fk.name
+                    .clone()
+                    .unwrap_or_else(|| format!("FK_{}_{}", child.name, n + 1)),
+            );
+            let extra = crate::rules::extras::Extra::ForeignKey {
+                name,
+                columns,
+                parent_database: parent.database.clone(),
+                parent_table: parent.name.clone(),
+                parent_columns,
+            };
+            tables[i].extras.push(extra);
+        }
+    }
 }
