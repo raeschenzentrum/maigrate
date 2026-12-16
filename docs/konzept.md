@@ -204,7 +204,7 @@ Procedures, die andere Procedures aufrufen, brauchen diese im Ziel. Fehlen sie i
 ### Namen
 
 - Teradata erlaubt Namen bis 128 Zeichen.
-- Reservierte Wörter (z. B. `DATE`, `TITLE`, `YEAR`) prüft maigrate statisch. Treffer bekommen `_` am Ende: `Date` wird `Date_`.
+- Reservierte Wörter (z. B. `DATE`, `TITLE`, `YEAR`) prüft maigrate statisch. Treffer bekommen `_` am Ende: `Date` wird `Date_`. Die Liste stammt aus der Teradata selbst (`SYSLIB.SQLRestrictedWords`, Kategorien R und F, Version 20.00).
 - Jede Umbenennung steht im Bericht und in der Mapping-Datei. Views und Procedures, die das Objekt nutzen, werden angepasst.
 
 ## Anbindung Teradata-MCP-Server

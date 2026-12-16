@@ -1,6 +1,13 @@
 # maigrate
 
-Rust-Projekt. Die Spezifikation folgt.
+Migriert MS-SQL-Skripte nach Teradata. Konzept: `docs/konzept.md`, Todos: `docs/todos.md`.
+
+## Aufbau
+
+- Cargo-Workspace: `crates/maigrate-core` (Backend als Bibliothek), `crates/maigrate-cli` (Binary `maigrate`).
+- Bauen und prüfen: `cargo build`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt`.
+- Aufruf: `cargo run -- translate <zip-oder-verzeichnis> --out <ordner>`.
+- Golden Tests: `crates/maigrate-core/tests/golden/<fall>/` mit `input/` und `expected/`. Nur selbst geschriebene Beispiele, nie Skripte aus Kundenbeständen.
 
 ## Arbeitsweise
 

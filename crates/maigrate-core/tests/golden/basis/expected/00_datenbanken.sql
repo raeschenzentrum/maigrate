@@ -1,0 +1,3 @@
+-- Ziel-Datenbanken. Die Eltern-Datenbank muss bestehen.
+CREATE DATABASE Lager_stage FROM MAIGRATE AS PERM = 1000000000;
+CREATE DATABASE Verkauf FROM MAIGRATE AS PERM = 1000000000;

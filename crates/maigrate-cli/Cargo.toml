@@ -1,0 +1,14 @@
+[package]
+name = "maigrate-cli"
+version.workspace = true
+edition.workspace = true
+description = "Kommandozeile von maigrate"
+
+[[bin]]
+name = "maigrate"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+maigrate-core = { version = "0.1.0", path = "../maigrate-core" }
