@@ -1,0 +1,288 @@
+# maigrate – Konzept
+
+Stand: 2026-12-16 · freigegeben
+
+## Ziel
+
+maigrate migriert Datenbankobjekte von MS SQL Server nach Teradata. Der erste Schritt: SQL-Skripte, die aus Git-Repositorys exportiert wurden, nach Teradata übersetzen und dort einspielen.
+
+maigrate ist in Rust geschrieben. Für den Zugriff auf Teradata nutzt es den bestehenden Teradata-MCP-Server. Für Übersetzungen, die Regeln nicht abdecken, nutzt es ein lokales LLM.
+
+Die Entscheide stehen am Ende. Geplante Arbeiten stehen in [`todos.md`](todos.md).
+
+## Grundsatz: Regeln zuerst, LLM nur wo nötig
+
+- **Regelbasiert** übersetzt maigrate alles, was sich eindeutig abbilden lässt: Tabellen, Spalten, Datentypen, Primary Key, Defaults, Constraints, Indizes. Das Ergebnis ist reproduzierbar und testbar.
+- **Das LLM** übersetzt, was sich schlecht in Regeln fassen lässt: Views mit T-SQL-Funktionen, Stored Procedures, Functions, Trigger. Es bekommt dafür die Regeln und den Fehlerkatalog (Abschnitt «Teradata-Besonderheiten») im Prompt.
+- **Rust steuert den Ablauf, nicht das LLM.** Das LLM bekommt Text und gibt Text zurück. Es ruft keine Tools auf. Grund: Lokale Modelle machen Tool-Calling unzuverlässig. In einem früheren Agenten-Versuch mit dem gleichen MCP-Server hat das Modell die Tool-Aufrufe nur beschrieben, statt sie auszuführen.
+- Jedes Statement trägt seine Herkunft: `regel`, `llm` oder `manuell`. So sieht man im Bericht, was ein Mensch prüfen muss.
+
+## Architektur
+
+maigrate besteht aus einem Backend und mehreren Frontends. Die Frontends kommen nacheinander:
+
+| Stufe | Frontend | Zugriff aufs Backend |
+|---|---|---|
+| 1 | CLI | direkt (Backend als Rust-Bibliothek) |
+| 2 | HTTP-Service | HTTP-API über dem gleichen Backend |
+| 3 | Mac-App | über den HTTP-Service |
+
+Cargo-Workspace:
+
+| Crate | Inhalt |
+|---|---|
+| `maigrate-core` | Backend: Einlesen, Parsen, Übersetzen, Prüfen, Einspielen, Bericht |
+| `maigrate-cli` | Befehle `analyse`, `translate`, `check`, `deploy` |
+| `maigrate-server` | später: HTTP-Service |
+
+Die CLI ruft das Backend als Bibliothek direkt auf. HTTP kommt erst mit dem HTTP-Service.
+
+## Ablauf
+
+| Schritt | Was passiert | Ergebnis |
+|---|---|---|
+| 1. Einlesen | Quelle lesen (zuerst ein Zip oder Verzeichnis). Encoding je Datei erkennen. Skripte an `GO` in Batches trennen. | Liste von Batches mit Datei und Zeile |
+| 2. Parsen | Batches in ein Objektmodell überführen: Datenbank, Tabelle, Spalte, Constraint, Index, View, Procedure. Steuerbefehle verwerfen. | Objektmodell mit Abhängigkeiten |
+| 3. Übersetzen | Tabellen und Indizes über Regeln. Views und Procedures über das LLM. | Teradata-SQL je Objekt |
+| 4. Prüfen | Statisch: reservierte Wörter, Namenslänge, kein `CHARACTER SET LATIN`, kein `:wort` in Strings. Dann auf Teradata: Objekt in einer Prüf-Datenbank anlegen. | Fehlerliste je Objekt |
+| 5. Reparieren | Bei einem Teradata-Fehler gehen Statement und Fehlermeldung zurück ans LLM. Höchstens n Versuche, dann `manuell`. | korrigiertes Statement oder offener Punkt |
+| 6. Einspielen | In Abhängigkeitsreihenfolge über den MCP-Server: zuerst Datenbanken, dann Tabellen, Indizes, Views, Procedures. | eingespielte Objekte |
+| 7. Bericht | Je Objekt: Quelle, Ziel-SQL, Herkunft, Status, Fehler. Als Markdown und JSON. | Bericht im Ausgabeordner |
+
+Die Schritte 1 bis 4 schreiben nur in die Prüf-Datenbank. So kann man zuerst nur übersetzen und das Ergebnis ansehen. Das Ziel-SQL wird zusätzlich als Dateien abgelegt. Diese Dateien lassen sich in Git versionieren und mit BTEQ auch ohne maigrate einspielen.
+
+## Quellen
+
+### Stufe 1: Zip oder Verzeichnis
+
+Der erste Testbestand ist ein Zip mit exportierten Skripten. Er liegt nur lokal und kommt nie ins Repo. Was der Bestand zeigt und was maigrate darum können muss:
+
+| Befund | Folge für maigrate |
+|---|---|
+| Unter `1-Einzelobjekte/` gibt es je MS-SQL-Datenbank ein Verzeichnis. Darunter folgen Fachbereich, Entität und Datenart. | Der Verzeichnisname wird der Name der Teradata-Datenbank. |
+| Jedes Skript beginnt mit `USE [db]`. Das Schema ist immer `dbo`. | Die MS-SQL-Datenbank wird eine Teradata-Datenbank. `dbo` fällt weg. |
+| Neben `1-Einzelobjekte/` gibt es `3-Ladeprozesse/` mit Update-Skripten (DML). | DML erst später, siehe Todos. |
+| Die meisten Dateien sind Latin-1/Windows-1252, einzelne UTF-8. Zeilenende CRLF. | Encoding je Datei erkennen, nicht global setzen. |
+| Ein Generator hat die Skripte erstellt: Kopfkommentar, `SET`-Prolog, `IF EXISTS … DROP`, dann `CREATE`. | Prolog und `DROP` verwerfen. Den Kopfkommentar als Beschreibung verwenden (`COMMENT ON`). |
+| Jede Text-Spalte trägt `COLLATE Latin1_General_CI_AS`. | Wird `NOT CASESPECIFIC` (siehe unten). |
+| `ON [DATAFG]`, `ON [INDEXFG]` (Filegroups). | Verwerfen. |
+| Der Primary Key steht oft nur im Kommentar. Viele Tabellen haben stattdessen einen `UNIQUE INDEX`. | Regel für den Primary Index angepasst (siehe unten). |
+| Es gibt Filtered Indexes. | Teradata kennt sie nicht: weglassen, Warnung. |
+| Sehr häufig `tinyint`, `datetime`, `bit`. | Typ-Mapping deckt sie ab. |
+| Rund 300 Procedures. Sie leeren Tabellen, schalten Indizes aus und ein, rufen Admin-Procedures in einer anderen Datenbank auf und nutzen `sp_executesql`. | Procedures sind der grösste Brocken. Index-Schalten hat in Teradata keine Entsprechung. Dynamisches SQL ist schwer automatisch zu übersetzen. |
+
+### Später
+
+- Verzeichnis frei wählen.
+- Direkt aus einem Git-Repository lesen (URL, Branch).
+- Direkt aus einer MS-SQL-Datenbank lesen (Metadaten aus `sys.*`).
+
+Darum liest maigrate über eine Schnittstelle `Source`. Zip, Verzeichnis, Git und MS SQL sind je eine Umsetzung.
+
+## Teradata-Besonderheiten
+
+### Datenbanken
+
+Teradata kennt keine Schemas innerhalb einer Datenbank. Ein MS-SQL-Objekt heisst `Datenbank.Schema.Objekt`, ein Teradata-Objekt nur `Datenbank.Objekt`.
+
+Regel: Jede MS-SQL-Datenbank wird eine Teradata-Datenbank mit gleichem Namen. Das Schema `dbo` fällt weg. Gibt es weitere Schemas, wird der Name `{datenbank}_{schema}`. Verweise über Datenbanken hinweg (`[db].[dbo].[obj]`) werden zu `db.obj`.
+
+maigrate legt die Datenbanken selbst an, alle unter einer eigenen Eltern-Datenbank `MAIGRATE`: `CREATE DATABASE name FROM MAIGRATE AS PERM = n`. Den `PERM`-Platz je Datenbank legt die Konfiguration fest.
+
+### Tabellen
+
+- **Immer `CHARACTER SET UNICODE`** auf jeder Text-Spalte, auch bei `CHAR` und `VARCHAR`. Nie `LATIN`. Ohne Angabe gilt oft `LATIN` als Default. Dann scheitern Umlaute mit Fehler 6706 («untranslatable character»).
+- **Immer `MULTISET`.** Eine `SET`-Tabelle verwirft doppelte Zeilen ohne Fehlermeldung. MS SQL kennt das nicht.
+- **Primary Index (PI).** Der PI bestimmt, wie Teradata die Zeilen auf die AMPs (Rechenknoten) verteilt. MS SQL hat nichts Vergleichbares. Regel in dieser Reihenfolge:
+  1. Primary Key vorhanden → `UNIQUE PRIMARY INDEX` auf seinen Spalten.
+  2. Sonst der erste `UNIQUE INDEX` → `UNIQUE PRIMARY INDEX`.
+  3. Sonst `NO PRIMARY INDEX` und eine Warnung im Bericht.
+
+  Je Tabelle lässt sich der PI in einer Override-Datei vorgeben. Schritt 2 kam nach dem Blick in den Testbestand dazu. Ohne ihn bekämen viele Tabellen `NO PRIMARY INDEX`.
+- **Gross-/Kleinschreibung.** Die Quelle vergleicht Text ohne Unterschied von Gross und Klein (Collation `CI`). Damit Abfragen gleich funktionieren, bekommen Text-Spalten `NOT CASESPECIFIC`. Ausnahme: Die Quell-Collation ist `CS`.
+- **IDENTITY** wird zu `GENERATED BY DEFAULT AS IDENTITY`. `BY DEFAULT`, damit bestehende IDs bei einer späteren Datenmigration erhalten bleiben. Teradata vergibt die Werte je AMP in Blöcken. Die Nummern sind darum nicht lückenlos und nicht in Einfüge-Reihenfolge. Code, der sich auf die Reihenfolge verlässt, muss man prüfen. Ob IDENTITY im PI erlaubt ist, prüfe ich vor der Umsetzung.
+- **Foreign Keys** werden zu `REFERENCES … WITH NO CHECK OPTION` (Soft-RI). Teradata prüft sie nicht, der Optimizer nutzt sie aber.
+- **Defaults:** Literale bleiben. `GETDATE()`/`SYSDATETIME()` wird `CURRENT_TIMESTAMP(n)`. `NEWID()` gibt es nicht; der Default fällt weg, mit Warnung.
+- **Berechnete Spalten** (`AS (…)`) gibt es in Teradata-Tabellen nicht. Vorschlag: Spalte weglassen und eine View mit der Formel anlegen.
+- **Indizes:** Ein Unique Index, der nicht PI wird, wird `UNIQUE INDEX` (USI). Ein Nonclustered Index wird Secondary Index (NUSI), Syntax `CREATE INDEX name (spalten) ON tabelle`. Filtered Index und `INCLUDE`-Spalten gibt es nicht. Vorschlag: NUSI standardmässig weglassen und nur auf Wunsch anlegen. Sie kosten bei Ladevorgängen viel und helfen in Teradata selten.
+- **Kommentare:** `MS_Description` und der Kopfkommentar der Skripte werden `COMMENT ON`. Maximal 255 Zeichen, sonst Fehler 5550.
+
+**Beispiel:**
+
+```sql
+-- MS SQL
+CREATE TABLE [dbo].[Kunde] (
+    [KundeId]   INT IDENTITY(1,1) NOT NULL,
+    [Name]      NVARCHAR(100) COLLATE Latin1_General_CI_AS NOT NULL,
+    [Erfasst]   DATETIME2(7) NOT NULL DEFAULT SYSDATETIME(),
+    [Aktiv]     BIT NOT NULL DEFAULT 1,
+    [Date]      DATE NULL,
+    CONSTRAINT [PK_Kunde] PRIMARY KEY CLUSTERED ([KundeId])
+) ON [DATAFG];
+```
+
+```sql
+-- Teradata (regelbasiert)
+CREATE MULTISET TABLE Verkauf.Kunde (
+    KundeId   INTEGER GENERATED BY DEFAULT AS IDENTITY
+                (START WITH 1 INCREMENT BY 1 NO CYCLE) NOT NULL,
+    Name      VARCHAR(100) CHARACTER SET UNICODE NOT CASESPECIFIC NOT NULL,
+    Erfasst   TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6) NOT NULL,
+    Aktiv     BYTEINT DEFAULT 1 NOT NULL CHECK (Aktiv IN (0, 1)),
+    Date_     DATE,
+    CONSTRAINT PK_Kunde PRIMARY KEY (KundeId)
+)
+UNIQUE PRIMARY INDEX (KundeId);
+```
+
+Der Bericht vermerkt hier: `DATETIME2(7)` auf 6 Nachkommastellen gekürzt, `Date` in `Date_` umbenannt, Filegroup verworfen. `Verkauf` steht für den Namen der Quell-Datenbank.
+
+### Datentypen
+
+| MS SQL | Teradata | Hinweis |
+|---|---|---|
+| `bit` | `BYTEINT` + `CHECK (x IN (0,1))` | |
+| `tinyint` | `SMALLINT` | `BYTEINT` reicht nur bis 127 |
+| `smallint`, `int`, `bigint` | `SMALLINT`, `INTEGER`, `BIGINT` | |
+| `decimal(p,s)`, `numeric(p,s)` | `DECIMAL(p,s)` | p bis 38 |
+| `money`, `smallmoney` | `DECIMAL(19,4)`, `DECIMAL(10,4)` | |
+| `float`, `real` | `FLOAT` | Teradata hat nur 8-Byte-Float |
+| `char(n)`, `nchar(n)` | `CHAR(n) CHARACTER SET UNICODE` | |
+| `varchar(n)`, `nvarchar(n)` | `VARCHAR(n) CHARACTER SET UNICODE` | |
+| `varchar(max)`, `nvarchar(max)`, `text`, `ntext` | `VARCHAR(32000) CHARACTER SET UNICODE` | `CLOB` nur per Override |
+| `date` | `DATE` | |
+| `time(n)` | `TIME(n)` | n höchstens 6 |
+| `datetime` | `TIMESTAMP(3)` | |
+| `datetime2(n)` | `TIMESTAMP(min(n,6))` | n = 7 verliert eine Stelle |
+| `smalldatetime` | `TIMESTAMP(0)` | |
+| `datetimeoffset(n)` | `TIMESTAMP(min(n,6)) WITH TIME ZONE` | |
+| `uniqueidentifier` | `CHAR(36) CHARACTER SET UNICODE` | |
+| `binary(n)`, `varbinary(n)` | `BYTE(n)`, `VARBYTE(n)` | |
+| `varbinary(max)`, `image` | `BLOB` | |
+| `xml` | `XML` oder `CLOB CHARACTER SET UNICODE` | |
+| `rowversion`, `timestamp` | `BYTE(8)` | Funktion geht verloren, Warnung |
+| `sql_variant`, `hierarchyid`, `geography`, `geometry` | – | `manuell`, Warnung |
+
+Das Mapping steht in einer Konfigurationsdatei und lässt sich ohne Codeänderung anpassen.
+
+### Views und SQL-Ausdrücke
+
+Häufige T-SQL-Konstrukte und ihre Übersetzung. Ein Teil geht über Regeln, der Rest übers LLM.
+
+| T-SQL | Teradata |
+|---|---|
+| `[Name]` | `Name` (Anführungszeichen nur, wo nötig) |
+| `a + b` bei Text | `a \|\| b` |
+| `ISNULL(a,b)` | `COALESCE(a,b)` |
+| `GETDATE()` | `CURRENT_TIMESTAMP` |
+| `LEN(x)` | `CHARACTER_LENGTH(TRIM(TRAILING FROM x))` (`LEN` ignoriert Leerzeichen am Ende) |
+| `DATEADD`, `DATEDIFF` | Intervall-Arithmetik, `ADD_MONTHS` |
+| `CONVERT(typ, x, stil)` | `CAST(x AS typ FORMAT '…')`, Stil über eine feste Tabelle (z. B. 104 → `'DD.MM.YYYY'`) |
+| `TOP n` | `TOP n` (gibt es) |
+| `ORDER BY` in der View | nicht erlaubt (Fehler 3706): weglassen |
+| `SELECT 'x'` ohne `FROM` | in `UNION` nicht erlaubt (Fehler 3888) |
+| `NULL` ohne Typ in `UNION` | `CAST(NULL AS typ)` (Fehler 3654) |
+
+Views legt maigrate mit `REPLACE VIEW` an. So lässt sich ein Lauf wiederholen.
+
+### Stored Procedures
+
+Procedures übersetzt das LLM. Hier ist das Risiko am grössten, und hier braucht es am meisten Nacharbeit.
+
+- T-SQL-Variablen `@x` werden SPL-Variablen ohne `@`, deklariert am Anfang des `BEGIN`-Blocks.
+- Temporäre Tabellen `#tmp` werden `VOLATILE TABLE … ON COMMIT PRESERVE ROWS`.
+- `TRY … CATCH` wird `DECLARE … HANDLER`.
+- `@@ROWCOUNT` wird `ACTIVITY_COUNT`.
+- `sp_executesql` wird `CALL DBC.SysExecSQL` oder `EXECUTE IMMEDIATE`. Das Ergebnis prüft immer ein Mensch.
+- Ergebnismengen (`SELECT` am Ende) werden `DYNAMIC RESULT SETS` mit Cursor.
+- `SET NOCOUNT ON` fällt weg. Index aus- und einschalten fällt weg (gibt es in Teradata nicht).
+- Eine Procedure geht als **ein** Request an Teradata, mit `END;` am Schluss. Sonst Fehler 5526.
+- Der Benutzer, der einspielt, braucht `CREATE PROCEDURE` auf der Ziel-Datenbank. Der Ersteller einer Datenbank hat dieses Recht nicht automatisch.
+
+Procedures, die andere Procedures aufrufen, brauchen diese im Ziel. Fehlen sie im Bestand, meldet maigrate das im Bericht.
+
+### Namen
+
+- Teradata erlaubt Namen bis 128 Zeichen.
+- Reservierte Wörter (z. B. `DATE`, `TITLE`, `YEAR`) prüft maigrate statisch. Treffer bekommen `_` am Ende: `Date` wird `Date_`.
+- Jede Umbenennung steht im Bericht und in der Mapping-Datei. Views und Procedures, die das Objekt nutzen, werden angepasst.
+
+## Anbindung Teradata-MCP-Server
+
+Der bestehende Server ist der Open-Source-Server `Teradata/teradata-mcp-server` (Version 0.1.7). Er läuft als Container im Homelab, Transport Streamable HTTP. Dahinter steht eine Teradata 20.00. Endpunkt und Zugang stehen in der lokalen Konfiguration, nicht im Repo.
+
+- **SQL ausführen:** Ein Tool mit dem Namen «Schreiben» gibt es nicht. Das Tool `base_readQuery` gibt das SQL aber ungeprüft an die Datenbank weiter. DDL läuft damit. Getestet am 2026-12-16 mit `CREATE VOLATILE TABLE`: Antwort `success`, leere Ergebnisliste.
+- **Bind-Parameter:** Der Server nutzt SQLAlchemy. SQLAlchemy liest `:wort` im SQL als Bind-Parameter, auch innerhalb von String-Literalen. In Procedures und Kommentaren kann das stören. maigrate prüft das vor dem Senden.
+- **Sessions:** Der Server hält die Datenbank-Verbindung selbst. Volatile Tables und Session-Einstellungen gelten darum nur, solange der Server dieselbe Session nutzt. maigrate verlässt sich nicht darauf.
+- **Lesen:** `base_tableDDL`, `base_columnDescription`, `base_tableList` dienen nach dem Einspielen zum Abgleich: Stimmt die angelegte Tabelle mit dem Ziel-SQL überein?
+- **Aufrufe ohne LLM:** maigrate ruft die MCP-Tools direkt auf. Das LLM sieht den MCP-Server nicht.
+- **Rechte:** Der Server meldet sich zurzeit als `dbc` an, also mit allen Rechten. Für die Entwicklung reicht das. Später ein eigener Benutzer für maigrate (siehe Todos).
+
+## Anbindung lokales LLM
+
+Ollama im Homelab, Modell `qwen4:35b-a3b` (Q4_K_M). Ollama bietet eine OpenAI-kompatible API (`/v1/chat/completions`). maigrate nutzt nur diese. So lässt sich später auch vLLM oder ein anderer Dienst anschliessen. Endpunkt und Modell stehen in der lokalen Konfiguration.
+
+Test am 2026-12-16 mit einer kurzen T-SQL-Abfrage: Antwort nach rund 5 Sekunden. `ISNULL`, `+` und `GETDATE()` waren richtig übersetzt. Das Format für `CONVERT(…, 104)` war falsch (`'RRRR.MM.DD'` statt `'DD.MM.YYYY'`). Das zeigt: Was sich als Regel fassen lässt, gehört in die Regeln. Und jedes LLM-Ergebnis muss durch die Prüfung auf Teradata.
+
+Prompt-Aufbau je Objekt:
+
+1. Rolle und Aufgabe («übersetze T-SQL nach Teradata SQL, gib nur SQL zurück»)
+2. Die Regeln dieses Dokuments als kurze Liste (UNICODE, MULTISET, Funktions-Mapping, Fehlerkatalog)
+3. Bereits übersetzte Tabellen, die das Objekt nutzt (Name und Spalten)
+4. Das Quell-SQL
+5. Bei Reparatur: das vorherige Ergebnis und die Teradata-Fehlermeldung
+
+`temperature` auf 0, damit gleiche Eingaben gleiche Ergebnisse liefern. Antworten werden zwischengespeichert. Ein zweiter Lauf fragt das LLM nur für geänderte Objekte.
+
+## Module in `maigrate-core`
+
+| Modul | Aufgabe |
+|---|---|
+| `source` | Schnittstelle `Source`; zuerst Zip und Verzeichnis. Encoding je Datei erkennen, an `GO` trennen. |
+| `parse` | T-SQL parsen ins Objektmodell. Kandidat: Crate `sqlparser` mit MS-SQL-Dialekt. Was er nicht versteht, bleibt als Rohtext und geht ans LLM. |
+| `model` | Objektmodell und Abhängigkeitsgraph |
+| `rules` | Typ-Mapping, Tabellen- und Index-Übersetzung, Namensregeln |
+| `llm` | Client für `/v1/chat/completions`, Prompts, Antwort aus dem Codeblock lesen, Cache |
+| `check` | statische Prüfungen (reservierte Wörter, `LATIN`, Länge, `:wort`) |
+| `mcp` | MCP-Client (Streamable HTTP, JSON-RPC). Kandidat: Crate `rmcp` (offizielles Rust-SDK). |
+| `deploy` | Reihenfolge, Prüf-Lauf, Einspielen, Reparaturschleife |
+| `report` | Bericht als Markdown und JSON, Ziel-SQL als Dateien |
+
+Die Konfiguration steht in `maigrate.toml`: Typ-Mapping, Namensregeln, Overrides. Endpunkte und Zugangsdaten stehen in `maigrate.local.toml`. Diese Datei ignoriert Git.
+
+## Tests
+
+- **Golden Tests:** Paare aus MS-SQL-Eingabe und erwartetem Teradata-SQL im Repo. Nur selbst geschriebene Beispiele, keine Skripte aus dem Testbestand.
+- **Regeln** werden ohne Teradata und ohne LLM getestet.
+- **Integrationstest** gegen die Teradata hinter dem MCP-Server, nur lokal, nicht in CI.
+
+## Ausbaustufen
+
+1. CLI: Zip/Verzeichnis lesen, Datenbanken und Tabellen regelbasiert übersetzen, als Dateien ausgeben, Bericht. Kein LLM, kein Teradata.
+2. Prüfen und Einspielen über MCP, inklusive `CREATE DATABASE`.
+3. Indizes und Constraints.
+4. Views über LLM mit Reparaturschleife.
+5. Procedures, danach Functions und Trigger.
+6. Weitere Quellen: Verzeichnis wählen, Git, MS SQL direkt.
+7. HTTP-Service, dann Mac-App.
+8. Datenmigration.
+
+## Entscheide
+
+| Nr | Frage | Entscheid |
+|---|---|---|
+| F1 | Quelle | Zuerst das Zip mit exportierten Skripten. Später Verzeichnis wählen, direkt aus Git, direkt aus MS SQL (Todos). |
+| F2 | Objektarten | Tabellen und Views zuerst. Alle weiteren Objektarten als Todos. |
+| F3 | DDL oder Daten | Zuerst nur DDL. Daten später. |
+| F4 | «Service» | Zuerst eine CLI, die das Backend als Bibliothek aufruft. Dann ein HTTP-Service, dann eine Mac-App. |
+| F5 | Zielumgebung | Die Teradata hinter dem bestehenden MCP-Server im Homelab. |
+| F6 | Datenbanken anlegen | maigrate legt sie an, Name = Verzeichnis der Quell-Datenbank, unter der Eltern-Datenbank `MAIGRATE`. `PERM` aus der Konfiguration. |
+| F7 | Primary Index | PK wird UPI, sonst der erste Unique Index, sonst NOPI. Override-Datei je Tabelle. |
+| F8 | Foreign Keys | Soft-RI (`WITH NO CHECK OPTION`) |
+| F9 | `varchar(max)` | `VARCHAR(32000)`, `CLOB` per Override |
+| F10 | Reservierte Wörter | Umbenennen mit `_` am Ende (`Date` → `Date_`) |
+| F11 | SQL ausführen | über `base_readQuery` des bestehenden MCP-Servers; DDL getestet |
+| F12 | LLM | Ollama im Homelab, Modell `qwen4:35b-a3b` |
+| F13 | Bestehende Objekte | Abbrechen, ausser mit Schalter `--replace` |
+| F14 | Rust im Container | installiert |
+

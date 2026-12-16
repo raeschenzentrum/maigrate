@@ -3,3 +3,4 @@
 # Lokale Verweise, nicht ins Repo
 CLAUDE.local.md
 .claude/settings.local.json
+maigrate.local.toml
