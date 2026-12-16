@@ -1,0 +1,17 @@
+Teradata rejected this statement.
+
+Error: {{error}}
+
+Statement:
+```sql
+{{failed_sql}}
+```
+
+Original T-SQL for reference:
+```sql
+{{source_sql}}
+```
+
+{{context}}
+
+Return the corrected REPLACE VIEW statement.

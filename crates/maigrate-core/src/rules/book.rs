@@ -1,0 +1,390 @@
+//! Regelwerk aus Dateien: `rules.toml`, `reserved_words.txt`, `prompts/*.txt`.
+//!
+//! Die eingebaute Fassung ist Rückfall. Dateien im Regel-Ordner überlagern sie:
+//! `rules.toml` Schlüssel für Schlüssel, die Textdateien ganz.
+//! Fest im Code bleibt: Text-Typen bekommen immer `CHARACTER SET UNICODE`.
+
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use anyhow::{Context, Result, bail};
+use serde::Deserialize;
+
+/// Eingebaute Dateien: (relativer Pfad, Inhalt).
+pub const BUILTIN: &[(&str, &str)] = &[
+    ("rules.toml", include_str!("../../rules/rules.toml")),
+    (
+        "reserved_words.txt",
+        include_str!("../../rules/reserved_words.txt"),
+    ),
+    (
+        "prompts/system.txt",
+        include_str!("../../rules/prompts/system.txt"),
+    ),
+    (
+        "prompts/view_translate.txt",
+        include_str!("../../rules/prompts/view_translate.txt"),
+    ),
+    (
+        "prompts/view_repair.txt",
+        include_str!("../../rules/prompts/view_repair.txt"),
+    ),
+];
+
+fn builtin(name: &str) -> &'static str {
+    BUILTIN
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, t)| *t)
+        .unwrap_or_default()
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuleFile {
+    pub types: BTreeMap<String, TypeRule>,
+    pub defaults: DefaultRules,
+    pub collation: CollationRules,
+    pub primary_index: PiRules,
+    pub names: NameRules,
+    pub view: ViewRuleFile,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct TypeRule {
+    pub alias: Option<String>,
+    pub sql: Option<String>,
+    pub defaults: Vec<u32>,
+    pub text: bool,
+    pub max: Option<MaxRule>,
+    pub clamp: Option<u32>,
+    pub timestamp: bool,
+    pub date: bool,
+    pub lob: bool,
+    pub bit_check: bool,
+    pub note: Option<String>,
+    pub warning: Option<String>,
+    pub manual: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct MaxRule {
+    pub sql: String,
+    pub note: Option<String>,
+    pub lob: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DefaultRules {
+    pub current_time: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollationRules {
+    pub case_specific: Vec<String>,
+    pub not_case_specific: Vec<String>,
+    pub default_case_insensitive: bool,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PiRule {
+    PrimaryKey,
+    UniqueConstraint,
+    UniqueIndex,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PiRules {
+    pub order: Vec<PiRule>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NameRules {
+    pub reserved_suffix: String,
+    pub max_length: usize,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewRuleFile {
+    pub table_hints: Vec<String>,
+    pub drop_top_100_percent: bool,
+    pub functions: BTreeMap<String, FunctionRule>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct FunctionRule {
+    pub rename: Option<String>,
+    pub template: Option<String>,
+    pub args: Option<usize>,
+    pub cases: Vec<FunctionCase>,
+    pub llm: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FunctionCase {
+    /// Argument ab 1.
+    pub arg: usize,
+    pub values: Vec<String>,
+    pub template: String,
+}
+
+/// Prompts fürs LLM. Platzhalter: `{{name}}`.
+#[derive(Debug, Clone)]
+pub struct Prompts {
+    pub system: String,
+    pub view_translate: String,
+    pub view_repair: String,
+}
+
+/// Das geladene Regelwerk.
+#[derive(Debug, Clone)]
+pub struct RuleBook {
+    pub file: RuleFile,
+    pub reserved: HashSet<String>,
+    pub prompts: Prompts,
+    /// Woher die Regeln kommen, für Bericht und Konsole.
+    pub source: String,
+}
+
+impl RuleBook {
+    /// Nur die eingebaute Fassung.
+    pub fn builtin() -> Self {
+        Self::load(None).expect("eingebaute Regeln sind gültig")
+    }
+
+    /// Eingebaute Fassung, überlagert mit den Dateien aus `dir` (falls vorhanden).
+    pub fn load(dir: Option<&Path>) -> Result<Self> {
+        let mut used: Vec<String> = Vec::new();
+        let read = |name: &str, used: &mut Vec<String>| -> Result<Option<String>> {
+            let Some(d) = dir else { return Ok(None) };
+            let p: PathBuf = d.join(name);
+            if p.exists() {
+                used.push(name.to_owned());
+                return Ok(Some(
+                    std::fs::read_to_string(&p)
+                        .with_context(|| format!("Regeldatei lesen: {}", p.display()))?,
+                ));
+            }
+            Ok(None)
+        };
+
+        let mut table: toml::Table =
+            toml::from_str(builtin("rules.toml")).context("eingebaute rules.toml")?;
+        if let Some(text) = read("rules.toml", &mut used)? {
+            let over: toml::Table = toml::from_str(&text).context("rules.toml ungültig")?;
+            merge(&mut table, over);
+        }
+        let file: RuleFile = table
+            .try_into()
+            .context("rules.toml passt nicht zum erwarteten Aufbau")?;
+        validate(&file)?;
+
+        let words = read("reserved_words.txt", &mut used)?
+            .unwrap_or_else(|| builtin("reserved_words.txt").to_owned());
+        let reserved = words
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .map(str::to_uppercase)
+            .collect();
+        let prompt = |name: &str, used: &mut Vec<String>| -> Result<String> {
+            Ok(read(name, used)?
+                .unwrap_or_else(|| builtin(name).to_owned())
+                .trim_end()
+                .to_owned())
+        };
+        let prompts = Prompts {
+            system: prompt("prompts/system.txt", &mut used)?,
+            view_translate: prompt("prompts/view_translate.txt", &mut used)?,
+            view_repair: prompt("prompts/view_repair.txt", &mut used)?,
+        };
+        let source = match (dir, used.is_empty()) {
+            (Some(d), false) => format!("{} ({}), Rest eingebaut", d.display(), used.join(", ")),
+            _ => "eingebaut".into(),
+        };
+        Ok(Self {
+            file,
+            reserved,
+            prompts,
+            source,
+        })
+    }
+
+    pub fn type_rule(&self, name: &str) -> Option<&TypeRule> {
+        let mut r = self.file.types.get(name)?;
+        // Aliasse höchstens ein paar Stufen tief
+        for _ in 0..5 {
+            match &r.alias {
+                Some(a) => r = self.file.types.get(a)?,
+                None => return Some(r),
+            }
+        }
+        None
+    }
+
+    pub fn function(&self, name: &str) -> Option<&FunctionRule> {
+        self.file
+            .view
+            .functions
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v)
+    }
+}
+
+/// Fest: kein CHARACTER SET und kein LATIN im Regelwerk.
+fn validate(f: &RuleFile) -> Result<()> {
+    for (name, t) in &f.types {
+        let texts = [t.sql.as_deref(), t.max.as_ref().map(|m| m.sql.as_str())];
+        for s in texts.into_iter().flatten() {
+            let u = s.to_uppercase();
+            if u.contains("LATIN") {
+                bail!("rules.toml, types.{name}: LATIN ist nicht erlaubt; Text ist immer UNICODE");
+            }
+            if u.contains("CHARACTER SET") {
+                bail!(
+                    "rules.toml, types.{name}: CHARACTER SET setzt maigrate selbst (immer UNICODE); «text = true» verwenden"
+                );
+            }
+        }
+        if let Some(a) = &t.alias
+            && !f.types.contains_key(a)
+        {
+            bail!("rules.toml, types.{name}: alias «{a}» gibt es nicht");
+        }
+    }
+    for (name, r) in &f.view.functions {
+        for s in r.template.iter().chain(r.cases.iter().map(|c| &c.template)) {
+            if s.to_uppercase().contains("LATIN") {
+                bail!("rules.toml, view.functions.{name}: LATIN ist nicht erlaubt");
+            }
+        }
+    }
+    if f.names.max_length == 0 || f.names.max_length > 128 {
+        bail!("rules.toml, names.max_length: Teradata erlaubt 1 bis 128");
+    }
+    Ok(())
+}
+
+fn merge(base: &mut toml::Table, over: toml::Table) {
+    for (k, v) in over {
+        match (base.get_mut(&k), v) {
+            (Some(toml::Value::Table(b)), toml::Value::Table(o)) => merge(b, o),
+            (_, v) => {
+                base.insert(k, v);
+            }
+        }
+    }
+}
+
+/// Setzt `{{name}}` in einer Vorlage.
+pub fn fill(template: &str, values: &[(&str, &str)]) -> String {
+    let mut s = template.to_owned();
+    for (k, v) in values {
+        s = s.replace(&format!("{{{{{k}}}}}"), v);
+    }
+    s
+}
+
+static ACTIVE: OnceLock<RuleBook> = OnceLock::new();
+
+/// Setzt das Regelwerk für den Lauf. Nur einmal möglich; danach gilt es überall.
+pub fn install(r: RuleBook) -> Result<()> {
+    ACTIVE
+        .set(r)
+        .map_err(|_| anyhow::anyhow!("Regelwerk ist schon gesetzt"))
+}
+
+/// Das aktive Regelwerk; ohne `install` die eingebaute Fassung.
+pub fn active() -> &'static RuleBook {
+    ACTIVE.get_or_init(RuleBook::builtin)
+}
+
+/// Schreibt die eingebaute Fassung in einen Ordner.
+pub fn export(dir: &Path, force: bool) -> Result<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    for (name, _) in BUILTIN {
+        let p = dir.join(name);
+        if p.exists() && !force {
+            bail!("{} besteht schon; --force zum Überschreiben", p.display());
+        }
+        out.push(p);
+    }
+    for (p, (_, text)) in out.iter().zip(BUILTIN) {
+        std::fs::create_dir_all(p.parent().unwrap())?;
+        std::fs::write(p, text)?;
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn eingebaut_gueltig() {
+        let r = RuleBook::builtin();
+        assert_eq!(
+            r.type_rule("nvarchar").unwrap().sql.as_deref(),
+            Some("VARCHAR({1})")
+        );
+        assert!(r.reserved.contains("DATE"));
+        assert!(r.prompts.system.starts_with("You translate"));
+        assert_eq!(r.source, "eingebaut");
+    }
+
+    #[test]
+    fn ueberlagern_und_latin_verboten() {
+        let dir = std::env::temp_dir().join(format!("maigrate-rules-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("prompts")).unwrap();
+        std::fs::write(dir.join("rules.toml"), "[types.money]\nsql = \"DECIMAL(18,2)\"\n[names]\nreserved_suffix = \"_X\"\nmax_length = 128\n").unwrap();
+        std::fs::write(dir.join("prompts/system.txt"), "Sei kurz.\n").unwrap();
+        let r = RuleBook::load(Some(&dir)).unwrap();
+        assert_eq!(
+            r.type_rule("money").unwrap().sql.as_deref(),
+            Some("DECIMAL(18,2)")
+        );
+        assert_eq!(r.type_rule("bit").unwrap().sql.as_deref(), Some("BYTEINT"));
+        assert_eq!(r.file.names.reserved_suffix, "_X");
+        assert_eq!(r.prompts.system, "Sei kurz.");
+        assert!(r.source.contains("rules.toml"));
+
+        std::fs::write(
+            dir.join("rules.toml"),
+            "[types.char]\nsql = \"CHAR({1}) CHARACTER SET LATIN\"\n",
+        )
+        .unwrap();
+        assert!(
+            RuleBook::load(Some(&dir))
+                .unwrap_err()
+                .to_string()
+                .contains("LATIN")
+        );
+        std::fs::write(
+            dir.join("rules.toml"),
+            "[types.char]\nsql = \"CHAR({1}) CHARACTER SET UNICODE\"\n",
+        )
+        .unwrap();
+        assert!(RuleBook::load(Some(&dir)).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn vorlage_fuellen() {
+        assert_eq!(
+            fill("A {{x}} B {{y}}", &[("x", "1"), ("y", "2")]),
+            "A 1 B 2"
+        );
+    }
+}

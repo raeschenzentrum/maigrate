@@ -1,0 +1,15 @@
+Translate this SQL Server view to Teradata.
+
+Original T-SQL:
+```sql
+{{source_sql}}
+```
+
+Pre-translated by rules (names are final, keep them):
+```sql
+{{rule_sql}}
+```
+
+Still to fix: {{reasons}}
+
+{{context}}

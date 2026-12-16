@@ -1,33 +1,22 @@
-//! Namensregeln für Teradata.
+//! Namensregeln für Teradata. Liste und Anhang kommen aus dem Regelwerk.
 
-use std::collections::HashSet;
-use std::sync::OnceLock;
+use super::book::active;
 
-/// Teradata erlaubt Namen bis 128 Zeichen.
-pub const MAX_NAME_LEN: usize = 128;
-
-fn reserved() -> &'static HashSet<String> {
-    static SET: OnceLock<HashSet<String>> = OnceLock::new();
-    SET.get_or_init(|| {
-        include_str!("reserved_words.txt")
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty() && !l.starts_with('#'))
-            .map(str::to_uppercase)
-            .collect()
-    })
+/// Teradata erlaubt Namen bis 128 Zeichen; das Regelwerk kann weniger setzen.
+pub fn max_name_len() -> usize {
+    active().file.names.max_length
 }
 
 pub fn is_reserved(name: &str) -> bool {
-    reserved().contains(&name.to_uppercase())
+    active().reserved.contains(&name.to_uppercase())
 }
 
-/// Zielname nach den Regeln: reservierte Wörter bekommen `_` am Ende.
+/// Zielname nach den Regeln: reservierte Wörter bekommen den Anhang aus dem Regelwerk.
 /// Liefert den Namen und, falls geändert, den Grund.
 pub fn target_name(name: &str) -> (String, Option<String>) {
     if is_reserved(name) {
         (
-            format!("{name}_"),
+            format!("{name}{}", active().file.names.reserved_suffix),
             Some(format!(
                 "{} ist in Teradata reserviert",
                 name.to_uppercase()
@@ -41,7 +30,8 @@ pub fn target_name(name: &str) -> (String, Option<String>) {
 /// Prüft die Länge; liefert eine Fehlermeldung bei zu langen Namen.
 pub fn check_length(name: &str) -> Option<String> {
     let n = name.chars().count();
-    (n > MAX_NAME_LEN).then(|| format!("Name {name} hat {n} Zeichen, erlaubt sind {MAX_NAME_LEN}"))
+    let max = max_name_len();
+    (n > max).then(|| format!("Name {name} hat {n} Zeichen, erlaubt sind {max}"))
 }
 
 /// Gibt einen Namen für Teradata-SQL aus. Anführungszeichen nur, wo nötig.

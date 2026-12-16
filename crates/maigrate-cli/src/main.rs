@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
+use maigrate_core::llm::LlmClient;
 use maigrate_core::mcp::McpExecutor;
+use maigrate_core::rules::book;
 use maigrate_core::rules::table::Status;
 use maigrate_core::{Config, deploy, report, source};
 
@@ -25,6 +27,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Regelwerk: eingebaute Fassung herausschreiben
+    Rules {
+        #[command(subcommand)]
+        cmd: RulesCmd,
+    },
     /// Quelle lesen und Übersicht ausgeben, ohne Dateien zu schreiben
     Analyse {
         /// Zip-Datei oder Verzeichnis mit .sql-Dateien
@@ -62,6 +69,25 @@ enum Cmd {
         /// Nur planen, nichts an Teradata senden
         #[arg(long)]
         dry_run: bool,
+        /// Nur Views einspielen; Datenbanken und Tabellen müssen bestehen
+        #[arg(long)]
+        views_only: bool,
+        /// Nur eine Stichprobe von n Views (für die Entwicklung)
+        #[arg(long, value_name = "n")]
+        views_sample: Option<usize>,
+    },
+}
+
+#[derive(Subcommand)]
+enum RulesCmd {
+    /// Schreibt rules.toml, reserved_words.txt und prompts/ in einen Ordner
+    Export {
+        /// Zielordner
+        #[arg(long, default_value = "rules")]
+        dir: PathBuf,
+        /// Bestehende Dateien überschreiben
+        #[arg(long)]
+        force: bool,
     },
 }
 
@@ -72,7 +98,21 @@ fn main() -> Result<()> {
         Some(p) => Config::load_layered(&[p.as_path()], &defaults)?,
         None => Config::load_layered(&[], &defaults)?,
     };
+    if let Cmd::Rules {
+        cmd: RulesCmd::Export { dir, force },
+    } = &cli.cmd
+    {
+        for p in book::export(dir, *force)? {
+            println!("geschrieben: {}", p.display());
+        }
+        return Ok(());
+    }
+    let rules_dir = Path::new(&cfg.rules.dir);
+    let rb = book::RuleBook::load(rules_dir.is_dir().then_some(rules_dir))?;
+    println!("Regeln: {}", rb.source);
+    book::install(rb)?;
     match cli.cmd {
+        Cmd::Rules { .. } => unreachable!(),
         Cmd::Analyse { quelle } => {
             let tr = translate(&quelle, &cfg)?;
             print_summary(&tr);
@@ -101,14 +141,47 @@ fn main() -> Result<()> {
             force,
             replace,
             dry_run,
+            views_only,
+            views_sample,
         } => {
             prepare_out(&out, force)?;
             let tr = translate(&quelle, &cfg)?;
             report::write_output(&tr, &out)?;
             print_summary(&tr);
             let mut exec = McpExecutor::connect(&cfg.mcp.url, cfg.mcp.sql_tool())?;
-            let rep = deploy::deploy(&tr, &cfg, &mut exec, replace, dry_run)?;
+            let mut llm = if cfg.llm.url.is_empty() {
+                None
+            } else {
+                Some(LlmClient::new(&cfg.llm)?)
+            };
+            let opts = deploy::DeployOptions {
+                replace,
+                dry_run,
+                views_only,
+                views_sample,
+            };
+            let rep = deploy::deploy(&tr, &cfg, &mut exec, llm.as_mut(), opts)?;
             report::write_run(&rep, &out, "einspielen")?;
+            // eingespielte Fassung der Views ablegen
+            for o in &rep.views {
+                if let Some(v) = tr
+                    .views
+                    .iter()
+                    .find(|v| v.database == o.database && v.name == o.name)
+                {
+                    let note = match (&o.note, &o.error, o.ok) {
+                        (Some(n), _, _) => Some(format!("NICHT EINGESPIELT: {n}")),
+                        (None, Some(e), false) => {
+                            Some(format!("FEHLER nach {} Versuchen: {e}", o.attempts))
+                        }
+                        (None, _, true) if o.attempts > 1 => {
+                            Some(format!("eingespielt nach {} Versuchen", o.attempts))
+                        }
+                        _ => None,
+                    };
+                    report::write_view(&out, v, &o.sql, &o.origin, note.as_deref())?;
+                }
+            }
             print_run(&rep);
             println!("\nAusgabe: {}", out.display());
             if rep.aborted.is_some() {
@@ -169,6 +242,24 @@ fn print_run(rep: &deploy::RunReport) {
     if !rep.verify.is_empty() {
         println!("  Abgleich: {} Abweichungen", rep.verify.len());
     }
+    if !rep.views.is_empty() {
+        let ok = rep.views.iter().filter(|v| v.ok).count();
+        let llm = rep
+            .views
+            .iter()
+            .filter(|v| v.ok && v.origin == "llm")
+            .count();
+        let failed = rep
+            .views
+            .iter()
+            .filter(|v| v.note.is_none() && !v.ok)
+            .count();
+        let blocked = rep.views.iter().filter(|v| v.note.is_some()).count();
+        println!(
+            "  Views: {ok} eingespielt (davon {llm} über LLM), {failed} mit Fehler, {blocked} nicht gesendet; LLM-Aufrufe: {}",
+            rep.llm_calls
+        );
+    }
 }
 
 fn print_summary(tr: &maigrate_core::Translation) {
@@ -192,6 +283,36 @@ fn print_summary(tr: &maigrate_core::Translation) {
     if !kinds.is_empty() {
         let k: Vec<String> = kinds.iter().map(|(k, v)| format!("{k} {v}")).collect();
         println!("Noch nicht übersetzt: {}", k.join(", "));
+    }
+    if tr.tables.is_empty() && tr.views.is_empty() {
+        println!("\nACHTUNG: keine Tabelle und keine View gefunden.");
+        if tr.files == 0 {
+            println!("  Die Quelle enthält keine .sql-Dateien.");
+        }
+    }
+    let no_db = tr
+        .messages
+        .iter()
+        .filter(|m| {
+            m.level == maigrate_core::model::Level::Fehler && m.text.contains("Datenbank für")
+        })
+        .count();
+    if no_db > 0 {
+        println!(
+            "ACHTUNG: {no_db} Objekte ohne Datenbank übersprungen. Im Skript fehlt `USE <datenbank>` \
+             oder ein dreiteiliger Name wie [db].[dbo].[tabelle]."
+        );
+        for m in tr
+            .messages
+            .iter()
+            .filter(|m| {
+                m.level == maigrate_core::model::Level::Fehler && m.text.contains("Datenbank für")
+            })
+            .take(3)
+        {
+            let loc = m.loc.as_ref().map(|l| l.to_string()).unwrap_or_default();
+            println!("  z. B. {loc}: {}", m.text);
+        }
     }
     let errors = tr
         .messages

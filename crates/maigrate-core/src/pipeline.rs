@@ -22,6 +22,7 @@ pub struct Translation {
     pub encodings: BTreeMap<String, usize>,
     pub databases: Vec<TargetDatabase>,
     pub tables: Vec<TargetTable>,
+    pub views: Vec<crate::rules::view::TargetView>,
     pub deferred: Vec<Deferred>,
     pub renames: Vec<Rename>,
     /// Meldungen ohne Bezug zu einer Tabelle (Parser, Duplikate).
@@ -91,10 +92,14 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
     let mut renames = Vec::new();
     // Datenbanken: (db, schema), sortiert
     let mut db_keys: BTreeMap<(String, String), (String, String)> = BTreeMap::new();
-    for t in &tables {
+    for (db, schema) in tables
+        .iter()
+        .map(|t| (&t.database, &t.schema))
+        .chain(parsed.views.iter().map(|v| (&v.database, &v.schema)))
+    {
         db_keys
-            .entry((t.database.to_uppercase(), t.schema.to_uppercase()))
-            .or_insert((t.database.clone(), t.schema.clone()));
+            .entry((db.to_uppercase(), schema.to_uppercase()))
+            .or_insert((db.clone(), schema.clone()));
     }
     let mut databases = Vec::new();
     let mut db_target: HashMap<(String, String), String> = HashMap::new();
@@ -112,12 +117,108 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
     out_tables.sort_by_key(|a| (a.database.to_uppercase(), a.name.to_uppercase()));
     resolve_foreign_keys(&mut out_tables);
 
+    // Views: Katalog aller Zielobjekte, dann Regeln
+    use crate::rules::view::{Catalog, Target, TargetView, translate_view};
+    let mut cat = Catalog::default();
+    for t in &out_tables {
+        cat.insert(
+            &t.source_database,
+            &t.source_schema,
+            &t.source_name,
+            Target {
+                database: t.database.clone(),
+                name: t.name.clone(),
+                is_view: false,
+            },
+        );
+    }
+    let mut seen_views: HashMap<(String, String, String), Loc> = HashMap::new();
+    let mut views_src = Vec::new();
+    for v in &parsed.views {
+        let k = (
+            v.database.to_uppercase(),
+            v.schema.to_uppercase(),
+            v.name.to_uppercase(),
+        );
+        if let Some(first) = seen_views.get(&k) {
+            messages.push(Message::info(
+                Some(v.loc.clone()),
+                format!(
+                    "View {}.{} doppelt definiert, erste Definition in {first} gilt",
+                    v.database, v.name
+                ),
+            ));
+            continue;
+        }
+        seen_views.insert(k, v.loc.clone());
+        let db = db_target[&(v.database.to_uppercase(), v.schema.to_uppercase())].clone();
+        let (name, why) = crate::rules::names::target_name(&v.name);
+        if let Some(r) = why {
+            renames.push(Rename {
+                kind: "View",
+                scope: format!("{}.{}", v.database, v.schema),
+                source: v.name.clone(),
+                target: name.clone(),
+                reason: r,
+            });
+        }
+        if cat.get(&v.database, &v.schema, &v.name).is_some() {
+            messages.push(Message::error(
+                Some(v.loc.clone()),
+                format!(
+                    "View {}.{} heisst gleich wie eine Tabelle",
+                    v.database, v.name
+                ),
+            ));
+            continue;
+        }
+        cat.insert(
+            &v.database,
+            &v.schema,
+            &v.name,
+            Target {
+                database: db.clone(),
+                name: name.clone(),
+                is_view: true,
+            },
+        );
+        views_src.push((v, db, name));
+    }
+    let mut out_views: Vec<TargetView> = Vec::new();
+    for (v, db, name) in views_src {
+        let r = translate_view(v, &db, &name, &cat, cfg);
+        let status = if !r.missing.is_empty() {
+            crate::rules::table::Status::Manuell
+        } else if !r.llm.is_empty() {
+            crate::rules::table::Status::Warnung
+        } else {
+            crate::rules::table::Status::Ok
+        };
+        out_views.push(TargetView {
+            source_database: v.database.clone(),
+            source_schema: v.schema.clone(),
+            source_name: v.name.clone(),
+            database: db,
+            name,
+            loc: v.loc.clone(),
+            status,
+            sql: r.sql,
+            source_sql: v.source_sql.clone(),
+            llm_reasons: r.llm,
+            missing: r.missing,
+            view_refs: r.view_refs,
+            table_refs: r.table_refs,
+        });
+    }
+    out_views.sort_by_key(|v| (v.database.to_uppercase(), v.name.to_uppercase()));
+
     Ok(Translation {
         source: source.describe(),
         files: files.len(),
         encodings,
         databases,
         tables: out_tables,
+        views: out_views,
         deferred: parsed.deferred,
         renames,
         messages,

@@ -14,6 +14,7 @@ use crate::source::SourceFile;
 #[derive(Debug, Default)]
 pub struct Parsed {
     pub tables: Vec<Table>,
+    pub views: Vec<ViewDef>,
     pub deferred: Vec<Deferred>,
     pub messages: Vec<Message>,
 }
@@ -155,6 +156,17 @@ fn parse_batch(
                         p.i = start + 1;
                     }
                 }
+                continue;
+            }
+            if module_kind(p, j) == Some(ObjectKind::View) {
+                match parse_view(p, j + 1, db.as_deref(), &loc) {
+                    Ok(v) => out.views.push(v),
+                    Err(e) => out.messages.push(Message::error(
+                        Some(loc),
+                        format!("CREATE VIEW nicht lesbar: {e}"),
+                    )),
+                }
+                p.i = p.t.len();
                 continue;
             }
             if let Some(kind) = module_kind(p, j) {
@@ -738,6 +750,82 @@ fn is_statement_start(p: &P) -> bool {
     .any(|k| p.kw(k))
 }
 
+// ---------------------------------------------------------------- CREATE VIEW
+
+/// View: Name, optionale Spaltenliste, Tokens nach `AS` bis zum Ende des Batches.
+#[derive(Debug, Clone)]
+pub struct ViewDef {
+    pub database: String,
+    pub schema: String,
+    pub name: String,
+    pub columns: Vec<String>,
+    pub body: Vec<Token>,
+    /// Das ganze Statement als Text, ohne Kommentare (für das LLM).
+    pub source_sql: String,
+    pub loc: Loc,
+}
+
+fn parse_view(p: &mut P, j: usize, db: Option<&str>, loc: &Loc) -> Result<ViewDef, String> {
+    let start = p.i;
+    p.i = j;
+    let name = p.name()?;
+    let database = resolve_db(&name, db)?;
+    let mut columns = Vec::new();
+    if p.sym('(') {
+        columns = p.column_list()?;
+    }
+    if p.kw("WITH") {
+        // WITH SCHEMABINDING, VIEW_METADATA …
+        p.i += 1;
+        while !p.at_end() && !p.kw("AS") {
+            p.i += 1;
+        }
+    }
+    p.expect_kw("AS")?;
+    let mut body: Vec<Token> = p.t[p.i..].to_vec();
+    while body.last().is_some_and(|t| t.is_sym(';')) {
+        body.pop();
+    }
+    if body.is_empty() {
+        return Err("View ohne SELECT".into());
+    }
+    Ok(ViewDef {
+        database,
+        schema: name.schema.clone().unwrap_or_else(|| "dbo".into()),
+        name: name.name,
+        columns,
+        body,
+        source_sql: render_tokens(&p.t[start..]),
+        loc: loc.clone(),
+    })
+}
+
+/// Gibt Tokens als lesbares SQL aus: neue Zeile, wo die Quelle eine hatte.
+pub fn render_tokens(toks: &[Token]) -> String {
+    let mut s = String::new();
+    let mut line = toks.first().map(|t| t.line).unwrap_or(0);
+    let mut prev: Option<&Token> = None;
+    for t in toks {
+        if t.line > line {
+            s.push('\n');
+            line = t.line;
+        } else if let Some(pv) = prev {
+            let glue = pv.is_sym('(')
+                || pv.is_sym('.')
+                || t.is_sym(')')
+                || t.is_sym(',')
+                || t.is_sym('.')
+                || (t.is_sym('(') && matches!(pv.kind, TokKind::Word));
+            if !glue {
+                s.push(' ');
+            }
+        }
+        s.push_str(&render_token(t));
+        prev = Some(t);
+    }
+    s
+}
+
 // ---------------------------------------------------------------- MS_Description
 
 /// `EXEC [sys].[sp_addextendedproperty] …`
@@ -1176,8 +1264,10 @@ mod tests {
         assert_eq!(t.indexes.len(), 1);
         assert!(t.indexes[0].unique);
         assert_eq!(t.indexes[0].filter.as_deref(), Some("[B] IS NOT NULL"));
-        assert_eq!(p.deferred.len(), 1);
-        assert_eq!(p.deferred[0].kind, ObjectKind::View);
+        assert!(p.deferred.is_empty());
+        assert_eq!(p.views.len(), 1);
+        assert_eq!(p.views[0].name, "V");
+        assert_eq!(p.views[0].body[0].text, "SELECT");
     }
 
     #[test]

@@ -510,11 +510,13 @@ fn same_cols(a: &[String], b: &[String]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.eq_ignore_ascii_case(y))
 }
 
-fn case_spec(collation: Option<&str>, cfg: &Config) -> &'static str {
+fn case_spec(collation: Option<&str>, _cfg: &Config) -> &'static str {
+    let r = &super::book::active().file.collation;
+    let has = |c: &str, list: &[String]| list.iter().any(|m| c.contains(&m.to_uppercase()));
     match collation.map(str::to_uppercase) {
-        Some(c) if c.contains("_CS") || c.contains("_BIN") => "CASESPECIFIC",
-        Some(c) if c.contains("_CI") => "NOT CASESPECIFIC",
-        _ if cfg.target.default_case_insensitive => "NOT CASESPECIFIC",
+        Some(c) if has(&c, &r.case_specific) => "CASESPECIFIC",
+        Some(c) if has(&c, &r.not_case_specific) => "NOT CASESPECIFIC",
+        _ if r.default_case_insensitive => "NOT CASESPECIFIC",
         _ => "CASESPECIFIC",
     }
 }
@@ -607,37 +609,55 @@ fn choose_pi(t: &Table, types: &[TdType], cfg: &Config, msgs: &mut Vec<Message>)
             )),
         }
     }
-    if let Some(pk) = &t.primary_key {
-        match usable(&pk.columns) {
-            Ok(()) => return PiChoice::Unique(pk.columns.clone(), PiSource::PrimaryKey),
-            Err(e) => msgs.push(Message::warn(
-                loc.clone(),
-                format!("Primary Key nicht als PI möglich: {e}"),
-            )),
-        }
-    }
-    for u in &t.uniques {
-        if usable(&u.columns).is_ok() {
-            msgs.push(Message::info(
-                loc.clone(),
-                format!(
-                    "Kein Primary Key: Unique Constraint {} wird UNIQUE PRIMARY INDEX",
-                    label(&u.name)
-                ),
-            ));
-            return PiChoice::Unique(u.columns.clone(), PiSource::Unique(label(&u.name)));
-        }
-    }
-    for i in t.indexes.iter().filter(|i| i.unique && i.filter.is_none()) {
-        if usable(&i.columns).is_ok() {
-            msgs.push(Message::info(
-                loc.clone(),
-                format!(
-                    "Kein Primary Key: Unique Index {} wird UNIQUE PRIMARY INDEX",
-                    i.name
-                ),
-            ));
-            return PiChoice::Unique(i.columns.clone(), PiSource::Index(i.name.clone()));
+    for rule in &super::book::active().file.primary_index.order {
+        match rule {
+            super::book::PiRule::PrimaryKey => {
+                if let Some(pk) = &t.primary_key {
+                    match usable(&pk.columns) {
+                        Ok(()) => {
+                            return PiChoice::Unique(pk.columns.clone(), PiSource::PrimaryKey);
+                        }
+                        Err(e) => msgs.push(Message::warn(
+                            loc.clone(),
+                            format!("Primary Key nicht als PI möglich: {e}"),
+                        )),
+                    }
+                }
+            }
+            super::book::PiRule::UniqueConstraint => {
+                for u in &t.uniques {
+                    if usable(&u.columns).is_ok() {
+                        msgs.push(Message::info(
+                            loc.clone(),
+                            format!(
+                                "Kein Primary Key: Unique Constraint {} wird UNIQUE PRIMARY INDEX",
+                                label(&u.name)
+                            ),
+                        ));
+                        return PiChoice::Unique(
+                            u.columns.clone(),
+                            PiSource::Unique(label(&u.name)),
+                        );
+                    }
+                }
+            }
+            super::book::PiRule::UniqueIndex => {
+                for i in t.indexes.iter().filter(|i| i.unique && i.filter.is_none()) {
+                    if usable(&i.columns).is_ok() {
+                        msgs.push(Message::info(
+                            loc.clone(),
+                            format!(
+                                "Kein Primary Key: Unique Index {} wird UNIQUE PRIMARY INDEX",
+                                i.name
+                            ),
+                        ));
+                        return PiChoice::Unique(
+                            i.columns.clone(),
+                            PiSource::Index(i.name.clone()),
+                        );
+                    }
+                }
+            }
         }
     }
     msgs.push(Message::warn(
@@ -667,7 +687,11 @@ fn translate_default(expr: &str, ty: &TdType) -> Result<Option<String>, String> 
     if e.starts_with('\'') && e.ends_with('\'') && e.len() >= 2 {
         return Ok(Some(e.to_owned()));
     }
-    if ["getdate()", "sysdatetime()", "current_timestamp"].contains(&lower.as_str()) {
+    let current = &super::book::active().file.defaults.current_time;
+    if current
+        .iter()
+        .any(|f| f.to_lowercase().replace(' ', "") == lower)
+    {
         if ty.date {
             return Ok(Some("CURRENT_DATE".into()));
         }

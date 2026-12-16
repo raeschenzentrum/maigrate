@@ -36,127 +36,71 @@ fn num(dt: &DataType, i: usize, default: u32) -> u32 {
     }
 }
 
-fn is_max(dt: &DataType) -> bool {
-    matches!(arg(dt, 0), Some(TypeArg::Max))
-}
-
 pub fn map_type(dt: &DataType, cfg: &Config) -> TdType {
     if let Some(t) = from_config(dt, cfg) {
         return t;
     }
-    let mut t = TdType::default();
-    let n = dt.name.as_str();
-    match n {
-        "bit" => {
-            t.sql = "BYTEINT".into();
-            t.bit = true;
-        }
-        "tinyint" => t.sql = "SMALLINT".into(),
-        "smallint" => t.sql = "SMALLINT".into(),
-        "int" | "integer" => t.sql = "INTEGER".into(),
-        "bigint" => t.sql = "BIGINT".into(),
-        "decimal" | "numeric" | "dec" => {
-            t.sql = format!("DECIMAL({},{})", num(dt, 0, 18), num(dt, 1, 0));
-        }
-        "money" => t.sql = "DECIMAL(19,4)".into(),
-        "smallmoney" => t.sql = "DECIMAL(10,4)".into(),
-        "float" | "real" => t.sql = "FLOAT".into(),
-        "char" | "nchar" | "character" => {
-            t.sql = format!("CHAR({}) CHARACTER SET UNICODE", num(dt, 0, 1));
-            t.character = true;
-        }
-        "varchar" | "nvarchar" => {
-            if is_max(dt) {
-                t.sql = format!("VARCHAR({MAX_UNICODE_VARCHAR}) CHARACTER SET UNICODE");
-                t.notes.push(format!(
-                    "{dt} → VARCHAR({MAX_UNICODE_VARCHAR}); längere Werte gehen nicht"
-                ));
-            } else {
-                t.sql = format!("VARCHAR({}) CHARACTER SET UNICODE", num(dt, 0, 1));
-            }
-            t.character = true;
-        }
-        "text" | "ntext" => {
-            t.sql = format!("VARCHAR({MAX_UNICODE_VARCHAR}) CHARACTER SET UNICODE");
-            t.character = true;
-            t.notes.push(format!(
-                "{dt} → VARCHAR({MAX_UNICODE_VARCHAR}); längere Werte gehen nicht"
-            ));
-        }
-        "sysname" => {
-            t.sql = "VARCHAR(128) CHARACTER SET UNICODE".into();
-            t.character = true;
-        }
-        "uniqueidentifier" => {
-            t.sql = "CHAR(36) CHARACTER SET UNICODE".into();
-            t.character = true;
-        }
-        "date" => {
-            t.sql = "DATE".into();
-            t.date = true;
-        }
-        "time" => {
-            let p = precision(dt, 7, &mut t);
-            t.sql = format!("TIME({p})");
-        }
-        "datetime" => {
-            t.sql = "TIMESTAMP(3)".into();
-            t.timestamp_precision = Some(3);
-        }
-        "datetime2" => {
-            let p = precision(dt, 7, &mut t);
-            t.sql = format!("TIMESTAMP({p})");
-            t.timestamp_precision = Some(p);
-        }
-        "smalldatetime" => {
-            t.sql = "TIMESTAMP(0)".into();
-            t.timestamp_precision = Some(0);
-        }
-        "datetimeoffset" => {
-            let p = precision(dt, 7, &mut t);
-            t.sql = format!("TIMESTAMP({p}) WITH TIME ZONE");
-        }
-        "binary" => t.sql = format!("BYTE({})", num(dt, 0, 1)),
-        "varbinary" => {
-            if is_max(dt) {
-                t.sql = "BLOB".into();
-                t.lob = true;
-            } else {
-                t.sql = format!("VARBYTE({})", num(dt, 0, 1));
-            }
-        }
-        "image" => {
-            t.sql = "BLOB".into();
-            t.lob = true;
-        }
-        "xml" => {
-            t.sql = "XML".into();
-            t.lob = true;
-        }
-        "rowversion" | "timestamp" => {
-            t.sql = "BYTE(8)".into();
-            t.warnings.push(format!(
-                "{dt} → BYTE(8); Teradata füllt den Wert nicht automatisch"
-            ));
-        }
-        _ => {
-            t.sql = "VARCHAR(1) CHARACTER SET UNICODE".into();
-            t.manual = Some(format!("Datentyp {dt} hat kein Mapping"));
-        }
-    }
-    t
+    from_rules(dt, super::book::active())
 }
 
-/// Bruchteil-Sekunden: Teradata erlaubt höchstens 6.
-fn precision(dt: &DataType, default: u32, t: &mut TdType) -> u32 {
-    let p = num(dt, 0, default);
-    if p > 6 {
-        t.notes
-            .push(format!("{dt}: {p} Nachkommastellen auf 6 gekürzt"));
-        6
-    } else {
-        p
+/// Typ-Mapping aus dem Regelwerk. `CHARACTER SET UNICODE` setzt immer der Code.
+pub fn from_rules(dt: &DataType, book: &super::book::RuleBook) -> TdType {
+    let mut t = TdType::default();
+    let Some(r) = book.type_rule(&dt.name) else {
+        t.sql = "VARCHAR(1) CHARACTER SET UNICODE".into();
+        t.manual = Some(format!("Datentyp {dt} hat kein Mapping"));
+        return t;
+    };
+    if let Some(m) = &r.manual {
+        t.sql = "VARCHAR(1) CHARACTER SET UNICODE".into();
+        t.manual = Some(format!(
+            "Datentyp {dt}: {}",
+            m.replace("{dt}", &dt.to_string())
+        ));
+        return t;
     }
+    let max = matches!(arg(dt, 0), Some(TypeArg::Max));
+    let (mut sql, lob, note) = match (&r.max, max) {
+        (Some(m), true) => (m.sql.clone(), m.lob, m.note.clone()),
+        _ => (r.sql.clone().unwrap_or_default(), r.lob, r.note.clone()),
+    };
+    // Argumente einsetzen, fehlende aus defaults; clamp begrenzt das erste Argument
+    let n_args = r.defaults.len().max(dt.args.len());
+    for i in 0..n_args {
+        let default = r.defaults.get(i).copied().unwrap_or(0);
+        let mut v = num(dt, i, default);
+        if i == 0
+            && let Some(c) = r.clamp
+            && v > c
+        {
+            t.notes
+                .push(format!("{dt}: {v} Nachkommastellen auf {c} gekürzt"));
+            v = c;
+        }
+        sql = sql.replace(&format!("{{{}}}", i + 1), &v.to_string());
+    }
+    if r.text {
+        sql.push_str(" CHARACTER SET UNICODE");
+        t.character = true;
+    }
+    if let Some(n) = note {
+        t.notes.push(n.replace("{dt}", &dt.to_string()));
+    }
+    if let Some(w) = &r.warning {
+        t.warnings.push(w.replace("{dt}", &dt.to_string()));
+    }
+    t.lob = lob;
+    t.bit = r.bit_check;
+    t.date = r.date;
+    if r.timestamp {
+        // Genauigkeit aus dem fertigen Typ, z. B. TIMESTAMP(3)
+        t.timestamp_precision = sql
+            .split_once('(')
+            .and_then(|(_, rest)| rest.split(')').next())
+            .and_then(|n| n.trim().parse().ok());
+    }
+    t.sql = sql;
+    t
 }
 
 fn from_config(dt: &DataType, cfg: &Config) -> Option<TdType> {

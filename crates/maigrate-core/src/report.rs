@@ -70,6 +70,11 @@ pub fn write_output(tr: &Translation, out: &Path) -> Result<()> {
     }
     fs::write(sql.join("90_foreign_keys.sql"), fks)?;
 
+    // Views nach den Regeln; deploy überschreibt sie mit der eingespielten Fassung
+    for v in &tr.views {
+        write_view(out, v, &v.sql, "regel", None)?;
+    }
+
     fs::write(out.join("bericht.json"), serde_json::to_string_pretty(tr)?)?;
     fs::write(
         out.join("mapping.json"),
@@ -95,6 +100,43 @@ pub fn deferred_counts(tr: &Translation) -> BTreeMap<String, BTreeMap<ObjectKind
         *m.entry(db).or_default().entry(d.kind).or_insert(0) += 1;
     }
     m
+}
+
+/// Pfad der SQL-Datei einer View, relativ zum Ausgabeordner.
+pub fn view_path(database: &str, view: &str) -> String {
+    format!("sql/{}/views/{}.sql", file_name(database), file_name(view))
+}
+
+/// Schreibt eine View mit Kopf: Quelle, Herkunft, offene Punkte.
+pub fn write_view(
+    out: &Path,
+    v: &crate::rules::view::TargetView,
+    sql: &str,
+    origin: &str,
+    note: Option<&str>,
+) -> Result<()> {
+    let p = out.join(view_path(&v.database, &v.name));
+    fs::create_dir_all(p.parent().unwrap())?;
+    let mut text = format!(
+        "-- Quelle: {}.{}.{} ({})\n-- Herkunft: {origin}\n",
+        v.source_database, v.source_schema, v.source_name, v.loc
+    );
+    if !v.missing.is_empty() {
+        text.push_str(&format!(
+            "-- MANUELL: Objekt fehlt im Bestand: {}\n",
+            v.missing.join(", ")
+        ));
+    }
+    if origin == "regel" && !v.llm_reasons.is_empty() {
+        text.push_str(&format!("-- OFFEN (LLM): {}\n", v.llm_reasons.join("; ")));
+    }
+    if let Some(n) = note {
+        text.push_str(&format!("-- {n}\n"));
+    }
+    text.push_str(sql);
+    text.push_str(";\n");
+    fs::write(&p, text).with_context(|| format!("Datei schreiben: {}", p.display()))?;
+    Ok(())
 }
 
 pub fn markdown(tr: &Translation) -> String {
@@ -215,6 +257,37 @@ pub fn markdown(tr: &Translation) -> String {
         if !left.is_empty() {
             let _ = writeln!(s, "\n| Nicht umgesetzt | Anzahl |\n|---|---|");
             for (k, v) in &left {
+                let _ = writeln!(s, "| {k} | {v} |");
+            }
+        }
+        let _ = writeln!(s);
+    }
+
+    // Views
+    if !tr.views.is_empty() {
+        let c = |st| tr.views.iter().filter(|v| v.status == st).count();
+        let _ = writeln!(s, "## Views\n");
+        let _ = writeln!(s, "| Stand nach den Regeln | Views |\n|---|---|");
+        let _ = writeln!(s, "| fertig über Regeln | {} |", c(Status::Ok));
+        let _ = writeln!(s, "| braucht LLM | {} |", c(Status::Warnung));
+        let _ = writeln!(s, "| Objekt fehlt im Bestand | {} |", c(Status::Manuell));
+        let mut why: BTreeMap<String, usize> = BTreeMap::new();
+        for r in tr.views.iter().flat_map(|v| &v.llm_reasons) {
+            *why.entry(r.clone()).or_insert(0) += 1;
+        }
+        if !why.is_empty() {
+            let _ = writeln!(s, "\n| Grund für LLM | Views |\n|---|---|");
+            for (k, v) in &why {
+                let _ = writeln!(s, "| {k} | {v} |");
+            }
+        }
+        let mut miss: BTreeMap<String, usize> = BTreeMap::new();
+        for m in tr.views.iter().flat_map(|v| &v.missing) {
+            *miss.entry(m.clone()).or_insert(0) += 1;
+        }
+        if !miss.is_empty() {
+            let _ = writeln!(s, "\n| Fehlendes Objekt | Views |\n|---|---|");
+            for (k, v) in &miss {
                 let _ = writeln!(s, "| {k} | {v} |");
             }
         }
@@ -390,6 +463,51 @@ pub fn run_markdown(rep: &crate::deploy::RunReport) -> String {
             let _ = writeln!(s, "- {k}");
         }
         let _ = writeln!(s);
+    }
+    if !rep.views.is_empty() {
+        let ok = rep.views.iter().filter(|v| v.ok).count();
+        let llm = rep
+            .views
+            .iter()
+            .filter(|v| v.ok && v.origin == "llm")
+            .count();
+        let _ = writeln!(s, "## Views\n");
+        let _ = writeln!(s, "| Ergebnis | Views |\n|---|---|");
+        let _ = writeln!(s, "| eingespielt über Regeln | {} |", ok - llm);
+        let _ = writeln!(s, "| eingespielt über LLM | {llm} |");
+        let _ = writeln!(
+            s,
+            "| Fehler | {} |",
+            rep.views
+                .iter()
+                .filter(|v| v.note.is_none() && !v.ok)
+                .count()
+        );
+        let mut why: BTreeMap<String, usize> = BTreeMap::new();
+        for v in rep.views.iter().filter_map(|v| v.note.as_ref()) {
+            let k = v.split(':').next().unwrap_or(v).to_owned();
+            *why.entry(format!("nicht gesendet: {k}")).or_insert(0) += 1;
+        }
+        for (k, v) in &why {
+            let _ = writeln!(s, "| {k} | {v} |");
+        }
+        let _ = writeln!(s, "\nLLM-Aufrufe (ohne Cache): {}\n", rep.llm_calls);
+        let repaired: Vec<_> = rep
+            .views
+            .iter()
+            .filter(|v| v.ok && v.attempts > 1)
+            .collect();
+        if !repaired.is_empty() {
+            let _ = writeln!(
+                s,
+                "Nach Reparatur eingespielt: {}\n",
+                repaired
+                    .iter()
+                    .map(|v| format!("{} ({} Versuche)", v.object, v.attempts))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
     }
     let _ = writeln!(
         s,

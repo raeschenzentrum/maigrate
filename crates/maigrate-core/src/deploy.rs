@@ -5,16 +5,17 @@
 //!   Abbruch, ausser mit `replace`. Datenbanken, die nicht unter der Eltern-Datenbank
 //!   liegen, fasst maigrate nie an.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use anyhow::Result;
 use serde::Serialize;
 
 use crate::config::Config;
 use crate::lint::{lint, strip_comments};
+use crate::llm::LlmClient;
 use crate::pipeline::Translation;
 use crate::rules::extras::Extra;
-use crate::rules::names::{MAX_NAME_LEN, ident};
+use crate::rules::names::{ident, max_name_len};
 use crate::rules::table::{Status, TargetTable};
 use crate::td::{Executor, TdError, lit};
 
@@ -46,6 +47,39 @@ pub struct RunReport {
     pub skipped: Vec<String>,
     /// Abweichungen beim Abgleich nach dem Einspielen.
     pub verify: Vec<String>,
+    /// Ergebnis je View.
+    pub views: Vec<ViewOutcome>,
+    /// Echte LLM-Aufrufe (ohne Cache).
+    pub llm_calls: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ViewOutcome {
+    /// `MG_DB.VIEW`
+    pub object: String,
+    pub database: String,
+    pub name: String,
+    /// `regel` oder `llm`
+    pub origin: String,
+    /// Versuche auf Teradata
+    pub attempts: u32,
+    pub ok: bool,
+    /// Zuletzt gesendetes bzw. geplantes SQL.
+    pub sql: String,
+    pub error: Option<TdError>,
+    /// Grund, falls nicht gesendet.
+    pub note: Option<String>,
+}
+
+/// Optionen für [`deploy`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DeployOptions {
+    pub replace: bool,
+    pub dry_run: bool,
+    /// Nur Views einspielen; Datenbanken und Tabellen müssen bestehen.
+    pub views_only: bool,
+    /// Nur eine Stichprobe von so vielen Views (plus deren Abhängigkeiten).
+    pub views_sample: Option<usize>,
 }
 
 impl RunReport {
@@ -245,7 +279,7 @@ pub fn check(tr: &Translation, cfg: &Config, exec: &mut dyn Executor) -> Result<
         }
         let name: String = format!("C{i:04}_{}", t.name)
             .chars()
-            .take(MAX_NAME_LEN)
+            .take(max_name_len())
             .collect();
         let sql = strip_comments(&t.create_sql(&chk, &name));
         let sql = sql.trim_end().trim_end_matches(';').to_owned();
@@ -293,13 +327,14 @@ fn apply_extras(
                     parent_table,
                     ..
                 } = x
-                    && !names.contains_key(&(up(parent_database), up(parent_table))) {
-                        rep.skipped.push(format!(
-                            "{object}: {} (Eltern-Tabelle nicht angelegt)",
-                            x.label()
-                        ));
-                        continue;
-                    }
+                    && !names.contains_key(&(up(parent_database), up(parent_table)))
+                {
+                    rep.skipped.push(format!(
+                        "{object}: {} (Eltern-Tabelle nicht angelegt)",
+                        x.label()
+                    ));
+                    continue;
+                }
                 run(
                     exec,
                     rep,
@@ -319,9 +354,15 @@ pub fn deploy(
     tr: &Translation,
     cfg: &Config,
     exec: &mut dyn Executor,
-    replace: bool,
-    dry_run: bool,
+    llm: Option<&mut LlmClient>,
+    opts: DeployOptions,
 ) -> Result<RunReport> {
+    let DeployOptions {
+        replace,
+        dry_run,
+        views_only,
+        views_sample,
+    } = opts;
     let mut rep = RunReport {
         kind: "Einspielen".into(),
         dry_run,
@@ -347,6 +388,48 @@ pub fn deploy(
             return Ok(rep);
         }
     };
+
+    if views_only {
+        let mut problems = Vec::new();
+        for d in &tr.databases {
+            match existing.get(&up(&d.name)) {
+                None => problems.push(format!(
+                    "Datenbank {} fehlt; zuerst ohne --views-only einspielen",
+                    d.name
+                )),
+                Some(o) if o != &parent => {
+                    problems.push(format!("Datenbank {} gehört {o}, nicht {parent}", d.name))
+                }
+                _ => {}
+            }
+        }
+        if !problems.is_empty() {
+            rep.aborted = Some(problems.join("\n"));
+            return Ok(rep);
+        }
+        let tables_ok: HashSet<(String, String)> = tr
+            .tables
+            .iter()
+            .filter(|t| {
+                objs.get(&up(&t.database))
+                    .is_some_and(|s| s.contains(&up(&t.name)))
+            })
+            .map(|t| (up(&t.database), up(&t.name)))
+            .collect();
+        let existing_objs = flatten(&objs);
+        deploy_views(
+            exec,
+            llm,
+            tr,
+            cfg,
+            &mut rep,
+            dry_run,
+            &tables_ok,
+            &existing_objs,
+            views_sample,
+        )?;
+        return Ok(rep);
+    }
 
     // Konflikte vor jeder Änderung
     let mut conflicts = Vec::new();
@@ -471,7 +554,299 @@ pub fn deploy(
         let tables: Vec<&TargetTable> = created.iter().map(|(t, _, _)| *t).collect();
         verify(exec, &tables, &mut rep)?;
     }
+    let tables_ok: HashSet<(String, String)> = created
+        .iter()
+        .map(|(t, _, _)| (up(&t.database), up(&t.name)))
+        .collect();
+    let existing_objs = flatten(&objs);
+    deploy_views(
+        exec,
+        llm,
+        tr,
+        cfg,
+        &mut rep,
+        dry_run,
+        &tables_ok,
+        &existing_objs,
+        views_sample,
+    )?;
     Ok(rep)
+}
+
+/// Teradata-Fehler, die das LLM nicht beheben kann: Objekt fehlt.
+const NOT_REPAIRABLE: &[u32] = &[3802, 3807];
+
+/// Spielt Views in Abhängigkeitsreihenfolge ein, mit LLM und Reparaturschleife.
+#[allow(clippy::too_many_arguments)]
+fn deploy_views(
+    exec: &mut dyn Executor,
+    mut llm: Option<&mut LlmClient>,
+    tr: &Translation,
+    cfg: &Config,
+    rep: &mut RunReport,
+    dry_run: bool,
+    tables_ok: &HashSet<(String, String)>,
+    existing: &HashSet<(String, String)>,
+    sample: Option<usize>,
+) -> Result<()> {
+    // Reihenfolge: zuerst die Views, auf die andere verweisen
+    let pos: HashMap<(String, String), usize> = tr
+        .views
+        .iter()
+        .enumerate()
+        .map(|(i, v)| ((up(&v.database), up(&v.name)), i))
+        .collect();
+    let mut order = Vec::new();
+    let mut state = vec![0u8; tr.views.len()];
+    fn visit(
+        i: usize,
+        tr: &Translation,
+        pos: &HashMap<(String, String), usize>,
+        state: &mut [u8],
+        order: &mut Vec<usize>,
+    ) {
+        if state[i] != 0 {
+            return;
+        }
+        state[i] = 1;
+        for (d, n) in &tr.views[i].view_refs {
+            if let Some(&j) = pos.get(&(up(d), up(n))) {
+                visit(j, tr, pos, state, order);
+            }
+        }
+        state[i] = 2;
+        order.push(i);
+    }
+    let starts: Vec<usize> = match sample {
+        Some(n) => sample_views(tr, n),
+        None => (0..tr.views.len()).collect(),
+    };
+    for i in starts {
+        visit(i, tr, &pos, &mut state, &mut order);
+    }
+
+    // Views, die schon bestehen, gelten als Grundlage für abhängige Views
+    let mut ok_views: HashSet<(String, String)> = existing.clone();
+    for i in order {
+        let v = &tr.views[i];
+        let object = format!("{}.{}", v.database, v.name);
+        let mut out = ViewOutcome {
+            object: object.clone(),
+            database: v.database.clone(),
+            name: v.name.clone(),
+            origin: "regel".into(),
+            attempts: 0,
+            ok: false,
+            sql: v.sql.clone(),
+            error: None,
+            note: None,
+        };
+        let blocked = if !v.missing.is_empty() {
+            Some(format!("Objekt fehlt im Bestand: {}", v.missing.join(", ")))
+        } else if let Some((d, n)) = v
+            .table_refs
+            .iter()
+            .find(|r| !tables_ok.contains(&(up(&r.0), up(&r.1))))
+        {
+            Some(format!("Tabelle {d}.{n} nicht angelegt"))
+        } else if !dry_run
+            && let Some((d, n)) = v
+                .view_refs
+                .iter()
+                .find(|r| !ok_views.contains(&(up(&r.0), up(&r.1))))
+        {
+            Some(format!("View {d}.{n} nicht angelegt"))
+        } else {
+            None
+        };
+        if let Some(b) = blocked {
+            out.note = Some(b);
+            rep.views.push(out);
+            continue;
+        }
+        let context = view_context(tr, v);
+        if !v.llm_reasons.is_empty() {
+            if dry_run {
+                out.note = Some(format!("LLM nötig: {}", v.llm_reasons.join("; ")));
+                rep.views.push(out);
+                continue;
+            }
+            let Some(l) = llm.as_deref_mut() else {
+                out.note = Some(format!(
+                    "LLM nicht konfiguriert; nötig für: {}",
+                    v.llm_reasons.join("; ")
+                ));
+                rep.views.push(out);
+                continue;
+            };
+            match l.translate_view(&v.source_sql, &v.sql, &v.llm_reasons, &context) {
+                Ok(s) => {
+                    out.sql = normalize_view_sql(&s);
+                    out.origin = "llm".into();
+                }
+                Err(e) => {
+                    out.note = Some(format!("LLM-Fehler: {e}"));
+                    rep.views.push(out);
+                    continue;
+                }
+            }
+        }
+        if dry_run {
+            rep.steps.push(Step {
+                object,
+                action: "REPLACE VIEW".into(),
+                sql: out.sql.clone(),
+                executed: false,
+                ok: true,
+                error: None,
+                lint: vec![],
+            });
+            rep.views.push(out);
+            continue;
+        }
+        loop {
+            out.attempts += 1;
+            let err = match check_view_sql(&out.sql, &v.database, &v.name) {
+                Some(e) => e,
+                None => match exec.exec(&out.sql)? {
+                    Ok(_) => {
+                        out.ok = true;
+                        out.error = None;
+                        break;
+                    }
+                    Err(e) => e,
+                },
+            };
+            out.error = Some(err.clone());
+            let repairable = !err.code.is_some_and(|c| NOT_REPAIRABLE.contains(&c));
+            let can = repairable && out.attempts <= cfg.llm.max_repairs && llm.is_some();
+            if !can {
+                break;
+            }
+            let l = llm.as_deref_mut().unwrap();
+            match l.repair_view(&v.source_sql, &out.sql, &err.to_string(), &context) {
+                Ok(s) => {
+                    out.sql = normalize_view_sql(&s);
+                    out.origin = "llm".into();
+                }
+                Err(e) => {
+                    out.note = Some(format!("LLM-Fehler: {e}"));
+                    break;
+                }
+            }
+        }
+        if out.ok {
+            ok_views.insert((up(&v.database), up(&v.name)));
+        }
+        rep.steps.push(Step {
+            object,
+            action: if out.attempts > 1 {
+                format!("REPLACE VIEW ({} Versuche, {})", out.attempts, out.origin)
+            } else {
+                format!("REPLACE VIEW ({})", out.origin)
+            },
+            sql: out.sql.clone(),
+            executed: true,
+            ok: out.ok,
+            error: out.error.clone(),
+            lint: vec![],
+        });
+        rep.views.push(out);
+    }
+    if let Some(l) = llm {
+        rep.llm_calls = l.calls;
+    }
+    Ok(())
+}
+
+fn flatten(objs: &HashMap<String, BTreeSet<String>>) -> HashSet<(String, String)> {
+    objs.iter()
+        .flat_map(|(d, ts)| ts.iter().map(move |t| (d.clone(), t.clone())))
+        .collect()
+}
+
+/// Stichprobe: zuerst Views mit LLM-Bedarf, dann gleichmässig verteilt über den Rest.
+/// Views mit fehlenden Objekten zählen nicht.
+fn sample_views(tr: &Translation, n: usize) -> Vec<usize> {
+    let sendable: Vec<usize> = (0..tr.views.len())
+        .filter(|&i| tr.views[i].missing.is_empty())
+        .collect();
+    let mut pick: Vec<usize> = sendable
+        .iter()
+        .copied()
+        .filter(|&i| !tr.views[i].llm_reasons.is_empty())
+        .take(n)
+        .collect();
+    let rest: Vec<usize> = sendable
+        .iter()
+        .copied()
+        .filter(|i| !pick.contains(i))
+        .collect();
+    let need = n.saturating_sub(pick.len());
+    if need > 0 && !rest.is_empty() {
+        let step = (rest.len() as f64 / need as f64).max(1.0);
+        let mut k = 0.0;
+        while pick.len() < n && (k as usize) < rest.len() {
+            pick.push(rest[k as usize]);
+            k += step;
+        }
+    }
+    pick
+}
+
+/// Kontext fürs LLM: Spalten der Tabellen und Views, auf die die View verweist.
+fn view_context(tr: &Translation, v: &crate::rules::view::TargetView) -> String {
+    let mut s = String::from("Referenced objects in Teradata (name: columns):\n");
+    for (d, n) in &v.table_refs {
+        if let Some(t) = tr
+            .tables
+            .iter()
+            .find(|t| t.database.eq_ignore_ascii_case(d) && t.name.eq_ignore_ascii_case(n))
+        {
+            s.push_str(&format!("- {d}.{n}: {}\n", t.columns.join(", ")));
+        }
+    }
+    for (d, n) in &v.view_refs {
+        s.push_str(&format!("- {d}.{n} (view)\n"));
+    }
+    s
+}
+
+/// `CREATE VIEW` → `REPLACE VIEW`, `;` am Ende weg.
+fn normalize_view_sql(s: &str) -> String {
+    let t = s.trim().trim_end_matches(';').trim();
+    let up_t = t.to_uppercase();
+    for p in ["CREATE OR REPLACE VIEW", "CREATE VIEW"] {
+        if up_t.starts_with(p) {
+            return format!("REPLACE VIEW{}", &t[p.len()..]);
+        }
+    }
+    t.to_owned()
+}
+
+/// Prüft LLM-Ausgabe vor dem Senden: richtiger Name, keine verbotenen Muster.
+fn check_view_sql(sql: &str, db: &str, name: &str) -> Option<TdError> {
+    let norm: String = sql.to_uppercase().replace('"', "");
+    let want = format!("REPLACE VIEW {}.{}", db.to_uppercase(), name.to_uppercase());
+    if !norm
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .starts_with(&want)
+    {
+        return Some(TdError {
+            code: None,
+            message: format!("Statement muss mit «{want}» beginnen"),
+        });
+    }
+    let found = lint(sql);
+    if !found.is_empty() {
+        return Some(TdError {
+            code: None,
+            message: found.join("; "),
+        });
+    }
+    None
 }
 
 /// Abgleich: Gibt es jede angelegte Tabelle mit den erwarteten Spalten?
@@ -670,7 +1045,7 @@ mod tests {
     fn einspielen_und_abgleich() {
         let (tr, cfg) = translation("MG_");
         let mut fake = Fake::default();
-        let rep = deploy(&tr, &cfg, &mut fake, false, false).unwrap();
+        let rep = deploy(&tr, &cfg, &mut fake, None, DeployOptions::default()).unwrap();
         assert!(rep.aborted.is_none(), "{:?}", rep.aborted);
         assert!(fake.dbs.contains_key("MAIGRATE"));
         assert!(fake.dbs.contains_key("MG_DB1"));
@@ -682,9 +1057,19 @@ mod tests {
         assert!(rep.verify.is_empty(), "{:?}", rep.verify);
 
         // zweiter Lauf ohne --replace bricht ab, mit --replace ersetzt er
-        let rep2 = deploy(&tr, &cfg, &mut fake, false, false).unwrap();
+        let rep2 = deploy(&tr, &cfg, &mut fake, None, DeployOptions::default()).unwrap();
         assert!(rep2.aborted.unwrap().contains("besteht schon"));
-        let rep3 = deploy(&tr, &cfg, &mut fake, true, false).unwrap();
+        let rep3 = deploy(
+            &tr,
+            &cfg,
+            &mut fake,
+            None,
+            DeployOptions {
+                replace: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert!(rep3.aborted.is_none());
         assert!(rep3.steps.iter().any(|s| s.action == "DROP TABLE"));
     }
@@ -693,9 +1078,19 @@ mod tests {
     fn replace_entfernt_foreign_keys_zuerst() {
         let (tr, cfg) = translation("MG_");
         let mut fake = Fake::default();
-        deploy(&tr, &cfg, &mut fake, false, false).unwrap();
+        deploy(&tr, &cfg, &mut fake, None, DeployOptions::default()).unwrap();
         fake.ri.push(("MG_DB1".into(), "A".into(), "FK_X".into()));
-        let rep = deploy(&tr, &cfg, &mut fake, true, false).unwrap();
+        let rep = deploy(
+            &tr,
+            &cfg,
+            &mut fake,
+            None,
+            DeployOptions {
+                replace: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert!(rep.aborted.is_none(), "{:?}", rep.aborted);
         let pos = |p: &str| fake.log.iter().rposition(|s| s.starts_with(p)).unwrap();
         assert!(pos("ALTER TABLE MG_DB1.A DROP CONSTRAINT FK_X") < pos("DROP TABLE"));
@@ -707,7 +1102,17 @@ mod tests {
 
         // Verweis aus fremder Datenbank: Abbruch
         fake.ri.push(("FREMD".into(), "T".into(), "FK_Y".into()));
-        let rep = deploy(&tr, &cfg, &mut fake, true, false).unwrap();
+        let rep = deploy(
+            &tr,
+            &cfg,
+            &mut fake,
+            None,
+            DeployOptions {
+                replace: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert!(rep.aborted.unwrap().contains("FREMD.T"));
     }
 
@@ -716,7 +1121,17 @@ mod tests {
         let (tr, cfg) = translation("");
         let mut fake = Fake::default();
         fake.dbs.insert("DB1".into(), "SEM_ANDERE".into());
-        let rep = deploy(&tr, &cfg, &mut fake, true, false).unwrap();
+        let rep = deploy(
+            &tr,
+            &cfg,
+            &mut fake,
+            None,
+            DeployOptions {
+                replace: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert!(rep.aborted.unwrap().contains("fasst sie nicht an"));
         assert!(
             !fake
@@ -730,7 +1145,17 @@ mod tests {
     fn trockenlauf_aendert_nichts() {
         let (tr, cfg) = translation("MG_");
         let mut fake = Fake::default();
-        let rep = deploy(&tr, &cfg, &mut fake, false, true).unwrap();
+        let rep = deploy(
+            &tr,
+            &cfg,
+            &mut fake,
+            None,
+            DeployOptions {
+                dry_run: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert!(rep.steps.iter().all(|s| !s.executed));
         assert!(fake.dbs.is_empty());
     }

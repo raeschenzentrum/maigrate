@@ -22,7 +22,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | O3 | Primary Key und Primary Index | 1 | erledigt (2026-12-16) |
 | O4 | Indizes: USI; NUSI per Schalter `create_nusi`; Filtered Index weglassen | 3 | erledigt (2026-12-16) |
 | O5 | Constraints aus `ALTER TABLE` (PK, Unique, FK als Soft-RI, CHECK, DEFAULT); CHECK mit Funktionen in Stufe 4 | 3 | erledigt (2026-12-16) |
-| O6 | Views | 4 | offen |
+| O6 | Views: Regeln, LLM, Reparaturschleife, `--views-only` | 4 | erledigt (2026-12-16) |
 | O7 | Stored Procedures | 5 | offen |
 | O8 | Functions | 5 | offen |
 | O9 | Trigger | 5 | offen |
@@ -50,3 +50,5 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U6 | DML-Statements ohne `USE` einer Datenbank zuordnen (aus dem Zielnamen) | 5 | offen |
 | U7 | Prüfen und Einspielen über MCP (`check`, `deploy`), Abgleich mit dem Katalog | 2 | erledigt (2026-12-16) |
 | U8 | Einspielen schneller: Statements bündeln oder parallel senden (heute rund 0,4 s je Statement) | 2 | offen |
+| U9 | Views auf fehlende Objekte: Functions und Tabellen, die im Export fehlen, nachliefern oder ersetzen | 5 | offen |
+| U10 | Views, die über `+` Text verketten ohne Literal daneben, erkennt die Regel nicht. Teradata nimmt sie an und scheitert erst beim Lesen. Typen der Spalten auswerten | 4 | offen |

@@ -8,6 +8,7 @@ pub mod config;
 pub mod deploy;
 pub mod lexer;
 pub mod lint;
+pub mod llm;
 pub mod mcp;
 pub mod model;
 pub mod parse;

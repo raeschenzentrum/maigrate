@@ -14,6 +14,8 @@ use serde::Deserialize;
 pub struct Config {
     pub target: Target,
     pub mcp: Mcp,
+    pub llm: Llm,
+    pub rules: RulesDir,
     /// Typ-Mapping, übersteuert die eingebauten Regeln.
     /// Schlüssel: MS-SQL-Typ in Kleinbuchstaben. Wert: Teradata-Typ, `{1}` und `{2}` stehen für die Argumente.
     /// Beispiel: `"varchar(max)" = "CLOB CHARACTER SET UNICODE"`, `"money" = "DECIMAL(18,2)"`.
@@ -41,8 +43,6 @@ pub struct Target {
     pub check_database: String,
     /// `PERM`-Platz der Prüf-Datenbank in Bytes.
     pub check_perm_space: u64,
-    /// Collation der Quelle ohne Unterschied von Gross/Klein, wenn eine Spalte keine `COLLATE`-Angabe hat.
-    pub default_case_insensitive: bool,
     /// Nonunique Indizes (NUSI) anlegen. Standard: nein, sie kosten beim Laden und helfen selten.
     pub create_nusi: bool,
 }
@@ -57,7 +57,6 @@ impl Default for Target {
             perm_space: 100_000_000,
             check_database: "MAIGRATE_CHECK".into(),
             check_perm_space: 100_000_000,
-            default_case_insensitive: true,
             create_nusi: false,
         }
     }
@@ -70,6 +69,57 @@ pub struct Mcp {
     pub url: String,
     /// Tool, das SQL ausführt.
     pub sql_tool: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RulesDir {
+    /// Ordner mit rules.toml, reserved_words.txt und prompts/. Fehlt er, gelten die eingebauten Regeln.
+    pub dir: String,
+}
+
+impl Default for RulesDir {
+    fn default() -> Self {
+        Self {
+            dir: "rules".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Llm {
+    /// `ollama` (native API, Kontextgrösse einstellbar) oder `openai` (`/v1/chat/completions`).
+    pub api: String,
+    /// Basis-URL, z. B. `http://host:11434`. Leer: kein LLM, Views mit LLM-Bedarf bleiben offen.
+    pub url: String,
+    pub model: String,
+    pub temperature: f64,
+    /// Kontextgrösse in Tokens (nur `ollama`).
+    pub num_ctx: u32,
+    /// Denkmodus des Modells (nur `ollama`). Aus ist schneller.
+    pub think: bool,
+    pub timeout_secs: u64,
+    /// Wie oft eine View nach einem Teradata-Fehler repariert wird.
+    pub max_repairs: u32,
+    /// Ordner für zwischengespeicherte Antworten.
+    pub cache_dir: String,
+}
+
+impl Default for Llm {
+    fn default() -> Self {
+        Self {
+            api: "ollama".into(),
+            url: String::new(),
+            model: String::new(),
+            temperature: 0.0,
+            num_ctx: 32768,
+            think: false,
+            timeout_secs: 600,
+            max_repairs: 2,
+            cache_dir: "target/llm-cache".into(),
+        }
+    }
 }
 
 impl Mcp {

@@ -189,6 +189,30 @@ Häufige T-SQL-Konstrukte und ihre Übersetzung. Ein Teil geht über Regeln, der
 
 Views legt maigrate mit `REPLACE VIEW` an. So lässt sich ein Lauf wiederholen.
 
+Weitere Regeln für Views:
+
+| T-SQL | Teradata |
+|---|---|
+| `[alias] = ausdruck` in der Select-Liste | `ausdruck AS alias` |
+| `WITH (NOLOCK)` und andere Tabellen-Hints | weglassen |
+| `IIF(a, b, c)` | `CASE WHEN a THEN b ELSE c END` |
+| `YEAR(x)`, `MONTH(x)`, `DAY(x)` | `EXTRACT(YEAR FROM x)` usw. |
+| `DATEDIFF(day, a, b)` | `CAST(b AS DATE) - CAST(a AS DATE)` |
+| `CAST(x AS typ)` | Typ über das Typ-Mapping, Text mit `CHARACTER SET UNICODE` |
+| `SUBSTRING`, `REPLACE` | `SUBSTR`, `OREPLACE` |
+| `TOP 100 PERCENT … ORDER BY` | beides weglassen |
+| `[db].[dbo].[objekt]` | Ziel-Datenbank mit Präfix und Zielname |
+
+### Ablauf für Views
+
+1. Regeln anwenden. Bleiben Konstrukte ohne Regel übrig (z. B. `CONVERT`, `DATEADD`, `LEFT`, `+` bei Text, `TOP n`), markiert maigrate die View für das LLM und nennt den Grund.
+2. Verweist die View auf ein Objekt, das im Bestand fehlt, wird sie nicht gesendet. Der Bericht nennt das Objekt.
+3. maigrate sendet die Views in Abhängigkeitsreihenfolge: zuerst die Views, auf die andere verweisen.
+4. Lehnt Teradata eine View ab, gehen Statement, Fehlermeldung und Quelle ans LLM (höchstens `max_repairs` Mal, Standard 2). Fehlt ein Objekt (Fehler 3802, 3807), repariert maigrate nicht.
+5. Die eingespielte Fassung landet mit Herkunft (`regel` oder `llm`) und Anzahl Versuche in `sql/<db>/views/`.
+
+`maigrate deploy --views-only` spielt nur die Views ein, wenn Datenbanken und Tabellen schon bestehen.
+
 ### Stored Procedures
 
 Procedures übersetzt das LLM. Hier ist das Risiko am grössten, und hier braucht es am meisten Nacharbeit.
@@ -233,7 +257,7 @@ Vor dem Senden prüft maigrate jedes Statement statisch (`LATIN`, `:wort`) und e
 
 ## Anbindung lokales LLM
 
-Ollama im Homelab, Modell `qwen4:35b-a3b` (Q4_K_M). Ollama bietet eine OpenAI-kompatible API (`/v1/chat/completions`). maigrate nutzt nur diese. So lässt sich später auch vLLM oder ein anderer Dienst anschliessen. Endpunkt und Modell stehen in der lokalen Konfiguration.
+Ollama im Homelab, Modell `qwen4:35b-a3b` (Q4_K_M). maigrate kann zwei Schnittstellen: die native Ollama-API (`/api/chat`) und die OpenAI-kompatible (`/v1/chat/completions`, z. B. für vLLM). Standard ist die native Ollama-API. Grund: Nur dort lässt sich die Kontextgrösse setzen (`num_ctx`, Standard 32 768 Tokens). Über die OpenAI-kompatible Schnittstelle kürzt Ollama lange Prompts ohne Meldung, und die grösste View im Testbestand hat über 100 KB. Den Denkmodus des Modells schaltet maigrate aus (`think = false`), das ist schneller. Endpunkt und Modell stehen in der lokalen Konfiguration (`[llm]`).
 
 Test am 2026-12-16 mit einer kurzen T-SQL-Abfrage: Antwort nach rund 5 Sekunden. `ISNULL`, `+` und `GETDATE()` waren richtig übersetzt. Das Format für `CONVERT(…, 104)` war falsch (`'RRRR.MM.DD'` statt `'DD.MM.YYYY'`). Das zeigt: Was sich als Regel fassen lässt, gehört in die Regeln. Und jedes LLM-Ergebnis muss durch die Prüfung auf Teradata.
 
@@ -245,7 +269,9 @@ Prompt-Aufbau je Objekt:
 4. Das Quell-SQL
 5. Bei Reparatur: das vorherige Ergebnis und die Teradata-Fehlermeldung
 
-`temperature` auf 0, damit gleiche Eingaben gleiche Ergebnisse liefern. Antworten werden zwischengespeichert. Ein zweiter Lauf fragt das LLM nur für geänderte Objekte.
+`temperature` auf 0, damit gleiche Eingaben gleiche Ergebnisse liefern. Antworten werden zwischengespeichert (`target/llm-cache`). Ein zweiter Lauf fragt das LLM nur für geänderte Objekte.
+
+Vor dem Senden prüft maigrate die LLM-Ausgabe: Sie muss mit `REPLACE VIEW <db>.<name>` beginnen, mit genau dem Zielnamen. Eine falsche Antwort zählt als Fehlversuch und geht mit dieser Meldung zurück ans LLM.
 
 ## Module in `maigrate-core`
 

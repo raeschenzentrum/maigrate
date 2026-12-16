@@ -1,0 +1,226 @@
+//! Anbindung an ein lokales LLM: Text rein, SQL raus. Das LLM ruft keine Tools auf.
+//!
+//! Zwei Schnittstellen: die native Ollama-API (`/api/chat`, Kontextgrösse einstellbar)
+//! und die OpenAI-kompatible (`/v1/chat/completions`). Antworten werden zwischengespeichert:
+//! gleiche Anfrage, gleiche Antwort, kein zweiter Aufruf.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use serde_json::{Value, json};
+
+use crate::config::Llm as LlmConfig;
+use crate::rules::book::{active, fill};
+
+pub struct LlmClient {
+    cfg: LlmConfig,
+    agent: ureq::Agent,
+    cache: PathBuf,
+    /// Anzahl echter Aufrufe (ohne Cache).
+    pub calls: usize,
+}
+
+impl LlmClient {
+    pub fn new(cfg: &LlmConfig) -> Result<Self> {
+        if cfg.url.is_empty() || cfg.model.is_empty() {
+            bail!("LLM nicht konfiguriert: [llm] url und model setzen");
+        }
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(cfg.timeout_secs)))
+            .http_status_as_error(false)
+            .build()
+            .into();
+        let cache = PathBuf::from(&cfg.cache_dir);
+        std::fs::create_dir_all(&cache)
+            .with_context(|| format!("Cache-Ordner {}", cache.display()))?;
+        Ok(Self {
+            cfg: cfg.clone(),
+            agent,
+            cache,
+            calls: 0,
+        })
+    }
+
+    pub fn model(&self) -> &str {
+        &self.cfg.model
+    }
+
+    /// Erste Übersetzung einer View.
+    pub fn translate_view(
+        &mut self,
+        source_sql: &str,
+        rule_sql: &str,
+        reasons: &[String],
+        context: &str,
+    ) -> Result<String> {
+        let reasons = reasons.join("; ");
+        let user = fill(
+            &active().prompts.view_translate,
+            &[
+                ("source_sql", source_sql),
+                ("rule_sql", rule_sql),
+                ("reasons", &reasons),
+                ("context", context),
+            ],
+        );
+        self.complete(&user)
+    }
+
+    /// Reparatur nach einem Teradata-Fehler.
+    pub fn repair_view(
+        &mut self,
+        source_sql: &str,
+        failed_sql: &str,
+        error: &str,
+        context: &str,
+    ) -> Result<String> {
+        let user = fill(
+            &active().prompts.view_repair,
+            &[
+                ("error", error),
+                ("failed_sql", failed_sql),
+                ("source_sql", source_sql),
+                ("context", context),
+            ],
+        );
+        self.complete(&user)
+    }
+
+    fn complete(&mut self, user: &str) -> Result<String> {
+        let key = format!(
+            "{:016x}",
+            fnv1a(&format!(
+                "{}\u{0}{}\u{0}{}\u{0}{user}",
+                self.cfg.api,
+                self.cfg.model,
+                active().prompts.system
+            ))
+        );
+        let file = self.cache.join(format!("{key}.txt"));
+        if let Ok(hit) = std::fs::read_to_string(&file) {
+            return Ok(hit);
+        }
+        let text = match self.cfg.api.as_str() {
+            "ollama" => self.ollama(user)?,
+            "openai" => self.openai(user)?,
+            other => bail!("[llm] api = \"{other}\" unbekannt (ollama oder openai)"),
+        };
+        self.calls += 1;
+        let sql = extract_sql(&text);
+        if sql.is_empty() {
+            bail!(
+                "LLM-Antwort ohne SQL: {}",
+                text.chars().take(200).collect::<String>()
+            );
+        }
+        let _ = std::fs::write(&file, &sql);
+        Ok(sql)
+    }
+
+    fn post(&self, path: &str, body: Value) -> Result<Value> {
+        let url = format!("{}{path}", self.cfg.url.trim_end_matches('/'));
+        let mut resp = self
+            .agent
+            .post(&url)
+            .header("Content-Type", "application/json")
+            .send(body.to_string())
+            .with_context(|| format!("LLM nicht erreichbar: {url}"))?;
+        let status = resp.status();
+        let text = resp
+            .body_mut()
+            .read_to_string()
+            .context("LLM-Antwort lesen")?;
+        if !status.is_success() {
+            bail!(
+                "LLM antwortet mit HTTP {status}: {}",
+                text.chars().take(300).collect::<String>()
+            );
+        }
+        serde_json::from_str(&text).context("LLM-Antwort ist kein JSON")
+    }
+
+    fn ollama(&self, user: &str) -> Result<String> {
+        let v = self.post(
+            "/api/chat",
+            json!({
+                "model": self.cfg.model,
+                "stream": false,
+                "think": self.cfg.think,
+                "options": {"temperature": self.cfg.temperature, "num_ctx": self.cfg.num_ctx},
+                "messages": [{"role": "system", "content": active().prompts.system}, {"role": "user", "content": user}]
+            }),
+        )?;
+        Ok(v["message"]["content"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned())
+    }
+
+    fn openai(&self, user: &str) -> Result<String> {
+        let v = self.post(
+            "/v1/chat/completions",
+            json!({
+                "model": self.cfg.model,
+                "temperature": self.cfg.temperature,
+                "messages": [{"role": "system", "content": active().prompts.system}, {"role": "user", "content": user}]
+            }),
+        )?;
+        Ok(v["choices"][0]["message"]["content"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned())
+    }
+}
+
+/// SQL aus der Antwort: Denkteil weg, erster ```sql-Block, `;` am Ende weg.
+pub fn extract_sql(text: &str) -> String {
+    let t = match text.rfind("</think>") {
+        Some(i) => &text[i + 8..],
+        None => text,
+    };
+    let body = if let Some(i) = t.find("```") {
+        let rest = &t[i + 3..];
+        let rest = rest
+            .strip_prefix("sql")
+            .or_else(|| rest.strip_prefix("SQL"))
+            .unwrap_or(rest);
+        match rest.find("```") {
+            Some(j) => &rest[..j],
+            None => rest,
+        }
+    } else {
+        t
+    };
+    body.trim().trim_end_matches(';').trim().to_owned()
+}
+
+/// Stabiler Hash für Cache-Dateinamen.
+fn fnv1a(s: &str) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in s.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sql_aus_antwort() {
+        assert_eq!(
+            extract_sql(
+                "<think>hm</think>\nHier:\n```sql\nREPLACE VIEW a.b AS SELECT 1 FROM t;\n```\nfertig"
+            ),
+            "REPLACE VIEW a.b AS SELECT 1 FROM t"
+        );
+        assert_eq!(
+            extract_sql("REPLACE VIEW a.b AS SELECT 1;"),
+            "REPLACE VIEW a.b AS SELECT 1"
+        );
+        assert_ne!(fnv1a("a"), fnv1a("b"));
+    }
+}
