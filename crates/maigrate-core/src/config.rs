@@ -1,6 +1,7 @@
-//! Konfiguration aus `maigrate.toml`.
+//! Konfiguration aus `maigrate.toml` und `maigrate.local.toml`.
 //!
 //! Alle Felder haben Defaults. Ohne Datei gelten die Regeln aus dem Konzept.
+//! `maigrate.local.toml` ignoriert Git; dort stehen Endpunkte und Werte einer Umgebung.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -8,11 +9,11 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
-#[derive(Default)]
 pub struct Config {
     pub target: Target,
+    pub mcp: Mcp,
     /// Typ-Mapping, übersteuert die eingebauten Regeln.
     /// Schlüssel: MS-SQL-Typ in Kleinbuchstaben. Wert: Teradata-Typ, `{1}` und `{2}` stehen für die Argumente.
     /// Beispiel: `"varchar(max)" = "CLOB CHARACTER SET UNICODE"`, `"money" = "DECIMAL(18,2)"`.
@@ -27,8 +28,19 @@ pub struct Config {
 pub struct Target {
     /// Eltern-Datenbank, unter der maigrate die Ziel-Datenbanken anlegt.
     pub parent_database: String,
+    /// Fehlt die Eltern-Datenbank, legt maigrate sie unter dieser Datenbank an.
+    /// Leer: nicht anlegen, sondern abbrechen.
+    pub parent_from: String,
+    /// `PERM`-Platz der Eltern-Datenbank in Bytes, falls maigrate sie anlegt.
+    pub parent_perm_space: u64,
+    /// Präfix vor jedem Namen einer Ziel-Datenbank, z. B. `MG_`.
+    pub database_prefix: String,
     /// `PERM`-Platz je Ziel-Datenbank in Bytes.
     pub perm_space: u64,
+    /// Datenbank für die Prüfung (`maigrate check`), unter der Eltern-Datenbank.
+    pub check_database: String,
+    /// `PERM`-Platz der Prüf-Datenbank in Bytes.
+    pub check_perm_space: u64,
     /// Collation der Quelle ohne Unterschied von Gross/Klein, wenn eine Spalte keine `COLLATE`-Angabe hat.
     pub default_case_insensitive: bool,
 }
@@ -37,17 +49,56 @@ impl Default for Target {
     fn default() -> Self {
         Self {
             parent_database: "MAIGRATE".into(),
-            perm_space: 1_000_000_000,
+            parent_from: String::new(),
+            parent_perm_space: 2_000_000_000,
+            database_prefix: String::new(),
+            perm_space: 100_000_000,
+            check_database: "MAIGRATE_CHECK".into(),
+            check_perm_space: 100_000_000,
             default_case_insensitive: true,
         }
     }
 }
 
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct Mcp {
+    /// Endpunkt des Teradata-MCP-Servers (Streamable HTTP), z. B. `http://localhost:8001/mcp/`.
+    pub url: String,
+    /// Tool, das SQL ausführt.
+    pub sql_tool: Option<String>,
+}
+
+impl Mcp {
+    pub fn sql_tool(&self) -> &str {
+        self.sql_tool.as_deref().unwrap_or("base_readQuery")
+    }
+}
+
 impl Config {
+    /// Liest eine Datei.
     pub fn load(path: &Path) -> Result<Self> {
-        let text = std::fs::read_to_string(path)
-            .with_context(|| format!("Konfiguration lesen: {}", path.display()))?;
-        toml::from_str(&text).with_context(|| format!("Konfiguration ungültig: {}", path.display()))
+        Self::load_layered(&[path], &[])
+    }
+
+    /// Liest mehrere Dateien; spätere übersteuern frühere, Tabelle für Tabelle.
+    /// `required` muss es geben, `optional` nur, falls vorhanden.
+    pub fn load_layered(required: &[&Path], optional: &[&Path]) -> Result<Self> {
+        let mut merged = toml::Table::new();
+        for p in optional
+            .iter()
+            .filter(|p| p.exists())
+            .chain(required.iter())
+        {
+            let text = std::fs::read_to_string(p)
+                .with_context(|| format!("Konfiguration lesen: {}", p.display()))?;
+            let t: toml::Table = toml::from_str(&text)
+                .with_context(|| format!("Konfiguration ungültig: {}", p.display()))?;
+            merge(&mut merged, t);
+        }
+        merged
+            .try_into()
+            .context("Konfiguration passt nicht zum erwarteten Aufbau")
     }
 
     /// PI-Override für eine Tabelle, ohne Unterschied von Gross/Klein.
@@ -57,6 +108,17 @@ impl Config {
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case(&key))
             .map(|(_, v)| v)
+    }
+}
+
+fn merge(base: &mut toml::Table, over: toml::Table) {
+    for (k, v) in over {
+        match (base.get_mut(&k), v) {
+            (Some(toml::Value::Table(b)), toml::Value::Table(o)) => merge(b, o),
+            (_, v) => {
+                base.insert(k, v);
+            }
+        }
     }
 }
 
@@ -72,8 +134,28 @@ mod tests {
         )
         .unwrap();
         assert_eq!(c.target.parent_database, "MIG");
-        assert_eq!(c.target.perm_space, 1_000_000_000);
+        assert_eq!(c.target.perm_space, 100_000_000);
         assert_eq!(c.pi_override("db", "t"), Some(&vec!["A".to_string()]));
         assert_eq!(c.pi_override("DB", "U"), Some(&vec![]));
+        assert_eq!(c.mcp.sql_tool(), "base_readQuery");
+    }
+
+    #[test]
+    fn dateien_ueberlagern() {
+        let dir = std::env::temp_dir().join(format!("maigrate-cfg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.toml");
+        let b = dir.join("b.toml");
+        std::fs::write(&a, "[target]\ndatabase_prefix = \"X_\"\nperm_space = 5\n").unwrap();
+        std::fs::write(
+            &b,
+            "[target]\nperm_space = 7\n[mcp]\nurl = \"http://h/mcp/\"\n",
+        )
+        .unwrap();
+        let c = Config::load_layered(&[&b], &[&a, &dir.join("fehlt.toml")]).unwrap();
+        assert_eq!(c.target.database_prefix, "X_");
+        assert_eq!(c.target.perm_space, 7);
+        assert_eq!(c.mcp.url, "http://h/mcp/");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

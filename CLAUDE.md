@@ -6,7 +6,8 @@ Migriert MS-SQL-Skripte nach Teradata. Konzept: `docs/konzept.md`, Todos: `docs/
 
 - Cargo-Workspace: `crates/maigrate-core` (Backend als Bibliothek), `crates/maigrate-cli` (Binary `maigrate`).
 - Bauen und prüfen: `cargo build`, `cargo test`, `cargo clippy --all-targets`, `cargo fmt`.
-- Aufruf: `cargo run -- translate <zip-oder-verzeichnis> --out <ordner>`.
+- Aufruf: `cargo run -- translate|check|deploy <zip-oder-verzeichnis> --out <ordner>`; Ausgaben nach `target/…`, das ignoriert Git.
+- Konfiguration: `maigrate.toml` (im Repo, falls nötig) und `maigrate.local.toml` (ignoriert: MCP-Endpunkt, Präfix, PERM).
 - Golden Tests: `crates/maigrate-core/tests/golden/<fall>/` mit `input/` und `expected/`. Nur selbst geschriebene Beispiele, nie Skripte aus Kundenbeständen.
 
 ## Arbeitsweise

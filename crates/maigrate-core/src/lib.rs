@@ -1,16 +1,21 @@
 //! maigrate-core: Backend von maigrate.
 //!
 //! Stufe 1: MS-SQL-Skripte aus Zip oder Verzeichnis lesen, Tabellen parsen
-//! und regelbasiert nach Teradata übersetzen. Kein LLM, kein Zugriff auf Teradata.
+//! und regelbasiert nach Teradata übersetzen.
+//! Stufe 2: Ziel-SQL über den Teradata-MCP-Server prüfen und einspielen.
 
 pub mod config;
+pub mod deploy;
 pub mod lexer;
+pub mod lint;
+pub mod mcp;
 pub mod model;
 pub mod parse;
 pub mod pipeline;
 pub mod report;
 pub mod rules;
 pub mod source;
+pub mod td;
 
 pub use config::Config;
 pub use pipeline::{Translation, translate};

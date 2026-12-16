@@ -49,10 +49,27 @@ pub struct TargetTable {
     pub status: Status,
     /// Beschreibung des gewählten Primary Index.
     pub primary_index: String,
+    /// Vollständige DDL für die Datei, mit Kommentar zur Quelle.
     pub ddl: String,
+    /// DDL ab der Spaltenliste, für [`TargetTable::create_sql`].
+    pub body: String,
+    /// Spalten in der Zieltabelle (Zielnamen).
+    pub columns: Vec<String>,
     pub messages: Vec<Message>,
     /// Teile der Quelltabelle, die erst eine spätere Stufe übersetzt.
     pub deferred: Vec<String>,
+}
+
+impl TargetTable {
+    /// `CREATE TABLE` ohne Kommentar, für eine beliebige Datenbank und einen beliebigen Namen.
+    pub fn create_sql(&self, database: &str, name: &str) -> String {
+        format!(
+            "CREATE MULTISET TABLE {}.{}\n{}",
+            ident(database),
+            ident(name),
+            self.body
+        )
+    }
 }
 
 /// Name der Ziel-Datenbank vor den Namensregeln: `dbo` fällt weg, sonst `{db}_{schema}`.
@@ -70,7 +87,11 @@ pub fn translate_database(
     cfg: &Config,
     renames: &mut Vec<Rename>,
 ) -> TargetDatabase {
-    let base = database_base_name(db, schema);
+    let base = format!(
+        "{}{}",
+        cfg.target.database_prefix,
+        database_base_name(db, schema)
+    );
     let (name, why) = target_name(&base);
     let mut messages = Vec::new();
     if let Some(r) = why {
@@ -187,6 +208,7 @@ pub fn translate_table(
 
     // Spalten
     let mut lines = Vec::new();
+    let mut columns = Vec::new();
     for (c, ty) in t.columns.iter().zip(&types) {
         let n = cname(&c.name);
         if let Some(f) = &c.computed {
@@ -217,6 +239,7 @@ pub fn translate_table(
                 format!("Spalte {}: {m}", c.name),
             ));
         }
+        columns.push(n.clone());
         let mut parts = vec![ident(&n), ty.sql.clone()];
         if ty.character {
             parts.push(case_spec(c.collation.as_deref(), cfg).into());
@@ -286,15 +309,14 @@ pub fn translate_table(
         PiChoice::None => "NO PRIMARY INDEX".into(),
     };
 
-    let mut ddl = String::new();
-    ddl.push_str(&format!("-- Quelle: {} ({})\n", scope, t.loc));
-    ddl.push_str(&format!(
-        "CREATE MULTISET TABLE {}.{}\n(\n",
+    let body = format!("(\n{}\n)\n{pi_sql};\n", lines.join(",\n"));
+    let ddl = format!(
+        "-- Quelle: {} ({})\nCREATE MULTISET TABLE {}.{}\n{body}",
+        scope,
+        t.loc,
         ident(target_db),
         ident(&tname)
-    ));
-    ddl.push_str(&lines.join(",\n"));
-    ddl.push_str(&format!("\n)\n{pi_sql};\n"));
+    );
 
     // Später
     let mut deferred = Vec::new();
@@ -351,6 +373,8 @@ pub fn translate_table(
         status,
         primary_index: pi.describe(),
         ddl,
+        body,
+        columns,
         messages: msgs,
         deferred,
     }

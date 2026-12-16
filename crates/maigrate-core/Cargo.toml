@@ -2,6 +2,7 @@
 name = "maigrate-core"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 description = "Backend von maigrate: MS-SQL-Skripte lesen, parsen und nach Teradata übersetzen"
 
 [dependencies]
@@ -10,4 +11,5 @@ encoding_rs = "0.8.44"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 toml = "1.2.3"
+ureq = "3.6.0"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }

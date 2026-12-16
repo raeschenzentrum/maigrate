@@ -1,11 +1,12 @@
 //! Kommandozeile von maigrate.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
+use maigrate_core::mcp::McpExecutor;
 use maigrate_core::rules::table::Status;
-use maigrate_core::{Config, report, source};
+use maigrate_core::{Config, deploy, report, source};
 
 #[derive(Parser)]
 #[command(
@@ -14,7 +15,8 @@ use maigrate_core::{Config, report, source};
     about = "Migriert MS-SQL-Skripte nach Teradata"
 )]
 struct Cli {
-    /// Konfigurationsdatei; ohne Angabe gelten die Standardregeln
+    /// Zusätzliche Konfigurationsdatei. Immer gelesen werden, falls vorhanden,
+    /// `maigrate.toml` und danach `maigrate.local.toml` im aktuellen Ordner.
     #[arg(long, global = true)]
     config: Option<PathBuf>,
     #[command(subcommand)]
@@ -39,38 +41,134 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
+    /// Übersetzen und jede Tabelle in der Prüf-Datenbank anlegen und wieder löschen
+    Check {
+        quelle: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long)]
+        force: bool,
+    },
+    /// Übersetzen und Datenbanken und Tabellen auf Teradata anlegen
+    Deploy {
+        quelle: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long)]
+        force: bool,
+        /// Bestehende Tabellen in maigrate-Datenbanken löschen und neu anlegen
+        #[arg(long)]
+        replace: bool,
+        /// Nur planen, nichts an Teradata senden
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    let defaults = [Path::new("maigrate.toml"), Path::new("maigrate.local.toml")];
     let cfg = match &cli.config {
-        Some(p) => Config::load(p)?,
-        None => Config::default(),
+        Some(p) => Config::load_layered(&[p.as_path()], &defaults)?,
+        None => Config::load_layered(&[], &defaults)?,
     };
     match cli.cmd {
         Cmd::Analyse { quelle } => {
-            let src = source::open(&quelle)?;
-            let tr = maigrate_core::translate(src.as_ref(), &cfg)?;
+            let tr = translate(&quelle, &cfg)?;
             print_summary(&tr);
         }
         Cmd::Translate { quelle, out, force } => {
-            if out.exists() && out.read_dir()?.next().is_some() {
-                if !force {
-                    bail!(
-                        "Ausgabeordner {} ist nicht leer; --force zum Überschreiben",
-                        out.display()
-                    );
-                }
-                std::fs::remove_dir_all(&out)?;
-            }
-            let src = source::open(&quelle)?;
-            let tr = maigrate_core::translate(src.as_ref(), &cfg)?;
+            prepare_out(&out, force)?;
+            let tr = translate(&quelle, &cfg)?;
             report::write_output(&tr, &out)?;
             print_summary(&tr);
             println!("\nAusgabe: {}", out.display());
         }
+        Cmd::Check { quelle, out, force } => {
+            prepare_out(&out, force)?;
+            let tr = translate(&quelle, &cfg)?;
+            report::write_output(&tr, &out)?;
+            print_summary(&tr);
+            let mut exec = McpExecutor::connect(&cfg.mcp.url, cfg.mcp.sql_tool())?;
+            let rep = deploy::check(&tr, &cfg, &mut exec)?;
+            report::write_run(&rep, &out, "pruefung")?;
+            print_run(&rep);
+            println!("\nAusgabe: {}", out.display());
+        }
+        Cmd::Deploy {
+            quelle,
+            out,
+            force,
+            replace,
+            dry_run,
+        } => {
+            prepare_out(&out, force)?;
+            let tr = translate(&quelle, &cfg)?;
+            report::write_output(&tr, &out)?;
+            print_summary(&tr);
+            let mut exec = McpExecutor::connect(&cfg.mcp.url, cfg.mcp.sql_tool())?;
+            let rep = deploy::deploy(&tr, &cfg, &mut exec, replace, dry_run)?;
+            report::write_run(&rep, &out, "einspielen")?;
+            print_run(&rep);
+            println!("\nAusgabe: {}", out.display());
+            if rep.aborted.is_some() {
+                std::process::exit(2);
+            }
+        }
     }
     Ok(())
+}
+
+fn translate(quelle: &Path, cfg: &Config) -> Result<maigrate_core::Translation> {
+    let src = source::open(quelle)?;
+    maigrate_core::translate(src.as_ref(), cfg)
+}
+
+fn prepare_out(out: &Path, force: bool) -> Result<()> {
+    if out.exists() && out.read_dir()?.next().is_some() {
+        if !force {
+            bail!(
+                "Ausgabeordner {} ist nicht leer; --force zum Überschreiben",
+                out.display()
+            );
+        }
+        std::fs::remove_dir_all(out)?;
+    }
+    Ok(())
+}
+
+fn print_run(rep: &deploy::RunReport) {
+    println!(
+        "\n{}{}:",
+        rep.kind,
+        if rep.dry_run { " (Trockenlauf)" } else { "" }
+    );
+    if let Some(a) = &rep.aborted {
+        println!("  abgebrochen:");
+        for l in a.lines() {
+            println!("    {l}");
+        }
+        return;
+    }
+    if rep.dry_run {
+        println!(
+            "  {} Statements geplant, {} statisch abgelehnt, {} nicht gesendet (manuell)",
+            rep.steps.len(),
+            rep.steps.iter().filter(|s| !s.ok).count(),
+            rep.skipped.len()
+        );
+        return;
+    }
+    println!(
+        "  {} Statements, {} ok, {} Fehler, {} nicht gesendet (manuell)",
+        rep.steps.len(),
+        rep.count(true),
+        rep.steps.iter().filter(|s| !s.ok).count(),
+        rep.skipped.len()
+    );
+    if !rep.verify.is_empty() {
+        println!("  Abgleich: {} Abweichungen", rep.verify.len());
+    }
 }
 
 fn print_summary(tr: &maigrate_core::Translation) {

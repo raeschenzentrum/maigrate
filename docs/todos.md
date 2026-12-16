@@ -17,7 +17,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 
 | Nr | Todo | Stufe | Status |
 |---|---|---|---|
-| O1 | Datenbanken anlegen (`CREATE DATABASE`, Name aus Verzeichnis) | 2 | offen |
+| O1 | Datenbanken anlegen (`CREATE DATABASE`, Name aus `USE` mit Präfix) | 2 | erledigt (2026-12-16) |
 | O2 | Tabellen | 1 | erledigt (2026-12-16) |
 | O3 | Primary Key und Primary Index | 1 | erledigt (2026-12-16) |
 | O4 | Indizes (USI, NUSI; Filtered Index weglassen) | 3 | offen |
@@ -45,6 +45,8 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U1 | Rust-Toolchain im Container | – | erledigt (2026-12-16) |
 | U2 | Eigener Teradata-Benutzer für maigrate statt `dbc` | 2 | offen |
 | U3 | Datenmigration (Daten, nicht nur DDL) | 8 | offen |
-| U4 | Prüfen, ob IDENTITY im Primary Index erlaubt ist. Mit Volatile Tables nicht prüfbar: Teradata verbietet IDENTITY dort ganz (Fehler 5784). Prüfung auf echter Tabelle in Stufe 2. | 2 | offen |
-| U5 | Abweichung zwischen Datenbankname aus `USE` und Verzeichnisname: entscheiden, welcher gilt. Heute gilt `USE`, der Bericht warnt. | 2 | offen |
+| U4 | Prüfen, ob IDENTITY im Primary Index erlaubt ist: ja, auf echter Tabelle geprüft. In Volatile Tables verbietet Teradata IDENTITY ganz (Fehler 5784). | 2 | erledigt (2026-12-16) |
+| U5 | Abweichung zwischen Datenbankname aus `USE` und Verzeichnisname: `USE` hat Vorrang, der Bericht warnt. | 2 | erledigt (2026-12-16) |
 | U6 | DML-Statements ohne `USE` einer Datenbank zuordnen (aus dem Zielnamen) | 5 | offen |
+| U7 | Prüfen und Einspielen über MCP (`check`, `deploy`), Abgleich mit dem Katalog | 2 | erledigt (2026-12-16) |
+| U8 | Einspielen schneller: Statements bündeln oder parallel senden (heute rund 0,4 s je Statement) | 2 | offen |

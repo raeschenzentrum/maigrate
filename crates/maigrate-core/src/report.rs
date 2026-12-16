@@ -240,3 +240,108 @@ pub fn markdown(tr: &Translation) -> String {
     }
     s
 }
+
+/// Schreibt das Ergebnis von Prüfung oder Einspielen als Markdown und JSON.
+pub fn write_run(rep: &crate::deploy::RunReport, out: &Path, base: &str) -> Result<()> {
+    fs::create_dir_all(out)?;
+    fs::write(
+        out.join(format!("{base}.json")),
+        serde_json::to_string_pretty(rep)?,
+    )?;
+    fs::write(out.join(format!("{base}.md")), run_markdown(rep))?;
+    Ok(())
+}
+
+pub fn run_markdown(rep: &crate::deploy::RunReport) -> String {
+    let mut s = String::new();
+    let _ = writeln!(s, "# maigrate – {}\n", rep.kind);
+    if rep.dry_run {
+        let _ = writeln!(s, "**Trockenlauf:** nichts an Teradata gesendet.\n");
+    }
+    if let Some(a) = &rep.aborted {
+        let _ = writeln!(s, "## Abgebrochen\n");
+        for l in a.lines() {
+            let _ = writeln!(s, "- {l}");
+        }
+        let _ = writeln!(s);
+    }
+    let executed = rep.steps.iter().filter(|x| x.executed).count();
+    let _ = writeln!(
+        s,
+        "Statements: {} geplant, {executed} gesendet, {} ok, {} mit Fehler. Nicht gesendet (manuell): {}.\n",
+        rep.steps.len(),
+        rep.count(true),
+        rep.steps.iter().filter(|x| !x.ok).count(),
+        rep.skipped.len()
+    );
+
+    // Fehler nach Teradata-Nummer
+    let failed: Vec<_> = rep.steps.iter().filter(|x| !x.ok).collect();
+    if !failed.is_empty() {
+        let mut by: BTreeMap<String, usize> = BTreeMap::new();
+        for f in &failed {
+            let k = match (&f.error, f.lint.first()) {
+                (Some(e), _) => match e.code {
+                    Some(c) => format!("{c}: {}", e.message.chars().take(80).collect::<String>()),
+                    None => e.message.chars().take(80).collect(),
+                },
+                (None, Some(l)) => format!("statisch: {l}"),
+                _ => "unbekannt".into(),
+            };
+            *by.entry(k).or_insert(0) += 1;
+        }
+        let _ = writeln!(s, "## Fehler nach Art\n\n| Fehler | Anzahl |\n|---|---|");
+        for (k, v) in &by {
+            let _ = writeln!(s, "| {} | {v} |", k.replace('|', "\\|"));
+        }
+        let _ = writeln!(s, "\n## Fehler im Einzelnen\n");
+        for f in &failed {
+            let why = f
+                .error
+                .as_ref()
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| f.lint.join("; "));
+            let _ = writeln!(
+                s,
+                "### {} – {}\n\n{why}\n\n```sql\n{}\n```\n",
+                f.object,
+                f.action,
+                f.sql.trim_end()
+            );
+        }
+    }
+    if !rep.verify.is_empty() {
+        let _ = writeln!(s, "## Abgleich mit dem Katalog\n");
+        for v in &rep.verify {
+            let _ = writeln!(s, "- {v}");
+        }
+        let _ = writeln!(s);
+    } else if rep.kind == "Einspielen" && !rep.dry_run && rep.aborted.is_none() {
+        let _ = writeln!(
+            s,
+            "## Abgleich mit dem Katalog\n\nAlle angelegten Tabellen mit den erwarteten Spalten gefunden.\n"
+        );
+    }
+    if !rep.skipped.is_empty() {
+        let _ = writeln!(s, "## Nicht gesendet\n");
+        for k in &rep.skipped {
+            let _ = writeln!(s, "- {k}");
+        }
+        let _ = writeln!(s);
+    }
+    let _ = writeln!(
+        s,
+        "## Alle Statements\n\n| Objekt | Aktion | Ergebnis |\n|---|---|---|"
+    );
+    for x in &rep.steps {
+        let r = if !x.executed && x.ok {
+            "geplant"
+        } else if x.ok {
+            "ok"
+        } else {
+            "Fehler"
+        };
+        let _ = writeln!(s, "| {} | {} | {r} |", x.object, x.action);
+    }
+    s
+}
