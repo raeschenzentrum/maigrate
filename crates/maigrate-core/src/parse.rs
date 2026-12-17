@@ -223,10 +223,26 @@ fn parse_batch(
             .any(|k| p.kw(k))
             && !p.prev_is_sym('(')
         {
+            // Ziel: INSERT [INTO], UPDATE, DELETE [FROM], MERGE [INTO], TRUNCATE TABLE, je mit TOP (n)
+            let mut j = p.i + 1;
+            if p.kw_at(j, "TOP") && p.t.get(j + 1).is_some_and(|t| t.is_sym('(')) {
+                while j < p.t.len() && !p.t[j].is_sym(')') {
+                    j += 1;
+                }
+                j += 1;
+            }
+            if p.kw_at(j, "INTO") || p.kw_at(j, "FROM") || p.kw_at(j, "TABLE") {
+                j += 1;
+            }
+            // Datenbank aus dem Zielnamen hat Vorrang vor `USE`, wie bei Views und Procedures
+            let name = parse_name_at(p, j).map(|(n, _)| n);
             out.deferred.push(Deferred {
                 kind: ObjectKind::Dml,
-                database: db.clone(),
-                name: None,
+                database: name
+                    .as_ref()
+                    .and_then(|n| n.database.clone())
+                    .or_else(|| db.clone()),
+                name: name.map(|n| n.name),
                 loc,
             });
         }
@@ -1308,6 +1324,30 @@ mod tests {
             text: sql.into(),
             encoding: "UTF-8",
         }])
+    }
+
+    #[test]
+    fn dml_datenbank_aus_zielname() {
+        let p = parse(
+            "INSERT INTO [Db7].[dbo].[T] SELECT * FROM [Db7].[dbo].[V]\nGO\n\
+             USE Db1\nGO\nUPDATE TOP (10) dbo.U SET a = 1\nGO\nDELETE FROM Db2..W WHERE 1 = 0\nGO\nTRUNCATE TABLE X\nGO\n",
+        );
+        let d: Vec<(Option<String>, Option<String>)> = p
+            .deferred
+            .iter()
+            .filter(|d| d.kind == ObjectKind::Dml)
+            .map(|d| (d.database.clone(), d.name.clone()))
+            .collect();
+        let s = |x: &str| Some(x.to_string());
+        assert_eq!(
+            d,
+            vec![
+                (s("Db7"), s("T")),
+                (s("Db1"), s("U")),
+                (s("Db2"), s("W")),
+                (s("Db1"), s("X")),
+            ]
+        );
     }
 
     #[test]

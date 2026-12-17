@@ -77,7 +77,7 @@ Der erste Testbestand ist ein Zip mit exportierten Skripten. Er liegt nur lokal 
 |---|---|
 | Unter `1-Einzelobjekte/` gibt es je MS-SQL-Datenbank ein Verzeichnis. Darunter folgen Fachbereich, Entität und Datenart. | Der Verzeichnisname wird der Name der Teradata-Datenbank. |
 | Jedes Skript beginnt mit `USE [db]`. Das Schema ist immer `dbo`. | Die MS-SQL-Datenbank wird eine Teradata-Datenbank. `dbo` fällt weg. |
-| Neben `1-Einzelobjekte/` gibt es `3-Ladeprozesse/` mit Update-Skripten (DML). | DML erst später, siehe Todos. |
+| Neben `1-Einzelobjekte/` gibt es `3-Ladeprozesse/` mit Update-Skripten (DML). | DML erst später, siehe Todos. mAIgrate zählt DML-Statements schon jetzt je Datenbank: Datenbank und Name kommen aus dem Ziel (`INSERT INTO db.dbo.t`, `UPDATE`, `DELETE`, `MERGE`, `TRUNCATE TABLE`), sonst aus `USE`. |
 | Die meisten Dateien sind Latin-1/Windows-1252, einzelne UTF-8. Zeilenende CRLF. | Encoding je Datei erkennen, nicht global setzen. |
 | Ein Generator hat die Skripte erstellt: Kopfkommentar, `SET`-Prolog, `IF EXISTS … DROP`, dann `CREATE`. | Prolog und `DROP` verwerfen. Den Kopfkommentar als Beschreibung verwenden (`COMMENT ON`). |
 | Jede Text-Spalte trägt `COLLATE Latin1_General_CI_AS`. | Wird `NOT CASESPECIFIC` (siehe unten). |

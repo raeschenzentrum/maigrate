@@ -65,7 +65,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U3 | Datenmigration (Daten, nicht nur DDL) | 8 | offen |
 | U4 | Prüfen, ob IDENTITY im Primary Index erlaubt ist: ja, auf echter Tabelle geprüft. In Volatile Tables verbietet Teradata IDENTITY ganz (Fehler 5784). | 2 | erledigt (2026-12-16) |
 | U5 | Abweichung zwischen Datenbankname aus `USE` und Verzeichnisname: `USE` hat Vorrang, der Bericht warnt. | 2 | erledigt (2026-12-16) |
-| U6 | DML-Statements ohne `USE` einer Datenbank zuordnen (aus dem Zielnamen) | 5 | offen |
+| U6 | DML-Statements einer Datenbank zuordnen: Datenbank und Name aus dem Ziel, sonst aus `USE`. Im Bestand haben alle 346 jetzt Datenbank und Name (vorher 2 ohne Datenbank; 14 zählen jetzt zur Datenbank ihres Ziels statt zu der aus `USE`) | 5 | erledigt (2026-12-17) |
 | U7 | Prüfen und Einspielen über MCP (`check`, `deploy`), Abgleich mit dem Katalog | 2 | erledigt (2026-12-16) |
 | U8 | Einspielen schneller: Statements bündeln oder parallel senden (heute rund 0,4 s je Statement) | 2 | offen |
 | U9 | Views auf fehlende Objekte: Functions und Tabellen, die im Export fehlen, nachliefern oder ersetzen | 5 | offen |
