@@ -76,7 +76,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U14 | Fachliche Prüfung eingespielter LLM-Views (Teradata prüft nur Syntax) | 4 | offen |
 | U15 | `GRANT SELECT … WITH GRANT OPTION` zwischen mAIgrate-Datenbanken für Views | 4 | erledigt (2026-12-17) |
 | U16 | Aufrufe von Procedures, die im Export fehlen (Protokoll, Index-Verwaltung): je Aufruf entscheiden, ob er wegfällt oder die Procedure nachgeliefert wird. Heute vorläufig `drop` in einem lokalen Regel-Ordner | 5 | offen |
-| U17 | `IF`/`ELSE`/`WHILE` und `RETURN` mitten im Rumpf als Regel statt LLM | 5 | offen |
+| U17 | `IF`/`ELSE`/`WHILE`, `BEGIN … END`, `BREAK`/`CONTINUE` und `RETURN` mitten im Rumpf als Regel statt LLM; `@@ERROR` wird `SQLCODE`. Procedures über Regeln 124 → 133, LLM nötig 11 → 2 | 5 | erledigt (2026-12-17) |
 | U18 | Unbenutzte Variablen und `IF … LEAVE` ohne Wirkung am Schluss entfernen (nach Regeln und nach jedem LLM), bis nichts mehr wegfällt. `DECLARE` im Bestand von 1021 auf 174 | 5 | erledigt (2026-12-17) |
 | U19 | LLM-Modell: `keep_alive` hält es geladen (Standard `-1`) | – | erledigt (2026-12-17) |
 | U20 | LLM mit API-Key (`[llm] api_key`, gesendet als `Authorization: Bearer`) für Endpunkte beim Kunden | – | erledigt (2026-12-17) |

@@ -240,13 +240,17 @@ Procedures laufen wie Views: zuerst Regeln, den Rest übersetzt das LLM. Hier is
 - Variablen bekommen das Präfix `p_` bzw. `v_`. Grund: In einer Teradata-Procedure gewinnt bei gleichem Namen die Spalte vor der Variable. Beispiel: `[LADE_DT] = @LADE_DT` würde ohne Präfix die Spalte mit sich selbst füllen. `:x` ginge zwar auch, aber der MCP-Server liest `:x` als Bind-Parameter.
 - `SET @x = …` und `SELECT @x = …` ohne `FROM` werden `SET`.
 - `@@ROWCOUNT` wird `ACTIVITY_COUNT`. `OBJECT_NAME(@@PROCID)` wird der Name der Procedure als Text.
+- `@@ERROR` wird `SQLCODE`. Ohne Handler bricht Teradata bei einem Fehler ohnehin ab, danach ist `SQLCODE` 0. Auf Teradata geprüft: `ACTIVITY_COUNT` bleibt nach `SET v = SQLCODE` erhalten. Das braucht es, weil T-SQL beide Werte in einem `SELECT @e = @@ERROR, @r = @@ROWCOUNT` liest.
+- `IF … [ELSE IF …] [ELSE …]` wird `IF … THEN … ELSEIF … ELSE … END IF;`. `WHILE` wird `WHILE … DO … END WHILE;`, `BREAK` und `CONTINUE` werden `LEAVE` und `ITERATE` auf ein Label der Schleife. `BEGIN … END` als Block fällt weg, der Inhalt bleibt.
+- `RETURN` mitten im Rumpf wird `LEAVE main;`, der Hauptblock bekommt das Label `main`. Ein Rückgabewert wie `RETURN(-1)` entfällt, Teradata-Procedures haben keinen. Der Bericht nennt ihn.
+- Kann ein Teil eines `IF` oder `WHILE` nicht über Regeln laufen (z. B. dynamisches SQL), geht das ganze Konstrukt ans LLM.
 - `TRUNCATE TABLE t` wird `DELETE FROM t ALL`.
 - `INSERT`, `UPDATE`, `DELETE` laufen durch die Regeln der Views (Namen, Hints, Funktionen).
 - `EXEC andere_procedure a, b` wird `CALL db.andere_procedure(a, b)`, wenn sie im Bestand ist.
 - `RETURN` am Schluss, `SET NOCOUNT`, `PRINT` fallen weg.
 - `ALTER TABLE t WITH NOCHECK ADD CONSTRAINT c FOREIGN KEY (a) REFERENCES p (b), …` wird je Constraint ein `ALTER TABLE t ADD CONSTRAINT c FOREIGN KEY (a) REFERENCES WITH NO CHECK OPTION p (b);`. Das ist Soft-RI wie bei den Foreign Keys der Tabellen. Grund: Ein hartes RI würde Teradata bei jedem Load prüfen. Das LLM hatte solche Foreign Keys hart übersetzt. `ON DELETE` und andere `ALTER TABLE` gehen weiter ans LLM.
 
-Alles andere markiert mAIgrate als `-- TODO` und gibt die Procedure ans LLM: `IF`/`WHILE`, `BEGIN … END`, `RETURN` mitten im Rumpf, `UPDATE … FROM`, temporäre Tabellen, `TRY … CATCH`, dynamisches SQL, `ALTER TABLE` ausser Foreign Keys und Ergebnismengen.
+Alles andere markiert mAIgrate als `-- TODO` und gibt die Procedure ans LLM: `UPDATE … FROM`, temporäre Tabellen, `TRY … CATCH`, dynamisches SQL, `ALTER TABLE` ausser Foreign Keys und Ergebnismengen.
 
 **Aufrufe anderer Procedures.** Fehlt eine aufgerufene Procedure im Bestand, wird die Procedure nicht gesendet. Mit `[procedure.calls.<name>] action = "drop"` fällt ein Aufruf weg, mit Hinweis im Bericht. Beispiel: Index aus- und einschalten gibt es in Teradata nicht. Solche Regeln für einen bestimmten Bestand gehören in einen lokalen Regel-Ordner, nicht ins Repo. Das LLM sieht die Quelle und baut weggefallene Aufrufe sonst wieder ein. Darum stehen die Entscheide der Regeln im Prompt, und mAIgrate entfernt nach jeder LLM-Antwort alle `CALL` auf Procedures mit `action = "drop"`.
 
@@ -256,13 +260,13 @@ Alles andere markiert mAIgrate als `-- TODO` und gibt die Procedure ans LLM: `IF
 - Eine Variable, die nur deklariert und mit `SET` gesetzt, aber nie gelesen wird, fällt samt ihren `SET` weg. Das betrifft nur `SET` als eigenes Statement. Wird sie anderswo gesetzt (Handler, `SELECT … INTO`, innerhalb von `IF`), bleibt sie.
 - Mit `-- TODO` räumt mAIgrate erst nach dem LLM auf, weil das LLM die Variablen vielleicht noch braucht.
 - Im Bestand sinkt die Zahl der `DECLARE` dadurch von 1021 auf 174.
+- Ist danach kein `LEAVE main` mehr übrig, fallen das Label `main` und die Hinweise zu `RETURN` weg.
 
 **LLM-Regeln** (im Prompt `prompts/proc_system.txt`):
 
 - Temporäre Tabellen `#tmp` werden `VOLATILE TABLE … ON COMMIT PRESERVE ROWS`.
 - `TRY … CATCH` wird `DECLARE EXIT HANDLER`.
 - `sp_executesql` und `EXEC(@sql)` werden `CALL DBC.SysExecSQL`. Das Ergebnis prüft immer ein Mensch.
-- `RETURN` mitten im Rumpf wird `LEAVE` auf ein Label des Hauptblocks.
 
 **Einspielen.**
 

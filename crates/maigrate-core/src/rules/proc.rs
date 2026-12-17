@@ -251,6 +251,7 @@ fn var_type(t: &[Token], ctx: &mut Ctx) -> Option<String> {
     Some(ty.sql)
 }
 
+#[derive(Default)]
 struct Out {
     decls: Vec<String>,
     lines: Vec<String>,
@@ -276,6 +277,9 @@ pub fn translate_proc(
     };
     ctx.vars
         .insert("@@ROWCOUNT".into(), "ACTIVITY_COUNT".into());
+    // Teradata bricht ohne Handler bei einem Fehler ab; nach Erfolg ist SQLCODE 0.
+    // ACTIVITY_COUNT bleibt nach `SET v = SQLCODE` erhalten (auf Teradata geprüft).
+    ctx.vars.insert("@@ERROR".into(), "SQLCODE".into());
     let mut out = Out {
         decls: Vec::new(),
         lines: Vec::new(),
@@ -345,24 +349,37 @@ pub fn translate_proc(
         }
     }
     let last = stmts.len().saturating_sub(1);
-    for (k, s) in stmts.iter().enumerate() {
-        if let Err(reason) = statement(s, k == last, &mut ctx, procs, &mut out) {
-            ctx.r.llm.push(reason.clone());
-            // Aufrufe nicht über die Namensregeln: Procedures stehen nicht im Tabellen-Katalog
-            let text = if s[0].is_kw("EXEC") || s[0].is_kw("EXECUTE") {
-                crate::parse::render_tokens(s)
-            } else {
-                render(&rw(s, &mut ctx))
-            };
-            out.lines.push(format!("-- TODO ({reason}):"));
-            for l in text.lines() {
-                out.lines.push(format!("-- {l}"));
+    let mut flow = Flow::default();
+    // Ablaufsteuerung (IF/ELSE/WHILE/BEGIN … END) als Baum; geht das nicht, Statement für Statement
+    let nodes = parse_nodes(&stmts, 0, stmts.len()).ok();
+    match nodes {
+        Some(nodes) => {
+            for n in &nodes {
+                let mut tmp = Out::default();
+                match node(n, &stmts, last, &mut ctx, procs, &mut tmp, &mut flow) {
+                    Ok(lines) => {
+                        out.merge(tmp);
+                        out.lines.extend(lines);
+                    }
+                    Err(_) => {
+                        let (a, b) = n.range();
+                        for (k, st) in stmts.iter().enumerate().take(b + 1).skip(a) {
+                            flat(st, k == last, &mut ctx, procs, &mut out);
+                        }
+                    }
+                }
+            }
+        }
+        None => {
+            for (k, s) in stmts.iter().enumerate() {
+                flat(s, k == last, &mut ctx, procs, &mut out);
             }
         }
     }
 
+    let main = if flow.leave_main { "main: " } else { "" };
     let mut sql = format!(
-        "REPLACE PROCEDURE {}.{} ({})\nBEGIN\n",
+        "REPLACE PROCEDURE {}.{} ({})\n{main}BEGIN\n",
         ident(target_db),
         ident(target_name_),
         params.join(", ")
@@ -377,12 +394,21 @@ pub fn translate_proc(
             sql.push('\n');
         }
     }
-    sql.push_str("END;");
+    sql.push_str(if flow.leave_main { "END main;" } else { "END;" });
     // Reste aufräumen; mit TODO noch nicht, das LLM braucht die Variablen evtl.
     if ctx.r.llm.is_empty() {
         let (t, n) = super::prune::prune_proc(&sql);
         sql = t;
         out.notes.extend(n);
+        // kein LEAVE main mehr übrig: Label und RETURN-Hinweise weg
+        if flow.leave_main && !sql.contains("LEAVE main;") {
+            sql = sql.replacen("\nmain: BEGIN\n", "\nBEGIN\n", 1).replacen(
+                "\nEND main;",
+                "\nEND;",
+                1,
+            );
+            out.notes.retain(|n| !n.starts_with("RETURN "));
+        }
     }
 
     let mut r = ProcRules {
@@ -652,6 +678,281 @@ pub fn proc_target_name(name: &str) -> String {
     target_name(name).0
 }
 
+impl Out {
+    /// Ergebnis eines Teilbaums übernehmen (ohne `lines`).
+    fn merge(&mut self, o: Out) {
+        self.decls.extend(o.decls);
+        self.proc_refs.extend(o.proc_refs);
+        self.notes.extend(o.notes);
+    }
+}
+
+/// Ein Statement wie bisher: übersetzen oder als `-- TODO` fürs LLM markieren.
+fn flat(s: &[Token], is_last: bool, ctx: &mut Ctx, procs: &ProcCatalog, out: &mut Out) {
+    if let Err(reason) = statement(s, is_last, ctx, procs, out) {
+        ctx.r.llm.push(reason.clone());
+        // Aufrufe nicht über die Namensregeln: Procedures stehen nicht im Tabellen-Katalog
+        let text = if s[0].is_kw("EXEC") || s[0].is_kw("EXECUTE") {
+            crate::parse::render_tokens(s)
+        } else {
+            render(&rw(s, ctx))
+        };
+        out.lines.push(format!("-- TODO ({reason}):"));
+        for l in text.lines() {
+            out.lines.push(format!("-- {l}"));
+        }
+    }
+}
+
+/// Ablaufsteuerung als Baum über den Statements (Indizes in die Liste).
+#[derive(Debug)]
+enum Node {
+    Stmt(usize),
+    If {
+        cond: usize,
+        then: Box<Node>,
+        els: Option<Box<Node>>,
+        end: usize,
+    },
+    While {
+        cond: usize,
+        body: Box<Node>,
+    },
+    Block {
+        start: usize,
+        items: Vec<Node>,
+        end: usize,
+    },
+}
+
+impl Node {
+    /// Erstes und letztes Statement.
+    fn range(&self) -> (usize, usize) {
+        match self {
+            Node::Stmt(i) => (*i, *i),
+            Node::If { cond, end, .. } => (*cond, *end),
+            Node::While { cond, body } => (*cond, body.range().1),
+            Node::Block { start, end, .. } => (*start, *end),
+        }
+    }
+}
+
+fn single(s: &[Token], kw: &str) -> bool {
+    s.len() == 1 && s[0].is_kw(kw)
+}
+
+fn parse_nodes(st: &[Vec<Token>], from: usize, to: usize) -> Result<Vec<Node>, ()> {
+    let mut out = Vec::new();
+    let mut i = from;
+    while i < to {
+        let (n, next) = parse_node(st, i, to)?;
+        out.push(n);
+        i = next;
+    }
+    Ok(out)
+}
+
+/// Ein Knoten ab `i`; gibt den Index danach zurück.
+fn parse_node(st: &[Vec<Token>], i: usize, to: usize) -> Result<(Node, usize), ()> {
+    let s = st.get(i).filter(|_| i < to).ok_or(())?;
+    if (s[0].is_kw("IF") || s[0].is_kw("WHILE")) && s.len() > 1 {
+        let (body, mut j) = parse_node(st, i + 1, to)?;
+        if s[0].is_kw("WHILE") {
+            return Ok((
+                Node::While {
+                    cond: i,
+                    body: Box::new(body),
+                },
+                j,
+            ));
+        }
+        let mut els = None;
+        if j < to && single(&st[j], "ELSE") {
+            let (e, k) = parse_node(st, j + 1, to)?;
+            els = Some(Box::new(e));
+            j = k;
+        }
+        return Ok((
+            Node::If {
+                cond: i,
+                then: Box::new(body),
+                els,
+                end: j - 1,
+            },
+            j,
+        ));
+    }
+    if single(s, "BEGIN") {
+        // passendes END suchen
+        let mut d = 0;
+        let mut k = i;
+        while k < to {
+            if single(&st[k], "BEGIN") {
+                d += 1;
+            } else if single(&st[k], "END") {
+                d -= 1;
+                if d == 0 {
+                    break;
+                }
+            }
+            k += 1;
+        }
+        if k >= to {
+            return Err(());
+        }
+        let items = parse_nodes(st, i + 1, k)?;
+        return Ok((
+            Node::Block {
+                start: i,
+                items,
+                end: k,
+            },
+            k + 1,
+        ));
+    }
+    if single(s, "ELSE") || single(s, "END") {
+        return Err(());
+    }
+    Ok((Node::Stmt(i), i + 1))
+}
+
+#[derive(Default)]
+struct Flow {
+    /// `RETURN` mitten im Rumpf: Hauptblock braucht das Label `main`.
+    leave_main: bool,
+    /// Offene Schleifen: Label und ob es gebraucht wird.
+    loops: Vec<(String, bool)>,
+    next_loop: usize,
+}
+
+fn indent(lines: Vec<String>) -> Vec<String> {
+    lines
+        .into_iter()
+        .map(|l| {
+            l.lines()
+                .map(|x| format!("  {x}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .collect()
+}
+
+/// Übersetzt einen Knoten in Zeilen. `Err`: das Konstrukt geht ans LLM.
+fn node(
+    n: &Node,
+    st: &[Vec<Token>],
+    last: usize,
+    ctx: &mut Ctx,
+    procs: &ProcCatalog,
+    out: &mut Out,
+    flow: &mut Flow,
+) -> Result<Vec<String>, String> {
+    match n {
+        Node::Stmt(k) => {
+            let s = &st[*k];
+            let head = up(&s[0]);
+            match head.as_str() {
+                "RETURN" if *k != last => {
+                    flow.leave_main = true;
+                    if s.len() > 1 {
+                        let v = render(&rw(&s[1..], ctx));
+                        out.notes.push(format!(
+                            "RETURN {v} wird LEAVE main; Teradata-Procedures haben keinen Rückgabewert"
+                        ));
+                    }
+                    Ok(vec!["LEAVE main;".into()])
+                }
+                "BREAK" | "CONTINUE" => {
+                    let Some(l) = flow.loops.last_mut() else {
+                        return Err(format!("{head} ausserhalb einer Schleife"));
+                    };
+                    l.1 = true;
+                    let kw = if head == "BREAK" { "LEAVE" } else { "ITERATE" };
+                    Ok(vec![format!("{kw} {};", l.0)])
+                }
+                _ => {
+                    let before = out.lines.len();
+                    statement(s, *k == last, ctx, procs, out)?;
+                    Ok(out.lines.drain(before..).collect())
+                }
+            }
+        }
+        Node::Block { items, .. } => {
+            let mut lines = Vec::new();
+            for i in items {
+                lines.extend(node(i, st, last, ctx, procs, out, flow)?);
+            }
+            Ok(lines)
+        }
+        Node::If { .. } => {
+            // Kette IF … ELSE IF … ELSE einsammeln
+            let mut arms: Vec<(String, Vec<String>)> = Vec::new();
+            let mut cur = n;
+            let mut els: Option<Vec<String>> = None;
+            loop {
+                let Node::If {
+                    cond, then, els: e, ..
+                } = cur
+                else {
+                    unreachable!()
+                };
+                let c = render(&rw(&st[*cond][1..], ctx));
+                let body = node(then, st, last, ctx, procs, out, flow)?;
+                arms.push((c, body));
+                match e {
+                    Some(b) if matches!(**b, Node::If { .. }) => cur = b,
+                    Some(b) => {
+                        els = Some(node(b, st, last, ctx, procs, out, flow)?);
+                        break;
+                    }
+                    None => break,
+                }
+            }
+            let els = els.filter(|e| !e.is_empty());
+            // leere Zweige: Teradata verlangt mindestens ein Statement
+            if arms.iter().all(|a| a.1.is_empty()) && els.is_none() {
+                out.notes.push("IF ohne Inhalt entfällt".into());
+                return Ok(vec![]);
+            }
+            if arms.iter().any(|a| a.1.is_empty()) {
+                return Err("IF mit leerem Zweig".into());
+            }
+            let mut lines = Vec::new();
+            for (i, (c, body)) in arms.into_iter().enumerate() {
+                lines.push(format!("{} {c} THEN", if i == 0 { "IF" } else { "ELSEIF" }));
+                lines.extend(indent(body));
+            }
+            if let Some(e) = els {
+                lines.push("ELSE".into());
+                lines.extend(indent(e));
+            }
+            lines.push("END IF;".into());
+            Ok(lines)
+        }
+        Node::While { cond, body } => {
+            flow.next_loop += 1;
+            let label = format!("loop{}", flow.next_loop);
+            flow.loops.push((label.clone(), false));
+            let c = render(&rw(&st[*cond][1..], ctx));
+            let b = node(body, st, last, ctx, procs, out, flow);
+            let (label, used) = flow.loops.pop().unwrap();
+            let b = b?;
+            if b.is_empty() {
+                return Err("WHILE ohne Inhalt".into());
+            }
+            let (pre, post) = if used {
+                (format!("{label}: "), format!(" {label}"))
+            } else {
+                (String::new(), String::new())
+            };
+            let mut lines = vec![format!("{pre}WHILE {c} DO")];
+            lines.extend(indent(b));
+            lines.push(format!("END WHILE{post};"));
+            Ok(lines)
+        }
+    }
+}
+
 /// `ALTER TABLE t [WITH NOCHECK|WITH CHECK] ADD [CONSTRAINT c] FOREIGN KEY (…) REFERENCES p (…)
 /// [, …]`: je Constraint ein `ALTER TABLE` mit Soft-RI (`REFERENCES WITH NO CHECK OPTION`),
 /// wie die Foreign Keys aus der Tabellen-DDL. Alles andere geht ans LLM.
@@ -821,6 +1122,58 @@ mod tests {
         let r = run("USE Db1\nGO\nCREATE PROCEDURE dbo.P AS\n\
              ALTER TABLE Db1.dbo.T ADD CONSTRAINT FK1 FOREIGN KEY(A) REFERENCES Db1.dbo.T (B) ON DELETE CASCADE\nGO\n");
         assert!(!r.llm.is_empty());
+    }
+
+    #[test]
+    fn ablaufsteuerung_als_regel() {
+        let r = run("USE Db1\nGO\nCREATE PROCEDURE dbo.P (@n int) AS\n\
+             DECLARE @e int, @r bigint, @i int = 0\n\
+             INSERT INTO Db1.dbo.T SELECT * FROM Db1.dbo.V\n\
+             SELECT @e = @@error, @r = @@rowcount\n\
+             IF (@e <> 0)\n BEGIN\n EXEC Db1.dbo.Q @e, 'x'\n RETURN(-1)\n END\n\
+             ELSE IF (@r = 0)\n RETURN(-2)\n\
+             ELSE\n BEGIN\n SET @i = @r\n END\n\
+             WHILE @i < @n\n BEGIN\n SET @i = @i + 1\n IF @i = 5 BREAK\n END\n\
+             INSERT INTO Db1.dbo.T VALUES (@i)\n\
+             RETURN(0)\nGO\n");
+        assert!(r.llm.is_empty(), "{:?}", r.llm);
+        assert_eq!(
+            r.sql,
+            "REPLACE PROCEDURE MG_Db1.P (IN p_n INTEGER)\nmain: BEGIN\n\
+             \x20 DECLARE v_e INTEGER;\n\
+             \x20 DECLARE v_r BIGINT;\n\
+             \x20 DECLARE v_i INTEGER;\n\
+             \x20 SET v_i = 0;\n\
+             \x20 INSERT INTO MG_Db1.T SELECT * FROM MG_Db1.V;\n\
+             \x20 SET v_e = SQLCODE;\n\
+             \x20 SET v_r = ACTIVITY_COUNT;\n\
+             \x20 IF (v_e <> 0) THEN\n\
+             \x20   CALL MG_Db1.Q(v_e, 'x');\n\
+             \x20   LEAVE main;\n\
+             \x20 ELSEIF (v_r = 0) THEN\n\
+             \x20   LEAVE main;\n\
+             \x20 ELSE\n\
+             \x20   SET v_i = v_r;\n\
+             \x20 END IF;\n\
+             \x20 loop1: WHILE v_i < p_n DO\n\
+             \x20   SET v_i = v_i + 1;\n\
+             \x20   IF v_i = 5 THEN\n\
+             \x20     LEAVE loop1;\n\
+             \x20   END IF;\n\
+             \x20 END WHILE loop1;\n\
+             \x20 INSERT INTO MG_Db1.T VALUES (v_i);\n\
+             END main;"
+        );
+    }
+
+    #[test]
+    fn ablaufsteuerung_mit_try_bleibt_beim_llm() {
+        let r = run("USE Db1\nGO\nCREATE PROCEDURE dbo.P AS\n\
+             IF 1 = 1\n BEGIN\n BEGIN TRY\n DELETE FROM Db1.dbo.T\n END TRY\n BEGIN CATCH\n END CATCH\n END\n\
+             INSERT INTO Db1.dbo.T VALUES (1)\nGO\n");
+        assert!(r.llm.iter().any(|x| x.contains("TRY")), "{:?}", r.llm);
+        assert!(r.sql.contains("-- TODO"));
+        assert!(r.sql.contains("INSERT INTO MG_Db1.T VALUES (1);"));
     }
 
     #[test]

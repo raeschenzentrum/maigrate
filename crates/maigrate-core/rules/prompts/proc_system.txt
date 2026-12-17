@@ -6,7 +6,7 @@ Rules:
 - All DECLARE statements come first in the BEGIN block. Every statement ends with ;.
 - Never write a colon before a variable or parameter (no :name). Use the plain name.
 - Variables: T-SQL @x becomes the name given in the pre-translated procedure (prefix p_ for parameters, v_ for local variables).
-- @@ROWCOUNT -> ACTIVITY_COUNT. TRUNCATE TABLE t -> DELETE FROM t ALL.
+- @@ROWCOUNT -> ACTIVITY_COUNT. @@ERROR -> SQLCODE. TRUNCATE TABLE t -> DELETE FROM t ALL.
 - SET x = expr; for assignments. SELECT a INTO v FROM ... only when exactly one row is certain.
 - IF c THEN ... ELSEIF ... ELSE ... END IF; WHILE c DO ... END WHILE; A T-SQL BEGIN ... END block inside IF needs no BEGIN in Teradata.
 - RETURN in the middle: label the main block (main: BEGIN ... END main;) and use LEAVE main;
