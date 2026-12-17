@@ -302,7 +302,7 @@ Der bestehende Server ist der Open-Source-Server `Teradata/teradata-mcp-server` 
 - **Sessions:** Der Server hält die Datenbank-Verbindung selbst. Volatile Tables und Session-Einstellungen gelten darum nur, solange der Server dieselbe Session nutzt. mAIgrate verlässt sich nicht darauf.
 - **Lesen:** `base_tableDDL`, `base_columnDescription`, `base_tableList` dienen nach dem Einspielen zum Abgleich: Stimmt die angelegte Tabelle mit dem Ziel-SQL überein?
 - **Aufrufe ohne LLM:** mAIgrate ruft die MCP-Tools direkt auf. Das LLM sieht den MCP-Server nicht.
-- **Rechte:** Der Server meldet sich zurzeit als `dbc` an, also mit allen Rechten. Für die Entwicklung reicht das. Später ein eigener Benutzer für mAIgrate (siehe Todos).
+- **Rechte:** mAIgrate arbeitet mit einem eigenen Benutzer `MAIGRATE_APP`, nicht mit `dbc`. Der Benutzer meldet sich über einen eigenen MCP-Container an; den Server für andere Werkzeuge fasst mAIgrate nicht an. Vorlage zum Anlegen: `docs/benutzer.sql`. Kern: `MAIGRATE_APP` ist Eigentümer von `MAIGRATE` (`GIVE`) und hat `ALL … WITH GRANT OPTION` darauf. Eigentümer muss er sein, weil `CREATE PROCEDURE` auf einer neuen Datenbank nur ein Eigentümer vergeben darf, nicht ihr Ersteller (Fehler 3524). Den Katalog (`DBC.*V`) liest jeder Benutzer.
 
 ### Befehle
 

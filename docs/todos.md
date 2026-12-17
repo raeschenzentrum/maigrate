@@ -61,7 +61,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | Nr | Todo | Stufe | Status |
 |---|---|---|---|
 | U1 | Rust-Toolchain im Container | – | erledigt (2026-12-16) |
-| U2 | Eigener Teradata-Benutzer für mAIgrate statt `dbc` | 2 | offen |
+| U2 | Eigener Teradata-Benutzer `MAIGRATE_APP` statt `dbc`, über einen eigenen MCP-Container. Eigentümer von `MAIGRATE` (`GIVE`), sonst darf er `CREATE PROCEDURE` nicht vergeben. Vorlage `docs/benutzer.sql`; `check`, Views und Procedures als `MAIGRATE_APP` geprüft | 2 | erledigt (2026-12-17) |
 | U3 | Datenmigration (Daten, nicht nur DDL) | 8 | offen |
 | U4 | Prüfen, ob IDENTITY im Primary Index erlaubt ist: ja, auf echter Tabelle geprüft. In Volatile Tables verbietet Teradata IDENTITY ganz (Fehler 5784). | 2 | erledigt (2026-12-16) |
 | U5 | Abweichung zwischen Datenbankname aus `USE` und Verzeichnisname: `USE` hat Vorrang, der Bericht warnt. | 2 | erledigt (2026-12-16) |
