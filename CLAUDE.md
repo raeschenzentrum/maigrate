@@ -1,4 +1,4 @@
-# maigrate
+# mAIgrate
 
 Migriert MS-SQL-Skripte nach Teradata. Konzept: `docs/konzept.md`, Todos: `docs/todos.md`.
 

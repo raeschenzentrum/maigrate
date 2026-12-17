@@ -1,4 +1,4 @@
-# maigrate – Todos
+# mAIgrate – Todos
 
 Stand: 2026-12-17. Hintergrund und Entscheide stehen in [`konzept.md`](konzept.md).
 
@@ -53,7 +53,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 
 | Nr | Todo | Stufe | Status |
 |---|---|---|---|
-| C1 | Chat während der Migrationsläufe: Fortschritt fragen, Rückfragen von maigrate beantworten (z. B. Aufruf weglassen oder nachliefern), Objekte gezielt neu übersetzen. Über den HTTP-Service (F2) | 10 | offen |
+| C1 | Chat während der Migrationsläufe: Fortschritt fragen, Rückfragen von mAIgrate beantworten (z. B. Aufruf weglassen oder nachliefern), Objekte gezielt neu übersetzen. Über den HTTP-Service (F2) | 10 | offen |
 | C2 | Entscheide aus dem Chat in die lokalen Regeln übernehmen (z. B. `[procedure.calls]`), damit der nächste Lauf sie kennt | 10 | offen |
 
 ## Übriges
@@ -61,7 +61,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | Nr | Todo | Stufe | Status |
 |---|---|---|---|
 | U1 | Rust-Toolchain im Container | – | erledigt (2026-12-16) |
-| U2 | Eigener Teradata-Benutzer für maigrate statt `dbc` | 2 | offen |
+| U2 | Eigener Teradata-Benutzer für mAIgrate statt `dbc` | 2 | offen |
 | U3 | Datenmigration (Daten, nicht nur DDL) | 8 | offen |
 | U4 | Prüfen, ob IDENTITY im Primary Index erlaubt ist: ja, auf echter Tabelle geprüft. In Volatile Tables verbietet Teradata IDENTITY ganz (Fehler 5784). | 2 | erledigt (2026-12-16) |
 | U5 | Abweichung zwischen Datenbankname aus `USE` und Verzeichnisname: `USE` hat Vorrang, der Bericht warnt. | 2 | erledigt (2026-12-16) |
@@ -74,12 +74,12 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U12 | `CONVERT`-Stile und `DATEADD` als Regeln aktivieren (Beispiele in `rules.toml` auskommentiert) | 4 | offen |
 | U13 | Vergleiche `BINARY_CHECKSUM(a) <> BINARY_CHECKSUM(b)` als Regel: NULL-sicher und CASESPECIFIC (LLM übersetzt sie fachlich falsch) | 4 | offen |
 | U14 | Fachliche Prüfung eingespielter LLM-Views (Teradata prüft nur Syntax) | 4 | offen |
-| U15 | `GRANT SELECT … WITH GRANT OPTION` zwischen maigrate-Datenbanken für Views | 4 | erledigt (2026-12-17) |
+| U15 | `GRANT SELECT … WITH GRANT OPTION` zwischen mAIgrate-Datenbanken für Views | 4 | erledigt (2026-12-17) |
 | U16 | Aufrufe von Procedures, die im Export fehlen (Protokoll, Index-Verwaltung): je Aufruf entscheiden, ob er wegfällt oder die Procedure nachgeliefert wird. Heute vorläufig `drop` in einem lokalen Regel-Ordner | 5 | offen |
 | U17 | `IF`/`ELSE`/`WHILE` und `RETURN` mitten im Rumpf als Regel statt LLM | 5 | offen |
 | U18 | Unbenutzte Variablen entfernen, wenn ihre Aufrufe weggefallen sind | 5 | offen |
 | U19 | LLM-Modell: `keep_alive` hält es geladen (Standard `-1`) | – | erledigt (2026-12-17) |
 | U20 | LLM mit API-Key (`[llm] api_key`, gesendet als `Authorization: Bearer`) für Endpunkte beim Kunden | – | erledigt (2026-12-17) |
 | U21 | Stichprobe Procedures mit LLM (`--procs-sample 20`) wiederholen; der erste Lauf wurde beim Neustart der Session abgebrochen | 5 | offen |
-| U22 | Betriebsart `[llm] daten = true \| false` (Standard `false`): bei `false` sperrt maigrate jeden LLM-Aufruf mit Tabelleninhalten (Tests, Vergleich, Chat). Muss vor T3/T4/C1 stehen | 9 | offen |
+| U22 | Betriebsart `[llm] daten = true \| false` (Standard `false`): bei `false` sperrt mAIgrate jeden LLM-Aufruf mit Tabelleninhalten (Tests, Vergleich, Chat). Muss vor T3/T4/C1 stehen | 9 | offen |
 | U23 | Anbindung an externe LLM wie Claude: native Schnittstelle prüfen, Kontextgrösse, Kosten je Lauf messen | – | offen |

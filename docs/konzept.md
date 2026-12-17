@@ -1,25 +1,27 @@
-# maigrate – Konzept
+# mAIgrate – Konzept
+
+Der Name mAIgrate verbindet AI und Migration. Im Fliesstext heisst das Werkzeug mAIgrate. Befehle, Crates und Dateien bleiben klein geschrieben (`maigrate`, `maigrate-core`, `maigrate.toml`).
 
 Stand: 2026-12-16 · freigegeben
 
 ## Ziel
 
-maigrate migriert Datenbankobjekte von MS SQL Server nach Teradata. Der erste Schritt: SQL-Skripte, die aus Git-Repositorys exportiert wurden, nach Teradata übersetzen und dort einspielen.
+mAIgrate migriert Datenbankobjekte von MS SQL Server nach Teradata. Der erste Schritt: SQL-Skripte, die aus Git-Repositorys exportiert wurden, nach Teradata übersetzen und dort einspielen.
 
-maigrate ist in Rust geschrieben. Für den Zugriff auf Teradata nutzt es den bestehenden Teradata-MCP-Server. Für Übersetzungen, die Regeln nicht abdecken, nutzt es ein lokales LLM.
+mAIgrate ist in Rust geschrieben. Für den Zugriff auf Teradata nutzt es den bestehenden Teradata-MCP-Server. Für Übersetzungen, die Regeln nicht abdecken, nutzt es ein lokales LLM.
 
 Die Entscheide stehen am Ende. Geplante Arbeiten stehen in [`todos.md`](todos.md).
 
 ## Grundsatz: Regeln zuerst, LLM nur wo nötig
 
-- **Regelbasiert** übersetzt maigrate alles, was sich eindeutig abbilden lässt: Tabellen, Spalten, Datentypen, Primary Key, Defaults, Constraints, Indizes. Das Ergebnis ist reproduzierbar und testbar.
+- **Regelbasiert** übersetzt mAIgrate alles, was sich eindeutig abbilden lässt: Tabellen, Spalten, Datentypen, Primary Key, Defaults, Constraints, Indizes. Das Ergebnis ist reproduzierbar und testbar.
 - **Das LLM** übersetzt, was sich schlecht in Regeln fassen lässt: Views mit T-SQL-Funktionen, Stored Procedures, Functions, Trigger. Es bekommt dafür die Regeln und den Fehlerkatalog (Abschnitt «Teradata-Besonderheiten») im Prompt.
 - **Rust steuert den Ablauf, nicht das LLM.** Das LLM bekommt Text und gibt Text zurück. Es ruft keine Tools auf. Grund: Lokale Modelle machen Tool-Calling unzuverlässig. In einem früheren Agenten-Versuch mit dem gleichen MCP-Server hat das Modell die Tool-Aufrufe nur beschrieben, statt sie auszuführen.
 - Jedes Statement trägt seine Herkunft: `regel`, `llm` oder `manuell`. So sieht man im Bericht, was ein Mensch prüfen muss.
 
 ## Architektur
 
-maigrate besteht aus einem Backend und mehreren Frontends. Die Frontends kommen nacheinander:
+mAIgrate besteht aus einem Backend und mehreren Frontends. Die Frontends kommen nacheinander:
 
 | Stufe | Frontend | Zugriff aufs Backend |
 |---|---|---|
@@ -63,15 +65,15 @@ Lange Läufe (Views und Procedures mit LLM) dauern Minuten bis Stunden. Das Back
 | 6. Einspielen | In Abhängigkeitsreihenfolge über den MCP-Server: zuerst Datenbanken, dann Tabellen, Indizes, Views, Procedures. | eingespielte Objekte |
 | 7. Bericht | Je Objekt: Quelle, Ziel-SQL, Herkunft, Status, Fehler. Als Markdown und JSON. | Bericht im Ausgabeordner |
 
-Die Schritte 1 bis 4 schreiben nur in die Prüf-Datenbank. So kann man zuerst nur übersetzen und das Ergebnis ansehen. Das Ziel-SQL wird zusätzlich als Dateien abgelegt. Diese Dateien lassen sich in Git versionieren und mit BTEQ auch ohne maigrate einspielen.
+Die Schritte 1 bis 4 schreiben nur in die Prüf-Datenbank. So kann man zuerst nur übersetzen und das Ergebnis ansehen. Das Ziel-SQL wird zusätzlich als Dateien abgelegt. Diese Dateien lassen sich in Git versionieren und mit BTEQ auch ohne mAIgrate einspielen.
 
 ## Quellen
 
 ### Stufe 1: Zip oder Verzeichnis
 
-Der erste Testbestand ist ein Zip mit exportierten Skripten. Er liegt nur lokal und kommt nie ins Repo. Was der Bestand zeigt und was maigrate darum können muss:
+Der erste Testbestand ist ein Zip mit exportierten Skripten. Er liegt nur lokal und kommt nie ins Repo. Was der Bestand zeigt und was mAIgrate darum können muss:
 
-| Befund | Folge für maigrate |
+| Befund | Folge für mAIgrate |
 |---|---|
 | Unter `1-Einzelobjekte/` gibt es je MS-SQL-Datenbank ein Verzeichnis. Darunter folgen Fachbereich, Entität und Datenart. | Der Verzeichnisname wird der Name der Teradata-Datenbank. |
 | Jedes Skript beginnt mit `USE [db]`. Das Schema ist immer `dbo`. | Die MS-SQL-Datenbank wird eine Teradata-Datenbank. `dbo` fällt weg. |
@@ -91,7 +93,7 @@ Der erste Testbestand ist ein Zip mit exportierten Skripten. Er liegt nur lokal 
 - Direkt aus einem Git-Repository lesen (URL, Branch).
 - Direkt aus einer MS-SQL-Datenbank lesen (Metadaten aus `sys.*`). Der Zugriff läuft wie bei Teradata über einen MCP-Server, hier einen MS-SQL-MCP-Server, nur lesend. Derselbe Zugang dient später dem Vergleich der Ergebnisse (Stufe 9).
 
-Darum liest maigrate über eine Schnittstelle `Source`. Zip, Verzeichnis, Git und MS SQL sind je eine Umsetzung.
+Darum liest mAIgrate über eine Schnittstelle `Source`. Zip, Verzeichnis, Git und MS SQL sind je eine Umsetzung.
 
 ## Teradata-Besonderheiten
 
@@ -101,9 +103,9 @@ Teradata kennt keine Schemas innerhalb einer Datenbank. Ein MS-SQL-Objekt heisst
 
 Regel: Jede MS-SQL-Datenbank wird eine Teradata-Datenbank. Der Name kommt aus `USE` im Skript; er hat Vorrang vor dem Verzeichnisnamen. Weicht das Verzeichnis ab, warnt der Bericht. Davor steht ein Präfix aus der Konfiguration (`[target] database_prefix`, z. B. `MG_`). Grund: Datenbanknamen sind in Teradata systemweit eindeutig, und auf der Zielumgebung kann es gleichnamige Datenbanken schon geben. Das Schema `dbo` fällt weg. Gibt es weitere Schemas, wird der Name `{datenbank}_{schema}`. Verweise über Datenbanken hinweg (`[db].[dbo].[obj]`) werden zu `db.obj`.
 
-maigrate legt die Datenbanken selbst an, alle unter einer eigenen Eltern-Datenbank `MAIGRATE`: `CREATE DATABASE name FROM MAIGRATE AS PERM = n`. Fehlt `MAIGRATE`, legt maigrate sie unter `[target] parent_from` an. Standard: `MAIGRATE` 2 GB, je Ziel-Datenbank 100 MB, Prüf-Datenbank `MAIGRATE_CHECK` 100 MB. Das reicht für DDL, nicht für Daten.
+mAIgrate legt die Datenbanken selbst an, alle unter einer eigenen Eltern-Datenbank `MAIGRATE`: `CREATE DATABASE name FROM MAIGRATE AS PERM = n`. Fehlt `MAIGRATE`, legt mAIgrate sie unter `[target] parent_from` an. Standard: `MAIGRATE` 2 GB, je Ziel-Datenbank 100 MB, Prüf-Datenbank `MAIGRATE_CHECK` 100 MB. Das reicht für DDL, nicht für Daten.
 
-Datenbanken, die nicht unter `MAIGRATE` liegen, fasst maigrate nie an, auch nicht mit `--replace`.
+Datenbanken, die nicht unter `MAIGRATE` liegen, fasst mAIgrate nie an, auch nicht mit `--replace`.
 
 ### Tabellen
 
@@ -120,9 +122,9 @@ Datenbanken, die nicht unter `MAIGRATE` liegen, fasst maigrate nie an, auch nich
 - **Foreign Keys** werden zu `REFERENCES WITH NO CHECK OPTION` (Soft-RI). Teradata prüft sie nicht, der Optimizer nutzt sie aber. Sie kommen nach allen Tabellen, auch über Datenbanken hinweg. Ohne Spaltenangabe gilt der Primary Key der Eltern-Tabelle. Fehlt die Eltern-Tabelle im Bestand, fällt der Foreign Key weg und steht im Bericht.
 - **Defaults:** Literale bleiben. `GETDATE()`/`SYSDATETIME()` wird `CURRENT_TIMESTAMP(n)`. `NEWID()` gibt es nicht; der Default fällt weg, mit Warnung.
 - **Berechnete Spalten** (`AS (…)`) gibt es in Teradata-Tabellen nicht. Vorschlag: Spalte weglassen und eine View mit der Formel anlegen.
-- **Indizes:** Ein Unique Index, der nicht PI wird, wird `UNIQUE INDEX` (USI). Ein Nonclustered Index wird Secondary Index (NUSI), Syntax `CREATE INDEX name (spalten) ON tabelle`. Filtered Index und `INCLUDE`-Spalten gibt es nicht; Filtered Indexes fallen weg. NUSI lässt maigrate standardmässig weg, `[target] create_nusi = true` schaltet sie ein. Grund: Sie kosten bei Ladevorgängen viel und helfen in Teradata selten. Ein Index mit denselben Spalten wie der PI oder ein anderer Index fällt ebenfalls weg.
-- **Kommentare:** `MS_Description` (aus `sp_addextendedproperty`) wird `COMMENT ON TABLE` bzw. `COMMENT ON COLUMN`, gekürzt auf 255 Zeichen (sonst Fehler 5550). Den Kopfkommentar der Skripte nutzt maigrate nicht: Im Testbestand steht dort bei allen Tabellen nur der Standardtext des Generators.
-- **Check Constraints** übersetzt maigrate regelbasiert, solange der Ausdruck nur Spalten, Literale und Vergleiche enthält. Mit Funktionen geht er in Stufe 4 ans LLM.
+- **Indizes:** Ein Unique Index, der nicht PI wird, wird `UNIQUE INDEX` (USI). Ein Nonclustered Index wird Secondary Index (NUSI), Syntax `CREATE INDEX name (spalten) ON tabelle`. Filtered Index und `INCLUDE`-Spalten gibt es nicht; Filtered Indexes fallen weg. NUSI lässt mAIgrate standardmässig weg, `[target] create_nusi = true` schaltet sie ein. Grund: Sie kosten bei Ladevorgängen viel und helfen in Teradata selten. Ein Index mit denselben Spalten wie der PI oder ein anderer Index fällt ebenfalls weg.
+- **Kommentare:** `MS_Description` (aus `sp_addextendedproperty`) wird `COMMENT ON TABLE` bzw. `COMMENT ON COLUMN`, gekürzt auf 255 Zeichen (sonst Fehler 5550). Den Kopfkommentar der Skripte nutzt mAIgrate nicht: Im Testbestand steht dort bei allen Tabellen nur der Standardtext des Generators.
+- **Check Constraints** übersetzt mAIgrate regelbasiert, solange der Ausdruck nur Spalten, Literale und Vergleiche enthält. Mit Funktionen geht er in Stufe 4 ans LLM.
 - Jedes Teil (Index, Constraint, Kommentar) ist ein eigenes Statement nach dem `CREATE TABLE`. So schlägt ein Teil einzeln fehl, ohne die Tabelle mitzunehmen.
 
 **Beispiel:**
@@ -201,7 +203,7 @@ Häufige T-SQL-Konstrukte und ihre Übersetzung. Ein Teil geht über Regeln, der
 | `SELECT 'x'` ohne `FROM` | in `UNION` nicht erlaubt (Fehler 3888) |
 | `NULL` ohne Typ in `UNION` | `CAST(NULL AS typ)` (Fehler 3654) |
 
-Views legt maigrate mit `REPLACE VIEW` an. So lässt sich ein Lauf wiederholen.
+Views legt mAIgrate mit `REPLACE VIEW` an. So lässt sich ein Lauf wiederholen.
 
 Weitere Regeln für Views:
 
@@ -219,10 +221,10 @@ Weitere Regeln für Views:
 
 ### Ablauf für Views
 
-1. Regeln anwenden. Bleiben Konstrukte ohne Regel übrig (z. B. `CONVERT`, `DATEADD`, `LEFT`, `+` bei Text, `TOP n`), markiert maigrate die View für das LLM und nennt den Grund.
+1. Regeln anwenden. Bleiben Konstrukte ohne Regel übrig (z. B. `CONVERT`, `DATEADD`, `LEFT`, `+` bei Text, `TOP n`), markiert mAIgrate die View für das LLM und nennt den Grund.
 2. Verweist die View auf ein Objekt, das im Bestand fehlt, wird sie nicht gesendet. Der Bericht nennt das Objekt.
-3. maigrate sendet die Views in Abhängigkeitsreihenfolge: zuerst die Views, auf die andere verweisen.
-4. Lehnt Teradata eine View ab, gehen Statement, Fehlermeldung und Quelle ans LLM (höchstens `max_repairs` Mal, Standard 2). Fehlt ein Objekt (Fehler 3802, 3807), repariert maigrate nicht.
+3. mAIgrate sendet die Views in Abhängigkeitsreihenfolge: zuerst die Views, auf die andere verweisen.
+4. Lehnt Teradata eine View ab, gehen Statement, Fehlermeldung und Quelle ans LLM (höchstens `max_repairs` Mal, Standard 2). Fehlt ein Objekt (Fehler 3802, 3807), repariert mAIgrate nicht.
 5. Die eingespielte Fassung landet mit Herkunft (`regel` oder `llm`) und Anzahl Versuche in `sql/<db>/views/`.
 
 `maigrate deploy --views-only` spielt nur die Views ein, wenn Datenbanken und Tabellen schon bestehen.
@@ -231,7 +233,7 @@ Weitere Regeln für Views:
 
 Procedures laufen wie Views: zuerst Regeln, den Rest übersetzt das LLM. Hier ist das Risiko am grössten, und hier braucht es am meisten Nacharbeit.
 
-**Regeln.** maigrate zerlegt den Rumpf in Statements. T-SQL braucht kein `;`, darum zählt auch ein Schlüsselwort wie `INSERT` oder `EXEC` als Beginn. Ausnahmen: `INSERT … SELECT`, `UPDATE … SET`, `UNION SELECT`, `WITH (TABLOCK)` gehören zum laufenden Statement. Die Regeln übersetzen:
+**Regeln.** mAIgrate zerlegt den Rumpf in Statements. T-SQL braucht kein `;`, darum zählt auch ein Schlüsselwort wie `INSERT` oder `EXEC` als Beginn. Ausnahmen: `INSERT … SELECT`, `UPDATE … SET`, `UNION SELECT`, `WITH (TABLOCK)` gehören zum laufenden Statement. Die Regeln übersetzen:
 
 - `DECLARE @x typ = wert` wird `DECLARE v_x typ;` am Anfang des Blocks und `SET v_x = wert;` an der alten Stelle.
 - Parameter `@x` werden `IN p_x`, `OUTPUT`-Parameter `INOUT p_x`. Defaults entfallen, Teradata kennt keine. Der Bericht nennt sie.
@@ -243,7 +245,7 @@ Procedures laufen wie Views: zuerst Regeln, den Rest übersetzt das LLM. Hier is
 - `EXEC andere_procedure a, b` wird `CALL db.andere_procedure(a, b)`, wenn sie im Bestand ist.
 - `RETURN` am Schluss, `SET NOCOUNT`, `PRINT` fallen weg.
 
-Alles andere markiert maigrate als `-- TODO` und gibt die Procedure ans LLM: `IF`/`WHILE`, `BEGIN … END`, `RETURN` mitten im Rumpf, `UPDATE … FROM`, temporäre Tabellen, `TRY … CATCH`, dynamisches SQL, `ALTER TABLE` und Ergebnismengen.
+Alles andere markiert mAIgrate als `-- TODO` und gibt die Procedure ans LLM: `IF`/`WHILE`, `BEGIN … END`, `RETURN` mitten im Rumpf, `UPDATE … FROM`, temporäre Tabellen, `TRY … CATCH`, dynamisches SQL, `ALTER TABLE` und Ergebnismengen.
 
 **Aufrufe anderer Procedures.** Fehlt eine aufgerufene Procedure im Bestand, wird die Procedure nicht gesendet. Mit `[procedure.calls.<name>] action = "drop"` fällt ein Aufruf weg, mit Hinweis im Bericht. Beispiel: Index aus- und einschalten gibt es in Teradata nicht. Solche Regeln für einen bestimmten Bestand gehören in einen lokalen Regel-Ordner, nicht ins Repo.
 
@@ -257,27 +259,27 @@ Alles andere markiert maigrate als `-- TODO` und gibt die Procedure ans LLM: `IF
 **Einspielen.**
 
 - Eine Procedure geht als **ein** Request an Teradata, mit `END;` am Schluss.
-- Der Benutzer, der einspielt, braucht `CREATE PROCEDURE` auf der Ziel-Datenbank. Der Ersteller einer Datenbank hat dieses Recht nicht automatisch. maigrate setzt vor den Procedures `GRANT CREATE PROCEDURE, DROP PROCEDURE, EXECUTE PROCEDURE ON <db> TO <benutzer>`.
+- Der Benutzer, der einspielt, braucht `CREATE PROCEDURE` auf der Ziel-Datenbank. Der Ersteller einer Datenbank hat dieses Recht nicht automatisch. mAIgrate setzt vor den Procedures `GRANT CREATE PROCEDURE, DROP PROCEDURE, EXECUTE PROCEDURE ON <db> TO <benutzer>`.
 - Reihenfolge: aufgerufene Procedures zuerst.
-- Teradata meldet über den Treiber bei einer fehlerhaften Procedure nur Fehler 5526, ohne die Meldungen des Compilers. Auch eine fehlende Tabelle oder Procedure ergibt nur 5526. maigrate prüft darum nach einem 5526 jedes `INSERT`, `UPDATE`, `DELETE`, `SELECT` einzeln mit `EXPLAIN`, Variablen als `CAST(NULL AS typ)`, und jedes `CALL` im Katalog. Der erste echte Fehler geht ans LLM.
+- Teradata meldet über den Treiber bei einer fehlerhaften Procedure nur Fehler 5526, ohne die Meldungen des Compilers. Auch eine fehlende Tabelle oder Procedure ergibt nur 5526. mAIgrate prüft darum nach einem 5526 jedes `INSERT`, `UPDATE`, `DELETE`, `SELECT` einzeln mit `EXPLAIN`, Variablen als `CAST(NULL AS typ)`, und jedes `CALL` im Katalog. Der erste echte Fehler geht ans LLM.
 - `maigrate deploy --procs-only` spielt nur Procedures ein. `--procs-sample n` nimmt eine Stichprobe, halb mit LLM-Bedarf, halb über Regeln, nur aus Procedures, deren Tabellen und Views schon bestehen.
 
 ### Namen
 
 - Teradata erlaubt Namen bis 128 Zeichen.
-- Reservierte Wörter (z. B. `DATE`, `TITLE`, `YEAR`) prüft maigrate statisch. Treffer bekommen `_` am Ende: `Date` wird `Date_`. Die Liste stammt aus der Teradata selbst (`SYSLIB.SQLRestrictedWords`, Kategorien R und F, Version 20.00).
+- Reservierte Wörter (z. B. `DATE`, `TITLE`, `YEAR`) prüft mAIgrate statisch. Treffer bekommen `_` am Ende: `Date` wird `Date_`. Die Liste stammt aus der Teradata selbst (`SYSLIB.SQLRestrictedWords`, Kategorien R und F, Version 20.00).
 - Jede Umbenennung steht im Bericht und in der Mapping-Datei. Views und Procedures, die das Objekt nutzen, werden angepasst.
 
 ## Anbindung Teradata-MCP-Server
 
 Der bestehende Server ist der Open-Source-Server `Teradata/teradata-mcp-server` (Version 0.1.7). Er läuft als Container im Homelab, Transport Streamable HTTP. Dahinter steht eine Teradata 20.00. Endpunkt und Zugang stehen in der lokalen Konfiguration, nicht im Repo.
 
-- **SQL ausführen:** Ein Tool mit dem Namen «Schreiben» gibt es nicht. Das Tool `base_readQuery` gibt das SQL aber ungeprüft an die Datenbank weiter. DDL läuft damit. maigrate spricht den Server mit einem eigenen kleinen Client an (`initialize`, `tools/call`, Antworten als JSON oder Server-Sent Events). Ein Statement braucht rund 0,4 Sekunden.
-- **Bind-Parameter:** Der Server nutzt SQLAlchemy. SQLAlchemy liest `:wort` im SQL als Bind-Parameter, auch innerhalb von String-Literalen. In Procedures und Kommentaren kann das stören. maigrate prüft das vor dem Senden.
-- **Sessions:** Der Server hält die Datenbank-Verbindung selbst. Volatile Tables und Session-Einstellungen gelten darum nur, solange der Server dieselbe Session nutzt. maigrate verlässt sich nicht darauf.
+- **SQL ausführen:** Ein Tool mit dem Namen «Schreiben» gibt es nicht. Das Tool `base_readQuery` gibt das SQL aber ungeprüft an die Datenbank weiter. DDL läuft damit. mAIgrate spricht den Server mit einem eigenen kleinen Client an (`initialize`, `tools/call`, Antworten als JSON oder Server-Sent Events). Ein Statement braucht rund 0,4 Sekunden.
+- **Bind-Parameter:** Der Server nutzt SQLAlchemy. SQLAlchemy liest `:wort` im SQL als Bind-Parameter, auch innerhalb von String-Literalen. In Procedures und Kommentaren kann das stören. mAIgrate prüft das vor dem Senden.
+- **Sessions:** Der Server hält die Datenbank-Verbindung selbst. Volatile Tables und Session-Einstellungen gelten darum nur, solange der Server dieselbe Session nutzt. mAIgrate verlässt sich nicht darauf.
 - **Lesen:** `base_tableDDL`, `base_columnDescription`, `base_tableList` dienen nach dem Einspielen zum Abgleich: Stimmt die angelegte Tabelle mit dem Ziel-SQL überein?
-- **Aufrufe ohne LLM:** maigrate ruft die MCP-Tools direkt auf. Das LLM sieht den MCP-Server nicht.
-- **Rechte:** Der Server meldet sich zurzeit als `dbc` an, also mit allen Rechten. Für die Entwicklung reicht das. Später ein eigener Benutzer für maigrate (siehe Todos).
+- **Aufrufe ohne LLM:** mAIgrate ruft die MCP-Tools direkt auf. Das LLM sieht den MCP-Server nicht.
+- **Rechte:** Der Server meldet sich zurzeit als `dbc` an, also mit allen Rechten. Für die Entwicklung reicht das. Später ein eigener Benutzer für mAIgrate (siehe Todos).
 
 ### Befehle
 
@@ -286,11 +288,11 @@ Der bestehende Server ist der Open-Source-Server `Teradata/teradata-mcp-server` 
 | `maigrate check <quelle> --out <ordner>` | Legt alle Tabellen samt Indizes, Constraints, Kommentaren und Foreign Keys in `MAIGRATE_CHECK` an und leert die Datenbank danach wieder. Ergebnis in `pruefung.md`. |
 | `maigrate deploy <quelle> --out <ordner> [--dry-run] [--replace]` | Legt Ziel-Datenbanken und Tabellen an, dann Indizes, Constraints und Kommentare, zuletzt Foreign Keys. Gleicht danach die Spalten mit `DBC.ColumnsV` ab. Ergebnis in `einspielen.md`. |
 
-Vor dem Senden prüft maigrate jedes Statement statisch (`LATIN`, `:wort`) und entfernt Kommentare. Bestehende Datenbanken unter `MAIGRATE` führen zum Abbruch, bevor etwas geändert wird. Mit `--replace` entfernt maigrate zuerst die Foreign Keys in diesen Datenbanken, löscht dann die Tabellen und legt sie neu an. Verweist ein Foreign Key aus einer fremden Datenbank auf eine maigrate-Datenbank, bricht maigrate ab. Tabellen mit Status `manuell` werden nie gesendet.
+Vor dem Senden prüft mAIgrate jedes Statement statisch (`LATIN`, `:wort`) und entfernt Kommentare. Bestehende Datenbanken unter `MAIGRATE` führen zum Abbruch, bevor etwas geändert wird. Mit `--replace` entfernt mAIgrate zuerst die Foreign Keys in diesen Datenbanken, löscht dann die Tabellen und legt sie neu an. Verweist ein Foreign Key aus einer fremden Datenbank auf eine mAIgrate-Datenbank, bricht mAIgrate ab. Tabellen mit Status `manuell` werden nie gesendet.
 
 ## Anbindung lokales LLM
 
-Ollama im Homelab, Modell `qwen4:35b-a3b-q8_0`. Grundlage ist ein Vergleich mit `qwen4:35b-a3b` (Q4_K_M) und `qwen3.5:122b` an einer Stichprobe von Views: q8_0 hatte am meisten Erfolge beim ersten Versuch und braucht weniger Reparaturen. maigrate kann zwei Schnittstellen: die native Ollama-API (`/api/chat`) und die OpenAI-kompatible (`/v1/chat/completions`, z. B. für vLLM). Standard ist die native Ollama-API. Grund: Nur dort lässt sich die Kontextgrösse setzen (`num_ctx`, Standard 32 768 Tokens). Über die OpenAI-kompatible Schnittstelle kürzt Ollama lange Prompts ohne Meldung, und die grösste View im Testbestand hat über 100 KB. Den Denkmodus des Modells schaltet maigrate aus (`think = false`), das ist schneller. Das Modell bleibt nach dem Aufruf geladen (`keep_alive = "-1"`), sonst entlädt Ollama es nach 5 Minuten und der nächste Aufruf wartet aufs Laden. Endpunkt und Modell stehen in der lokalen Konfiguration (`[llm]`).
+Ollama im Homelab, Modell `qwen4:35b-a3b-q8_0`. Grundlage ist ein Vergleich mit `qwen4:35b-a3b` (Q4_K_M) und `qwen3.5:122b` an einer Stichprobe von Views: q8_0 hatte am meisten Erfolge beim ersten Versuch und braucht weniger Reparaturen. mAIgrate kann zwei Schnittstellen: die native Ollama-API (`/api/chat`) und die OpenAI-kompatible (`/v1/chat/completions`, z. B. für vLLM). Standard ist die native Ollama-API. Grund: Nur dort lässt sich die Kontextgrösse setzen (`num_ctx`, Standard 32 768 Tokens). Über die OpenAI-kompatible Schnittstelle kürzt Ollama lange Prompts ohne Meldung, und die grösste View im Testbestand hat über 100 KB. Den Denkmodus des Modells schaltet mAIgrate aus (`think = false`), das ist schneller. Das Modell bleibt nach dem Aufruf geladen (`keep_alive = "-1"`), sonst entlädt Ollama es nach 5 Minuten und der nächste Aufruf wartet aufs Laden. Endpunkt und Modell stehen in der lokalen Konfiguration (`[llm]`).
 
 Test am 2026-12-16 mit einer kurzen T-SQL-Abfrage: Antwort nach rund 5 Sekunden. `ISNULL`, `+` und `GETDATE()` waren richtig übersetzt. Das Format für `CONVERT(…, 104)` war falsch (`'RRRR.MM.DD'` statt `'DD.MM.YYYY'`). Das zeigt: Was sich als Regel fassen lässt, gehört in die Regeln. Und jedes LLM-Ergebnis muss durch die Prüfung auf Teradata.
 
@@ -304,26 +306,26 @@ Prompt-Aufbau je Objekt:
 
 `temperature` auf 0, damit gleiche Eingaben gleiche Ergebnisse liefern. Antworten werden zwischengespeichert (`target/llm-cache`). Ein zweiter Lauf fragt das LLM nur für geänderte Objekte.
 
-Vor dem Senden prüft maigrate die LLM-Ausgabe: Sie muss mit `REPLACE VIEW <db>.<name>` beginnen, mit genau dem Zielnamen. Eine falsche Antwort zählt als Fehlversuch und geht mit dieser Meldung zurück ans LLM.
+Vor dem Senden prüft mAIgrate die LLM-Ausgabe: Sie muss mit `REPLACE VIEW <db>.<name>` beginnen, mit genau dem Zielnamen. Eine falsche Antwort zählt als Fehlversuch und geht mit dieser Meldung zurück ans LLM.
 
 ### Zwei Betriebsarten: mit oder ohne Daten
 
-Welche Inhalte ans LLM gehen dürfen, hängt davon ab, wo das LLM läuft. maigrate kennt darum zwei Betriebsarten:
+Welche Inhalte ans LLM gehen dürfen, hängt davon ab, wo das LLM läuft. mAIgrate kennt darum zwei Betriebsarten:
 
 | | **Lokales LLM** (im Netz des Kunden) | **Externes LLM** (z. B. Claude über API) |
 |---|---|---|
 | Übersetzung von Views und Procedures | SQL-Code, Namen, Fehlermeldungen | SQL-Code, Namen, Fehlermeldungen |
-| Tests mit Daten, Loads | LLM sieht Testdaten und Ergebnisse | ohne LLM; maigrate rechnet selbst |
-| Ergebnisvergleich | LLM sieht abweichende Zeilen und hilft bei der Ursache | maigrate vergleicht Kennzahlen; abweichende Zeilen nur im lokalen Bericht |
+| Tests mit Daten, Loads | LLM sieht Testdaten und Ergebnisse | ohne LLM; mAIgrate rechnet selbst |
+| Ergebnisvergleich | LLM sieht abweichende Zeilen und hilft bei der Ursache | mAIgrate vergleicht Kennzahlen; abweichende Zeilen nur im lokalen Bericht |
 | Chat | mit Daten (Abfrageergebnisse, Stichproben) | nur Status, Objektnamen, SQL-Code, Fehlermeldungen |
 
-- Heute, bis Stufe 5, schickt maigrate in beiden Betriebsarten keine Tabelleninhalte. Literale im SQL-Code (z. B. `WHERE status = 'offen'`) gehen aber mit.
-- Die Betriebsart steht in der Konfiguration (`[llm] daten = true | false`, Standard `false`). Bei `false` sperrt maigrate jeden Aufruf, der Daten mitschicken würde. Geplant ab Stufe 9 (Todo U22).
+- Heute, bis Stufe 5, schickt mAIgrate in beiden Betriebsarten keine Tabelleninhalte. Literale im SQL-Code (z. B. `WHERE status = 'offen'`) gehen aber mit.
+- Die Betriebsart steht in der Konfiguration (`[llm] daten = true | false`, Standard `false`). Bei `false` sperrt mAIgrate jeden Aufruf, der Daten mitschicken würde. Geplant ab Stufe 9 (Todo U22).
 - Für jede Betriebsart gibt es eine eigene Beschreibung für die IT des Kunden.
 
 ## Regelwerk
 
-Die Übersetzungsregeln stehen in Dateien, nicht im Code. So lassen sie sich ändern, ohne maigrate neu zu bauen. Im Code bleibt nur der Ablauf.
+Die Übersetzungsregeln stehen in Dateien, nicht im Code. So lassen sie sich ändern, ohne mAIgrate neu zu bauen. Im Code bleibt nur der Ablauf.
 
 | Datei | Inhalt |
 |---|---|
@@ -332,10 +334,10 @@ Die Übersetzungsregeln stehen in Dateien, nicht im Code. So lassen sie sich än
 | `prompts/system.txt`, `prompts/view_translate.txt`, `prompts/view_repair.txt` | Prompts fürs LLM für Views, Platzhalter `{{source_sql}}`, `{{rule_sql}}`, `{{reasons}}`, `{{context}}`, `{{error}}`, `{{failed_sql}}` |
 | `prompts/proc_system.txt`, `prompts/proc_translate.txt`, `prompts/proc_repair.txt` | dasselbe für Procedures |
 
-- maigrate liest die Dateien beim Start aus dem Regel-Ordner (Standard `./rules`, einstellbar mit `[rules] dir` in `maigrate.toml`). Die Konsole zeigt, welche Dateien gelten.
+- mAIgrate liest die Dateien beim Start aus dem Regel-Ordner (Standard `./rules`, einstellbar mit `[rules] dir` in `maigrate.toml`). Die Konsole zeigt, welche Dateien gelten.
 - Die eingebaute Fassung ist Rückfall. `rules.toml` überlagert sie Schlüssel für Schlüssel, Listen ganz. Die Textdateien ersetzen die eingebaute Fassung ganz.
 - `maigrate rules export --dir rules` schreibt die eingebaute Fassung heraus, als Ausgangspunkt für eigene Regeln.
-- Fest im Code: Text-Typen bekommen immer `CHARACTER SET UNICODE`. Steht `LATIN` oder `CHARACTER SET` in `rules.toml`, bricht maigrate beim Start ab.
+- Fest im Code: Text-Typen bekommen immer `CHARACTER SET UNICODE`. Steht `LATIN` oder `CHARACTER SET` in `rules.toml`, bricht mAIgrate beim Start ab.
 - Keine Skriptsprache, keine Plugins. Funktionsregeln kennen vier Formen: `rename`, `template` mit `{1}`, `{2}` …, `cases` (je nach Wert eines Arguments) und `llm`.
 
 Ausschnitt:
@@ -411,7 +413,7 @@ Die Konfiguration steht in `maigrate.toml`: Typ-Mapping, Namensregeln, Overrides
 | F3 | DDL oder Daten | Zuerst nur DDL. Daten später. |
 | F4 | «Service» | Zuerst eine CLI, die das Backend als Bibliothek aufruft. Dann ein HTTP-Service, dann eine Mac-App. Später präzisiert: Desktop-App, gleichrangig mit dem Zugriff über den Browser. |
 | F5 | Zielumgebung | Die Teradata hinter dem bestehenden MCP-Server im Homelab. |
-| F6 | Datenbanken anlegen | maigrate legt sie an, unter der Eltern-Datenbank `MAIGRATE` (2 GB). Name aus `USE` hat Vorrang vor dem Verzeichnis, davor Präfix `MG_`. Je Datenbank 100 MB. |
+| F6 | Datenbanken anlegen | mAIgrate legt sie an, unter der Eltern-Datenbank `MAIGRATE` (2 GB). Name aus `USE` hat Vorrang vor dem Verzeichnis, davor Präfix `MG_`. Je Datenbank 100 MB. |
 | F7 | Primary Index | PK wird UPI, sonst der erste Unique Index, sonst NOPI. Override-Datei je Tabelle. |
 | F8 | Foreign Keys | Soft-RI (`WITH NO CHECK OPTION`) |
 | F9 | `varchar(max)` | `VARCHAR(32000)`, `CLOB` per Override |
