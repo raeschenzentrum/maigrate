@@ -90,3 +90,4 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U28 | `+` bei Text als Regel (`\|\|`), wenn beide Seiten sicher Text sind; `CHAR(n)` als `CHR` mit Umwandlung nach UNICODE. Views mit LLM-Bedarf 2 → 0 | 4 | erledigt (2026-12-17) |
 | U29 | Dezimal-Division: Teradata behält bei `DECIMAL(5,2) / 100` nur die Nachkommastellen des Dividenden (0.077 wird 0.08), MS SQL mindestens 6. Beispiel `ROUND(10.77 / (1 + 7.7 / 100), 2)`: Teradata 9.97, MS SQL 10.00. Betrifft Views, Procedures, Functions. Regel nötig (z. B. Dividend auf mehr Nachkommastellen casten) | 4 | offen |
 | U30 | CTE-Namen (`WITH name AS (…)`) nicht als fehlende Objekte melden. Im Bestand 47 Views weniger mit «Objekt fehlt» (220 → 173) | 4 | erledigt (2026-12-17) |
+| U31 | `UPDATE … FROM` als Regel (Teradata-Form `UPDATE a FROM t AS a, u AS b SET …`, INNER JOIN als Komma, Alias im SET weg). Procedures über Regeln 133 → 135, LLM nötig 2 → 0 | 5 | erledigt (2026-12-17) |

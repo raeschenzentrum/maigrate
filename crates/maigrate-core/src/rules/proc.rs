@@ -87,6 +87,14 @@ fn up(t: &Token) -> String {
     t.text.to_uppercase()
 }
 
+fn sym(text: &str, line: u32) -> Token {
+    Token {
+        kind: TokKind::Sym,
+        text: text.into(),
+        line,
+    }
+}
+
 fn word(text: &str, line: u32) -> Token {
     Token {
         kind: TokKind::Word,
@@ -537,6 +545,18 @@ fn statement(
             out.lines.push(format!("{};", render(&rw(&t, ctx))));
             Ok(())
         }
+        "UPDATE" if has_from(s) => {
+            let t = update_from(&strip_hints(s), out)?;
+            dml_check(&t[..1])?;
+            if t.iter().any(|x| x.text.starts_with('#')) {
+                return Err("temporäre Tabelle".into());
+            }
+            if t.iter().any(|x| x.is_kw("OUTPUT")) {
+                return Err("OUTPUT-Klausel".into());
+            }
+            out.lines.push(format!("{};", render(&rw(&t, ctx))));
+            Ok(())
+        }
         "INSERT" | "UPDATE" | "DELETE" => {
             dml_check(s)?;
             let t = alias_eq(strip_hints(s));
@@ -564,6 +584,246 @@ fn statement(
         "ALTER" => alter_fk(s, ctx, out),
         _ => Err(format!("Statement {head}")),
     }
+}
+
+/// `FROM` auf oberster Ebene (nicht in Unterabfragen).
+fn has_from(s: &[Token]) -> bool {
+    let mut d = 0;
+    for x in s {
+        if x.is_sym('(') {
+            d += 1;
+        } else if x.is_sym(')') {
+            d -= 1;
+        } else if d == 0 && x.is_kw("FROM") {
+            return true;
+        }
+    }
+    false
+}
+
+/// `UPDATE ziel SET … FROM t AS a [JOIN u AS b ON …] [WHERE …]` in die Teradata-Form
+/// `UPDATE a FROM t AS a, u AS b SET … WHERE (…) AND (…)`. Teradata erlaubt im FROM
+/// eines UPDATE keine JOINs (Fehler 3706) und keinen Alias vor der Spalte im SET (3810).
+fn update_from(s: &[Token], out: &mut Out) -> Result<Vec<Token>, String> {
+    let line = s.first().map(|t| t.line).unwrap_or(0);
+    // Positionen auf Tiefe 0
+    let (mut set, mut from, mut wher, mut opt) = (None, None, None, None);
+    let mut d = 0;
+    for (i, x) in s.iter().enumerate() {
+        if x.is_sym('(') {
+            d += 1;
+        } else if x.is_sym(')') {
+            d -= 1;
+        } else if d == 0 {
+            if x.is_kw("SET") && set.is_none() {
+                set = Some(i);
+            } else if x.is_kw("FROM") && set.is_some() && from.is_none() {
+                from = Some(i);
+            } else if x.is_kw("WHERE") && from.is_some() && wher.is_none() {
+                wher = Some(i);
+            } else if x.is_kw("OPTION") {
+                opt = Some(i);
+            }
+        }
+    }
+    let (Some(set), Some(from)) = (set, from) else {
+        return Err("UPDATE mit FROM/JOIN".into());
+    };
+    if s.get(1).is_some_and(|x| x.is_kw("TOP")) {
+        return Err("UPDATE TOP".into());
+    }
+    let end = opt.unwrap_or(s.len());
+    let target = &s[1..set];
+    let assigns = &s[set + 1..from];
+    let from_list = &s[from + 1..wher.unwrap_or(end)];
+    let where_part = wher.map(|w| &s[w + 1..end]);
+
+    // FROM-Liste in Einträge: (Tokens des Eintrags, Alias, ON-Bedingung)
+    let mut items: Vec<(Vec<Token>, Option<String>)> = Vec::new();
+    let mut conds: Vec<Vec<Token>> = Vec::new();
+    let mut cur: Vec<Token> = Vec::new();
+    let mut on: Option<Vec<Token>> = None;
+    let flush = |cur: &mut Vec<Token>,
+                 on: &mut Option<Vec<Token>>,
+                 items: &mut Vec<(Vec<Token>, Option<String>)>,
+                 conds: &mut Vec<Vec<Token>>| {
+        if let Some(c) = on.take() {
+            conds.push(c);
+        }
+        if cur.is_empty() {
+            return;
+        }
+        // Alias: letztes Wort (nach AS oder direkt nach dem Namen)
+        let n = cur.len();
+        let alias = if n >= 2 && cur[n - 1].is_name() && !cur[n - 2].is_sym('.') {
+            Some(cur[n - 1].text.clone())
+        } else {
+            None
+        };
+        items.push((std::mem::take(cur), alias));
+    };
+    let mut d = 0;
+    let mut i = 0;
+    while i < from_list.len() {
+        let x = &from_list[i];
+        if x.is_sym('(') {
+            d += 1;
+        } else if x.is_sym(')') {
+            d -= 1;
+        }
+        if d == 0 {
+            if ["LEFT", "RIGHT", "FULL", "CROSS", "OUTER"]
+                .iter()
+                .any(|k| x.is_kw(k))
+                || x.is_kw("APPLY")
+            {
+                return Err("UPDATE mit FROM/JOIN".into());
+            }
+            if x.is_sym(',') {
+                flush(&mut cur, &mut on, &mut items, &mut conds);
+                i += 1;
+                continue;
+            }
+            if x.is_kw("INNER") {
+                i += 1;
+                continue;
+            }
+            if x.is_kw("JOIN") {
+                flush(&mut cur, &mut on, &mut items, &mut conds);
+                i += 1;
+                continue;
+            }
+            if x.is_kw("ON") && on.is_none() {
+                // Eintrag ist fertig, Bedingung bis zum nächsten JOIN/Komma
+                let item_done = std::mem::take(&mut cur);
+                cur = item_done;
+                let mut c = Vec::new();
+                let mut k = i + 1;
+                let mut dd = 0;
+                while let Some(y) = from_list.get(k) {
+                    if y.is_sym('(') {
+                        dd += 1;
+                    } else if y.is_sym(')') {
+                        dd -= 1;
+                    } else if dd == 0
+                        && (y.is_sym(',') || y.is_kw("JOIN") || y.is_kw("INNER") || y.is_kw("LEFT"))
+                    {
+                        break;
+                    }
+                    c.push(y.clone());
+                    k += 1;
+                }
+                on = Some(c);
+                i = k;
+                continue;
+            }
+        }
+        cur.push(x.clone());
+        i += 1;
+    }
+    flush(&mut cur, &mut on, &mut items, &mut conds);
+    if items.is_empty() {
+        return Err("UPDATE mit FROM/JOIN".into());
+    }
+    // Ziel: Alias aus der FROM-Liste, oder derselbe Tabellenname
+    let tname: Vec<String> = target
+        .iter()
+        .filter(|x| x.is_name())
+        .map(|x| x.text.to_uppercase())
+        .collect();
+    let Some(last) = tname.last() else {
+        return Err("UPDATE mit FROM/JOIN".into());
+    };
+    let mut alias = None;
+    // Ziel ohne Alias im FROM: dort weglassen, Name bleibt nach UPDATE (Teradata lehnt den
+    // Tabellennamen als Alias ab, Fehler 3994)
+    let mut plain_target = false;
+    if tname.len() == 1 {
+        alias = items
+            .iter()
+            .filter_map(|(_, a)| a.clone())
+            .find(|a| a.eq_ignore_ascii_case(last));
+    }
+    if alias.is_none() {
+        for (toks, a) in items.iter_mut() {
+            let names: Vec<String> = toks
+                .iter()
+                .filter(|x| x.is_name() && !x.is_kw("AS"))
+                .map(|x| x.text.to_uppercase())
+                .collect();
+            let table_last = if a.is_some() {
+                names.iter().rev().nth(1)
+            } else {
+                names.last()
+            };
+            if table_last == Some(last) {
+                if a.is_none() {
+                    toks.clear();
+                    plain_target = true;
+                } else {
+                    alias = a.clone();
+                }
+                break;
+            }
+        }
+    }
+    items.retain(|(toks, _)| !toks.is_empty());
+    let head: Vec<Token> = match (alias, plain_target) {
+        (Some(a), _) => vec![Token {
+            kind: TokKind::Ident,
+            text: a,
+            line,
+        }],
+        (None, true) => target.to_vec(),
+        (None, false) => return Err("UPDATE … FROM: Ziel nicht in der FROM-Liste".into()),
+    };
+    if items.len() > 1 {
+        out.notes.push(
+            "UPDATE … FROM mit mehreren Tabellen: trifft mehr als eine Quellzeile dieselbe Zielzeile, bricht Teradata ab (Fehler 7547); MS SQL nimmt still eine"
+                .into(),
+        );
+    }
+    // SET: Alias vor der Spalte weg
+    let mut set_toks: Vec<Token> = Vec::new();
+    for (n, a) in split_args(assigns).into_iter().enumerate() {
+        if n > 0 {
+            set_toks.push(sym(",", line));
+        }
+        let eq = a.iter().position(|x| x.is_sym('=')).unwrap_or(0);
+        let col = a[..eq].iter().rev().find(|x| x.is_name());
+        match col {
+            Some(c) if eq > 0 => {
+                set_toks.push(c.clone());
+                set_toks.extend(a[eq..].iter().cloned());
+            }
+            _ => set_toks.extend(a.iter().cloned()),
+        }
+    }
+    let mut t = vec![word("UPDATE", line)];
+    t.extend(head);
+    if !items.is_empty() {
+        t.push(word("FROM", line));
+    }
+    for (n, (toks, _)) in items.into_iter().enumerate() {
+        if n > 0 {
+            t.push(sym(",", line));
+        }
+        t.extend(toks);
+    }
+    t.push(word("SET", line));
+    t.extend(set_toks);
+    let mut parts: Vec<Vec<Token>> = Vec::new();
+    if let Some(w) = where_part {
+        parts.push(w.to_vec());
+    }
+    parts.extend(conds);
+    for (n, p) in parts.into_iter().enumerate() {
+        t.push(word(if n == 0 { "WHERE" } else { "AND" }, line));
+        t.push(sym("(", line));
+        t.extend(p);
+        t.push(sym(")", line));
+    }
+    Ok(t)
 }
 
 /// `INSERT`, `UPDATE`, `DELETE`: Formen, die die Regeln nicht abdecken.
@@ -1044,6 +1304,38 @@ mod tests {
     use crate::rules::view::Target;
     use crate::source::SourceFile;
 
+    #[test]
+    fn update_from_als_regel() {
+        let r = run("USE Db1\nGO\nCREATE PROCEDURE dbo.P AS\n\
+             UPDATE [Db1].[dbo].[T] SET [A] = 298 FROM [Db1].[dbo].[T] AS [d] WHERE ([d].[A] = 229)\n\
+             UPDATE d SET d.A = v.B, C = 1 FROM dbo.T d INNER JOIN dbo.V v ON v.K = d.K WHERE d.A > 0\n\
+             UPDATE dbo.T SET A = 1 FROM dbo.T JOIN dbo.V AS v ON v.K = T.K\nGO\n");
+        assert!(r.llm.is_empty(), "{:?}", r.llm);
+        assert!(
+            r.sql
+                .contains("UPDATE d FROM MG_Db1.T AS d SET A = 298 WHERE ((d.A = 229));"),
+            "{}",
+            r.sql
+        );
+        assert!(
+            r.sql.contains("UPDATE d FROM MG_Db1.T d, MG_Db1.V v SET A = v.B, C = 1 WHERE (d.A > 0) AND (v.K = d.K);"),
+            "{}",
+            r.sql
+        );
+        assert!(
+            r.sql
+                .contains("UPDATE MG_Db1.T FROM MG_Db1.V AS v SET A = 1 WHERE (v.K = T.K);"),
+            "{}",
+            r.sql
+        );
+        assert!(r.notes.iter().any(|n| n.contains("7547")), "{:?}", r.notes);
+        // LEFT JOIN: LLM
+        let r = run(
+            "USE Db1\nGO\nCREATE PROCEDURE dbo.P AS\nUPDATE d SET A = 1 FROM dbo.T d LEFT JOIN dbo.V v ON v.K = d.K\nGO\n",
+        );
+        assert!(r.llm.iter().any(|x| x.contains("UPDATE")), "{:?}", r.llm);
+    }
+
     fn run(sql: &str) -> ProcRules {
         let p = parse_files(&[SourceFile {
             path: "p.sql".into(),
@@ -1105,11 +1397,11 @@ mod tests {
     #[test]
     fn markiert_fuer_llm() {
         let r = run("USE Db1\nGO\nCREATE PROCEDURE dbo.P AS\nBEGIN\n\
-             IF EXISTS (SELECT 1 FROM Db1.dbo.T) BEGIN UPDATE t SET A = 1 FROM Db1.dbo.T t END\n\
+             UPDATE t SET A = 1 FROM Db1.dbo.T t LEFT JOIN Db1.dbo.T u ON u.A = t.A\n\
              EXEC Db1.dbo.Fehlt 1\n\
              EXEC Db1.dbo.Q @a = 1\n\
              END\nGO\n");
-        assert!(r.llm.iter().any(|x| x.contains("IF")), "{:?}", r.llm);
+        assert!(r.llm.iter().any(|x| x.contains("UPDATE")), "{:?}", r.llm);
         assert!(r.llm.iter().any(|x| x.contains("benannte")), "{:?}", r.llm);
         assert_eq!(r.missing, vec!["Db1.dbo.Fehlt (Procedure)"]);
         assert!(r.sql.contains("-- TODO"));

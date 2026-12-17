@@ -289,6 +289,8 @@ Alles andere markiert mAIgrate als `-- TODO` und gibt die Procedure ans LLM: `UP
 - Teradata meldet über den Treiber bei einer fehlerhaften Procedure nur Fehler 5526, ohne die Meldungen des Compilers. Auch eine fehlende Tabelle oder Procedure ergibt nur 5526. mAIgrate prüft darum nach einem 5526 jedes `INSERT`, `UPDATE`, `DELETE`, `SELECT` einzeln mit `EXPLAIN`, Variablen als `CAST(NULL AS typ)`, und jedes `CALL` im Katalog. Der erste echte Fehler geht ans LLM.
 - `maigrate deploy --procs-only` spielt nur Procedures ein. `--procs-sample n` nimmt eine Stichprobe, halb mit LLM-Bedarf, halb über Regeln, nur aus Procedures, deren Tabellen und Views schon bestehen.
 
+**`UPDATE … FROM`** wird `UPDATE a FROM db.t AS a, db.u AS b SET spalte = … WHERE (…) AND (on-bedingung)`. Teradata erlaubt im FROM eines UPDATE keine JOINs (Fehler 3706): ein `INNER JOIN` wird ein Komma, seine `ON`-Bedingung kommt ins `WHERE`. Im `SET` fällt der Alias vor der Spalte weg (sonst 3810). Steht das Ziel ohne Alias im FROM, fällt es dort weg und bleibt als Name nach `UPDATE`; der Tabellenname als Alias geht nicht (3994). `LEFT`/`RIGHT`/`FULL JOIN`, `APPLY` und `UPDATE TOP` gehen ans LLM. Fachlicher Unterschied: trifft mehr als eine Quellzeile dieselbe Zielzeile, nimmt MS SQL still eine, Teradata bricht ab (7547); mAIgrate schreibt dazu einen Hinweis.
+
 ### Functions, Trigger, Synonyme, Sequences
 
 Geprüft auf Teradata 20.00 mit eigenen Beispielen (Golden-Fall `objekte`); der Bestand enthält keine dieser Objekte.

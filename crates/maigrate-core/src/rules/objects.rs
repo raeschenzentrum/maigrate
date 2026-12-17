@@ -461,10 +461,16 @@ pub fn translate_trigger(
     let uses = |w: &str| body.iter().any(|x| x.text.eq_ignore_ascii_case(w));
     for ev in &events {
         if ev == "INSERT" && uses("deleted") {
-            o.manual.push("Trigger für INSERT liest deleted: in Teradata gibt es dort keine alte Tabelle".into());
+            o.manual.push(
+                "Trigger für INSERT liest deleted: in Teradata gibt es dort keine alte Tabelle"
+                    .into(),
+            );
         }
         if ev == "DELETE" && uses("inserted") {
-            o.manual.push("Trigger für DELETE liest inserted: in Teradata gibt es dort keine neue Tabelle".into());
+            o.manual.push(
+                "Trigger für DELETE liest inserted: in Teradata gibt es dort keine neue Tabelle"
+                    .into(),
+            );
         }
     }
     let refs = |ev: &str| match ev {
