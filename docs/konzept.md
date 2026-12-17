@@ -250,6 +250,13 @@ Alles andere markiert mAIgrate als `-- TODO` und gibt die Procedure ans LLM: `IF
 
 **Aufrufe anderer Procedures.** Fehlt eine aufgerufene Procedure im Bestand, wird die Procedure nicht gesendet. Mit `[procedure.calls.<name>] action = "drop"` fällt ein Aufruf weg, mit Hinweis im Bericht. Beispiel: Index aus- und einschalten gibt es in Teradata nicht. Solche Regeln für einen bestimmten Bestand gehören in einen lokalen Regel-Ordner, nicht ins Repo. Das LLM sieht die Quelle und baut weggefallene Aufrufe sonst wieder ein. Darum stehen die Entscheide der Regeln im Prompt, und mAIgrate entfernt nach jeder LLM-Antwort alle `CALL` auf Procedures mit `action = "drop"`.
 
+**Aufräumen.** Fallen Aufrufe weg, bleiben Reste stehen. Ein Beispiel: Das Fehlerprotokoll ist weggefallen. Übrig bleiben `IF v_ERROR_ID <> 0 THEN LEAVE main; ELSEIF v_ROW_ANZ = 0 THEN LEAVE main; END IF;` direkt vor `END main;` und vier Variablen, die nur noch gesetzt werden. mAIgrate räumt das fertige SQL nach den Regeln und nach jeder LLM-Antwort auf, bis nichts mehr wegfällt:
+
+- Ein `IF`, dessen Zweige nur `LEAVE` auf den umgebenden Block machen, direkt vor dessen `END`, fällt weg. Es hat keine Wirkung.
+- Eine Variable, die nur deklariert und mit `SET` gesetzt, aber nie gelesen wird, fällt samt ihren `SET` weg. Das betrifft nur `SET` als eigenes Statement. Wird sie anderswo gesetzt (Handler, `SELECT … INTO`, innerhalb von `IF`), bleibt sie.
+- Mit `-- TODO` räumt mAIgrate erst nach dem LLM auf, weil das LLM die Variablen vielleicht noch braucht.
+- Im Bestand sinkt die Zahl der `DECLARE` dadurch von 1021 auf 174.
+
 **LLM-Regeln** (im Prompt `prompts/proc_system.txt`):
 
 - Temporäre Tabellen `#tmp` werden `VOLATILE TABLE … ON COMMIT PRESERVE ROWS`.

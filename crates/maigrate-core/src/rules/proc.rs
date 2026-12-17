@@ -378,6 +378,12 @@ pub fn translate_proc(
         }
     }
     sql.push_str("END;");
+    // Reste aufräumen; mit TODO noch nicht, das LLM braucht die Variablen evtl.
+    if ctx.r.llm.is_empty() {
+        let (t, n) = super::prune::prune_proc(&sql);
+        sql = t;
+        out.notes.extend(n);
+    }
 
     let mut r = ProcRules {
         sql,

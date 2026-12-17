@@ -197,7 +197,7 @@ pub fn deploy_procs(
                 out.llm_requests += 1;
                 match res {
                     Ok(s) => {
-                        out.sql = normalize_proc_sql(&strip_dropped_calls(&s));
+                        out.sql = llm_sql(&s);
                         out.origin = "llm".into();
                     }
                     Err(e) => {
@@ -253,7 +253,7 @@ pub fn deploy_procs(
                 out.llm_requests += 1;
                 match res {
                     Ok(s) => {
-                        out.sql = normalize_proc_sql(&strip_dropped_calls(&s));
+                        out.sql = llm_sql(&s);
                         out.origin = "llm".into();
                     }
                     Err(e) => {
@@ -367,6 +367,12 @@ fn proc_context(tr: &Translation, v: &TargetProc) -> String {
         }
     }
     s
+}
+
+/// Antwort des LLM aufbereiten: weggelassene Aufrufe entfernen, `REPLACE PROCEDURE … ;`,
+/// danach Reste aufräumen (unbenutzte Variablen, Prüfungen ohne Wirkung).
+fn llm_sql(s: &str) -> String {
+    crate::rules::prune::prune_proc(&normalize_proc_sql(&strip_dropped_calls(s))).0
 }
 
 /// Entfernt `CALL db.name(…);` für Procedures, deren Regel `drop` sagt. Das LLM baut

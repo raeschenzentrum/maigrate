@@ -77,7 +77,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U15 | `GRANT SELECT … WITH GRANT OPTION` zwischen mAIgrate-Datenbanken für Views | 4 | erledigt (2026-12-17) |
 | U16 | Aufrufe von Procedures, die im Export fehlen (Protokoll, Index-Verwaltung): je Aufruf entscheiden, ob er wegfällt oder die Procedure nachgeliefert wird. Heute vorläufig `drop` in einem lokalen Regel-Ordner | 5 | offen |
 | U17 | `IF`/`ELSE`/`WHILE` und `RETURN` mitten im Rumpf als Regel statt LLM | 5 | offen |
-| U18 | Unbenutzte Variablen entfernen, wenn ihre Aufrufe weggefallen sind. Ebenso tote Prüfungen wie `IF v_ERROR_ID <> 0` nach `SET v_ERROR_ID = 0` (aus `@@ERROR`; Teradata bricht bei Fehlern ohnehin ab) | 5 | offen |
+| U18 | Unbenutzte Variablen und `IF … LEAVE` ohne Wirkung am Schluss entfernen (nach Regeln und nach jedem LLM), bis nichts mehr wegfällt. `DECLARE` im Bestand von 1021 auf 174 | 5 | erledigt (2026-12-17) |
 | U19 | LLM-Modell: `keep_alive` hält es geladen (Standard `-1`) | – | erledigt (2026-12-17) |
 | U20 | LLM mit API-Key (`[llm] api_key`, gesendet als `Authorization: Bearer`) für Endpunkte beim Kunden | – | erledigt (2026-12-17) |
 | U21 | Stichprobe Procedures mit LLM (`--procs-sample 20`): 20 von 20 eingespielt (18 über Regeln, 2 über LLM). Dafür GRANTs für Procedures über Views, Foreign Keys als Regel (Soft-RI), weggelassene Aufrufe nach dem LLM entfernt | 5 | erledigt (2026-12-17) |
