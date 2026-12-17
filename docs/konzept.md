@@ -312,6 +312,22 @@ Einspielen: Functions nach den Tabellen und vor den Views, aufgerufene zuerst. V
 
 **CTEs:** Namen aus `WITH name AS (…)` sind keine Objekte im Bestand. mAIgrate meldete sie früher als fehlend; im Bestand galten dadurch 47 Views fälschlich als «Objekt fehlt».
 
+### Skripte (Updates, Ladeprozesse)
+
+Eine Datei mit Anweisungen statt Objekten (DML, `EXEC`) ist ein Skript. mAIgrate übersetzt es Batch für Batch nach `sql/<db>/skripte/<datei>.sql`, führt es aber nicht aus; das gehört zu den Loads (T3). Batches, die zu einer Tabelle gehören (`ALTER TABLE`, Index auf eine Tabelle des Bestands, Beschreibungen), und SET-Optionen bleiben draussen.
+
+| MS SQL | Teradata |
+|---|---|
+| Batch ohne Variablen und Ablaufsteuerung | einzelne Statements; Prüf-`SELECT` über die View-Regeln, alles andere über die Regeln der Procedures |
+| Batch mit Variablen, `IF`, `WHILE` | temporäre Procedure: `REPLACE PROCEDURE db.MG_SKRIPT_<datei>_<n> () …; CALL …; DROP PROCEDURE …;` (Teradata kennt Variablen nur in Procedures) |
+| `SELECT … INTO neue_tabelle` | `CREATE MULTISET TABLE … AS (SELECT …) WITH DATA NO PRIMARY INDEX`; die neue Tabelle kennt mAIgrate vorab, damit folgende Statements sie finden |
+| `IF EXISTS … DROP TABLE x` vor `SELECT … INTO` | `DROP TABLE x;` (Fehler 3807 beim ersten Lauf ist erwartet). Bei Objekt-Dateien fällt der Prolog weiter weg |
+| `CREATE UNIQUE NONCLUSTERED INDEX n ON t (a ASC) ON [fg]` | `CREATE UNIQUE INDEX n (a) ON t;`; gefilterte Indizes und `INCLUDE` bleiben offen |
+| `SELECT @a = COUNT(*), @b = MAX(x) FROM …` | `SELECT COUNT(*), MAX(x) INTO v_a, v_b FROM …;`, nur bei Aggregaten ohne `GROUP BY` (genau eine Zeile; bei mehreren Zeilen nimmt MS SQL still die letzte, Teradata bricht ab) |
+| `UPDATE … FROM … LEFT JOIN x … WHERE x.c IS NOT NULL` | wie `INNER JOIN` (die Bedingung verwirft die Zeilen ohne Partner ohnehin); nur ohne `OR` im `WHERE` |
+
+Geprüft mit dem Golden-Fall `skripte`: das erzeugte Skript läuft auf Teradata durch und liefert dasselbe Ergebnis wie die Vorlage.
+
 ### Namen
 
 - Teradata erlaubt Namen bis 128 Zeichen.

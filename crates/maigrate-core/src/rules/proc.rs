@@ -527,6 +527,10 @@ fn statement(
                 }
                 return Ok(());
             }
+            if let Some(q) = select_into_vars(s, ctx)? {
+                out.lines.push(q);
+                return Ok(());
+            }
             if all_assign {
                 return Err("SELECT @variable = … FROM".into());
             }
@@ -584,6 +588,54 @@ fn statement(
         "ALTER" => alter_fk(s, ctx, out),
         _ => Err(format!("Statement {head}")),
     }
+}
+
+/// `SELECT @a = COUNT(*), @b = MAX(x) FROM …` als `SELECT COUNT(*), MAX(x) INTO v_a, v_b FROM …;`.
+/// Nur, wenn jeder Ausdruck ein Aggregat ist und kein GROUP BY dasteht: dann gibt es genau
+/// eine Zeile, wie in MS SQL. Sonst `None` (MS SQL nimmt bei mehreren Zeilen still die letzte,
+/// Teradata bricht ab).
+fn select_into_vars(s: &[Token], ctx: &mut Ctx) -> Result<Option<String>, String> {
+    let mut d = 0;
+    let mut from = None;
+    for (i, x) in s.iter().enumerate() {
+        if x.is_sym('(') {
+            d += 1;
+        } else if x.is_sym(')') {
+            d -= 1;
+        } else if d == 0 && x.is_kw("FROM") && from.is_none() {
+            from = Some(i);
+        } else if d == 0 && x.is_kw("GROUP") {
+            return Ok(None);
+        }
+    }
+    let Some(from) = from else { return Ok(None) };
+    let items = split_args(&s[1..from]);
+    const AGG: [&str; 5] = ["COUNT", "SUM", "MIN", "MAX", "AVG"];
+    let mut vars = Vec::new();
+    let mut exprs = Vec::new();
+    for it in &items {
+        let ok = it.first().is_some_and(|x| x.text.starts_with('@'))
+            && it.get(1).is_some_and(|x| x.is_sym('='))
+            && it.get(2).is_some_and(|x| AGG.iter().any(|a| x.is_kw(a)))
+            && it.get(3).is_some_and(|x| x.is_sym('('))
+            && super::view::matching(it, 3) == it.len() - 1;
+        if !ok {
+            return Ok(None);
+        }
+        let var = ctx
+            .vars
+            .get(&it[0].text.to_uppercase())
+            .cloned()
+            .ok_or_else(|| format!("Variable {} nicht deklariert", it[0].text))?;
+        vars.push(var);
+        exprs.push(render(&rw(&it[2..], ctx)));
+    }
+    let rest = render(&rw(&s[from..], ctx));
+    Ok(Some(format!(
+        "SELECT {} INTO {} {rest};",
+        exprs.join(", "),
+        vars.join(", ")
+    )))
 }
 
 /// `FROM` auf oberster Ebene (nicht in Unterabfragen).
@@ -662,6 +714,10 @@ fn update_from(s: &[Token], out: &mut Out) -> Result<Vec<Token>, String> {
         };
         items.push((std::mem::take(cur), alias));
     };
+    // LEFT JOIN: Aliase der rechten Seite; nur zulässig, wenn WHERE sie zu INNER macht
+    let mut left_aliases: Vec<Option<String>> = Vec::new();
+    let mut next_left = false;
+    let mut cur_left = false;
     let mut d = 0;
     let mut i = 0;
     while i < from_list.len() {
@@ -672,24 +728,28 @@ fn update_from(s: &[Token], out: &mut Out) -> Result<Vec<Token>, String> {
             d -= 1;
         }
         if d == 0 {
-            if ["LEFT", "RIGHT", "FULL", "CROSS", "OUTER"]
-                .iter()
-                .any(|k| x.is_kw(k))
-                || x.is_kw("APPLY")
-            {
+            if ["RIGHT", "FULL", "CROSS"].iter().any(|k| x.is_kw(k)) || x.is_kw("APPLY") {
                 return Err("UPDATE mit FROM/JOIN".into());
             }
-            if x.is_sym(',') {
+            if x.is_kw("LEFT") || (x.is_kw("OUTER") && next_left) {
+                next_left = true;
+                i += 1;
+                continue;
+            }
+            if x.is_kw("OUTER") {
+                return Err("UPDATE mit FROM/JOIN".into());
+            }
+            if x.is_sym(',') || x.is_kw("JOIN") {
                 flush(&mut cur, &mut on, &mut items, &mut conds);
+                if cur_left {
+                    left_aliases.push(items.last().and_then(|it| it.1.clone()));
+                }
+                cur_left = x.is_kw("JOIN") && next_left;
+                next_left = false;
                 i += 1;
                 continue;
             }
             if x.is_kw("INNER") {
-                i += 1;
-                continue;
-            }
-            if x.is_kw("JOIN") {
-                flush(&mut cur, &mut on, &mut items, &mut conds);
                 i += 1;
                 continue;
             }
@@ -722,8 +782,30 @@ fn update_from(s: &[Token], out: &mut Out) -> Result<Vec<Token>, String> {
         i += 1;
     }
     flush(&mut cur, &mut on, &mut items, &mut conds);
+    if cur_left {
+        left_aliases.push(items.last().and_then(|it| it.1.clone()));
+    }
     if items.is_empty() {
         return Err("UPDATE mit FROM/JOIN".into());
+    }
+    // LEFT JOIN wirkt wie INNER JOIN, wenn das WHERE (ohne OR) `alias.spalte IS NOT NULL`
+    // verlangt: dann fallen die Zeilen ohne Partner ohnehin weg
+    for a in &left_aliases {
+        let w = where_part.unwrap_or(&[]);
+        let null_rejecting = a.as_ref().is_some_and(|a| {
+            !w.iter().any(|x| x.is_kw("OR"))
+                && w.windows(6).any(|q| {
+                    q[0].text.eq_ignore_ascii_case(a)
+                        && q[1].is_sym('.')
+                        && q[2].is_name()
+                        && q[3].is_kw("IS")
+                        && q[4].is_kw("NOT")
+                        && q[5].is_kw("NULL")
+                })
+        });
+        if !null_rejecting {
+            return Err("UPDATE mit FROM/LEFT JOIN".into());
+        }
     }
     // Ziel: Alias aus der FROM-Liste, oder derselbe Tabellenname
     let tname: Vec<String> = target
@@ -1329,6 +1411,16 @@ mod tests {
             r.sql
         );
         assert!(r.notes.iter().any(|n| n.contains("7547")), "{:?}", r.notes);
+        // LEFT JOIN mit IS NOT NULL im WHERE: wie INNER JOIN
+        let r = run(
+            "USE Db1\nGO\nCREATE PROCEDURE dbo.P AS\nUPDATE dbo.T SET A = -2 FROM dbo.T AS b LEFT OUTER JOIN dbo.V AS aa ON b.A = aa.K WHERE (aa.K IS NOT NULL)\nGO\n",
+        );
+        assert!(r.llm.is_empty(), "{:?}", r.llm);
+        assert!(
+            r.sql.contains("UPDATE b FROM MG_Db1.T AS b, MG_Db1.V AS aa SET A = - 2 WHERE ((aa.K IS NOT NULL)) AND (b.A = aa.K);"),
+            "{}",
+            r.sql
+        );
         // LEFT JOIN: LLM
         let r = run(
             "USE Db1\nGO\nCREATE PROCEDURE dbo.P AS\nUPDATE d SET A = 1 FROM dbo.T d LEFT JOIN dbo.V v ON v.K = d.K\nGO\n",

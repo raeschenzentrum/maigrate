@@ -27,7 +27,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | O8 | Functions: skalar mit `RETURN ausdruck` als SQL-UDF, Table-Function ohne Parameter als View, Rest manuell mit Grund; GRANTs für Aufrufer. Auf Teradata mit eigenen Beispielen geprüft (Golden-Fall `objekte`) | 5 | erledigt (2026-12-17) |
 | O9 | Trigger: `AFTER`/`FOR` als Statement-Trigger je Ereignis mit `inserted`/`deleted`; `INSTEAD OF` und Sonderfälle manuell. Auf Teradata mit Daten geprüft | 5 | erledigt (2026-12-17) |
 | O10 | Synonyme: auf Tabelle/View als View, auf Procedure/Function direkt aufs Ziel. Sequences: manuell mit Vorschlag (Teradata kennt keine) | 5 | erledigt (2026-12-17) |
-| O11 | DML-Skripte (Updates, Ladeprozesse) | 5 | offen |
+| O11 | DML-Skripte als Teradata-SQL je Datei (`sql/<db>/skripte/`): Statements über die Regeln, Batches mit Variablen als temporäre Procedure, `SELECT … INTO` als `CREATE TABLE … AS … WITH DATA`, `CREATE INDEX`, DROP-Prolog, `SELECT @v = AGG()`. Im Bestand 36 Skripte, 976 Batches: 237 über Regeln, 20 ohne Regel, 719 mit fehlenden Objekten (U9). Ausführen gehört zu T3 | 5 | erledigt (2026-12-17) |
 | O12 | Kommentare: `COMMENT ON` aus `MS_Description`. Kopfkommentar nicht genutzt, er enthält nur Standardtext | 3 | erledigt (2026-12-16) |
 
 ## Frontends

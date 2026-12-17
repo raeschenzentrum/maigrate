@@ -60,3 +60,8 @@ fn basis() {
 fn objekte() {
     run_case("objekte");
 }
+
+#[test]
+fn skripte() {
+    run_case("skripte");
+}

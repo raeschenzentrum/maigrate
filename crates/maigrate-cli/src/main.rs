@@ -492,6 +492,19 @@ fn print_summary(tr: &maigrate_core::Translation) {
             c(Status::Manuell)
         );
     }
+    if !tr.scripts.is_empty() {
+        let n: usize = tr.scripts.iter().map(|s| s.batches.len()).sum();
+        let ok: usize = tr
+            .scripts
+            .iter()
+            .flat_map(|s| &s.batches)
+            .filter(|b| b.llm_reasons.is_empty() && b.missing.is_empty())
+            .count();
+        println!(
+            "Skripte: {} mit {n} Batches (über Regeln {ok})",
+            tr.scripts.len()
+        );
+    }
     if !tr.objects.is_empty() {
         let mut m: std::collections::BTreeMap<&str, (usize, usize)> = Default::default();
         for o in &tr.objects {

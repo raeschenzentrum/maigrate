@@ -80,6 +80,9 @@ pub fn write_output(tr: &Translation, out: &Path) -> Result<()> {
     for o in &tr.objects {
         write_object(out, o)?;
     }
+    for s in &tr.scripts {
+        write_script(out, s)?;
+    }
 
     fs::write(out.join("bericht.json"), serde_json::to_string_pretty(tr)?)?;
     fs::write(
@@ -255,6 +258,60 @@ pub fn write_object(out: &Path, o: &crate::rules::objects::TargetObject) -> Resu
     Ok(())
 }
 
+/// Pfad eines Skripts: `sql/<db>/skripte/<datei>.sql`.
+pub fn script_path(s: &crate::rules::script::TargetScript) -> String {
+    let name = s.file.rsplit('/').next().unwrap_or(&s.file);
+    let stem = name
+        .strip_suffix(".sql")
+        .or_else(|| name.strip_suffix(".SQL"))
+        .unwrap_or(name);
+    format!(
+        "sql/{}/skripte/{}.sql",
+        file_name(if s.database.is_empty() {
+            "ohne_datenbank"
+        } else {
+            &s.database
+        }),
+        file_name(stem)
+    )
+}
+
+/// Schreibt ein Skript: je Batch Kopf mit Zeile, Art, offenen Punkten, dann die Statements.
+pub fn write_script(out: &Path, s: &crate::rules::script::TargetScript) -> Result<()> {
+    let p = out.join(script_path(s));
+    fs::create_dir_all(p.parent().unwrap())?;
+    let mut text = format!(
+        "-- Quelle: {}\n-- Skript, Stand nach den Regeln: {}. mAIgrate führt Skripte nicht aus.\n",
+        s.file,
+        status_label(s.status)
+    );
+    for b in &s.batches {
+        text.push_str(&format!("\n-- Batch ab Zeile {}", b.loc.line));
+        if b.mode == "procedure" {
+            text.push_str(" (temporäre Procedure)");
+        }
+        text.push('\n');
+        if !b.missing.is_empty() {
+            text.push_str(&format!(
+                "-- MANUELL: Objekt fehlt: {}\n",
+                b.missing.join(", ")
+            ));
+        }
+        if !b.llm_reasons.is_empty() {
+            text.push_str(&format!("-- OFFEN: {}\n", b.llm_reasons.join("; ")));
+        }
+        for n in &b.notes {
+            text.push_str(&format!("-- Hinweis: {n}\n"));
+        }
+        for q in &b.sql {
+            text.push_str(q.trim_end());
+            text.push('\n');
+        }
+    }
+    fs::write(&p, text).with_context(|| format!("Datei schreiben: {}", p.display()))?;
+    Ok(())
+}
+
 pub fn markdown(tr: &Translation) -> String {
     let mut s = String::new();
     let _ = writeln!(s, "# maigrate – Bericht\n");
@@ -408,6 +465,38 @@ pub fn markdown(tr: &Translation) -> String {
             }
         }
         let _ = writeln!(s);
+    }
+
+    // Skripte
+    if !tr.scripts.is_empty() {
+        let batches: Vec<&crate::rules::script::TargetBatch> =
+            tr.scripts.iter().flat_map(|s| &s.batches).collect();
+        let ok = batches
+            .iter()
+            .filter(|b| b.llm_reasons.is_empty() && b.missing.is_empty())
+            .count();
+        let _ = writeln!(s, "## Skripte\n");
+        let _ = writeln!(
+            s,
+            "| | Anzahl |\n|---|---|\n| Skripte | {} |\n| Batches | {} |\n| davon über Regeln | {} |\n| davon temporäre Procedure | {} |\n",
+            tr.scripts.len(),
+            batches.len(),
+            ok,
+            batches.iter().filter(|b| b.mode == "procedure").count()
+        );
+        let mut m: BTreeMap<String, usize> = BTreeMap::new();
+        for b in &batches {
+            for r in b.llm_reasons.iter().chain(&b.missing) {
+                *m.entry(r.clone()).or_insert(0) += 1;
+            }
+        }
+        if !m.is_empty() {
+            let _ = writeln!(s, "| Offen | Batches |\n|---|---|");
+            for (k, v) in &m {
+                let _ = writeln!(s, "| {} | {v} |", k.replace('|', "\\|"));
+            }
+            let _ = writeln!(s);
+        }
     }
 
     // Functions, Trigger, Synonyme, Sequences

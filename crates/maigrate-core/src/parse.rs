@@ -18,6 +18,8 @@ pub struct Parsed {
     pub procs: Vec<ProcDef>,
     /// Functions, Trigger, Synonyme, Sequences.
     pub modules: Vec<ModuleDef>,
+    /// Batches von Skripten (DML, Aufrufe), je Datei in Reihenfolge.
+    pub scripts: Vec<ScriptBatch>,
     pub deferred: Vec<Deferred>,
     pub messages: Vec<Message>,
 }
@@ -73,19 +75,200 @@ pub fn parse_files(files: &[SourceFile]) -> Parsed {
         parse_file(f, &mut out, &mut pending);
     }
     resolve(&mut out, pending);
+    // Index auf eine Tabelle des Bestands gehört zur Tabelle, nicht ins Skript
+    let tables: std::collections::HashSet<String> =
+        out.tables.iter().map(|t| t.name.to_uppercase()).collect();
+    out.scripts
+        .retain(|b| b.index_on.as_ref().is_none_or(|n| !tables.contains(n)));
     out
+}
+
+/// Batch eines Skripts: kein Objekt, sondern Anweisungen (DML, Aufrufe, Prüf-SELECT).
+#[derive(Debug, Clone)]
+pub struct ScriptBatch {
+    pub file: String,
+    /// Datenbank aus `USE` zu Beginn des Batches.
+    pub database: Option<String>,
+    pub tokens: Vec<Token>,
+    pub loc: Loc,
+    /// `IF EXISTS … DROP TABLE x`: Name der Tabelle (gross).
+    pub drops: Option<String>,
+    /// `CREATE INDEX … ON t`: Name der Tabelle (gross). Gehört t zum Bestand, ist der Index
+    /// Teil der Tabelle und fällt aus dem Skript.
+    pub index_on: Option<String>,
 }
 
 fn parse_file(f: &SourceFile, out: &mut Parsed, pending: &mut Vec<Pending>) {
     let mut db: Option<String> = None;
+    let mut cand: Vec<ScriptBatch> = Vec::new();
+    let mut has_dml = false;
     for batch in lex(&f.text) {
         let mut p = P {
             t: &batch.tokens,
             i: 0,
             file: &f.path,
         };
+        // Objekte und Änderungen an Tabellen (ALTER, Index, Beschreibung) zählen nicht als Skript
+        let before = out.tables.len()
+            + out.views.len()
+            + out.procs.len()
+            + out.modules.len()
+            + pending.len();
+        let db_before = db.clone();
+        let pend_before = pending.len();
         parse_batch(&mut p, &batch, &mut db, out, pending);
+        let after = out.tables.len()
+            + out.views.len()
+            + out.procs.len()
+            + out.modules.len()
+            + pending.len();
+        // CREATE INDEX: erst am Schluss klar, ob die Tabelle zum Bestand gehört
+        let objects_after =
+            out.tables.len() + out.views.len() + out.procs.len() + out.modules.len();
+        let index_on = if after != before
+            && objects_after + pend_before == before
+            && pending.len() > pend_before
+            && batch.tokens.iter().take(6).any(|x| x.is_kw("INDEX"))
+            && batch
+                .tokens
+                .first()
+                .is_some_and(|x| x.is_kw("CREATE") || x.is_kw("USE"))
+        {
+            batch
+                .tokens
+                .iter()
+                .position(|x| x.is_kw("ON"))
+                .and_then(|k| {
+                    let mut last = None;
+                    let mut i = k + 1;
+                    while let Some(x) = batch.tokens.get(i) {
+                        if x.is_name() {
+                            last = Some(x.text.to_uppercase());
+                        } else if !x.is_sym('.') {
+                            break;
+                        }
+                        i += 1;
+                    }
+                    last
+                })
+        } else {
+            None
+        };
+        if (after != before && index_on.is_none()) || batch.tokens.is_empty() {
+            continue;
+        }
+        let t = &batch.tokens;
+        // USE am Anfang überspringen
+        let mut k = 0;
+        while t.get(k).is_some_and(|x| x.is_kw("USE")) {
+            k += 2;
+        }
+        let rest = &t[k.min(t.len())..];
+        if rest.is_empty() || is_set_options(rest) {
+            continue;
+        }
+        let drops = if is_drop_prolog(rest) {
+            match dropped_name(rest) {
+                Some(n) => Some(n),
+                None => continue,
+            }
+        } else {
+            None
+        };
+        let mut d = 0;
+        for x in rest {
+            if x.is_sym('(') {
+                d += 1;
+            } else if x.is_sym(')') {
+                d -= 1;
+            } else if d == 0
+                && [
+                    "INSERT", "UPDATE", "DELETE", "MERGE", "TRUNCATE", "EXEC", "EXECUTE",
+                ]
+                .iter()
+                .any(|w| x.is_kw(w))
+            {
+                has_dml = true;
+            }
+        }
+        cand.push(ScriptBatch {
+            file: f.path.clone(),
+            database: if k > 0 { db.clone() } else { db_before },
+            tokens: rest.to_vec(),
+            loc: Loc {
+                file: f.path.clone(),
+                line: rest[0].line,
+            },
+            drops,
+            index_on,
+        });
     }
+    // Nur Dateien mit Anweisungen sind Skripte; ein einzelnes Prüf-SELECT neben einer
+    // Tabelle nicht. Der DROP-Prolog eines Objekts, das die Datei selbst anlegt, fällt weg.
+    if has_dml {
+        let own: std::collections::HashSet<String> = out
+            .tables
+            .iter()
+            .filter(|t| t.loc.file == f.path)
+            .map(|t| t.name.to_uppercase())
+            .chain(
+                out.views
+                    .iter()
+                    .filter(|v| v.loc.file == f.path)
+                    .map(|v| v.name.to_uppercase()),
+            )
+            .chain(
+                out.procs
+                    .iter()
+                    .filter(|v| v.loc.file == f.path)
+                    .map(|v| v.name.to_uppercase()),
+            )
+            .collect();
+        out.scripts.extend(
+            cand.into_iter()
+                .filter(|c| c.drops.as_ref().is_none_or(|n| !own.contains(n))),
+        );
+    }
+}
+
+/// Name nach `DROP TABLE` (letzter Teil, gross).
+fn dropped_name(t: &[Token]) -> Option<String> {
+    let k = t
+        .windows(2)
+        .position(|w| w[0].is_kw("DROP") && w[1].is_kw("TABLE"))?
+        + 2;
+    let mut last = None;
+    let mut i = k;
+    while let Some(x) = t.get(i) {
+        if x.is_name() {
+            last = Some(x.text.to_uppercase());
+        } else if !x.is_sym('.') {
+            break;
+        }
+        i += 1;
+    }
+    last
+}
+
+/// Batch nur aus `SET option ON|OFF`.
+fn is_set_options(t: &[Token]) -> bool {
+    t.chunks(3).all(|c| {
+        c.len() == 3
+            && c[0].is_kw("SET")
+            && !c[1].text.starts_with('@')
+            && (c[2].is_kw("ON") || c[2].is_kw("OFF"))
+    })
+}
+
+/// Prolog der Generatoren: `IF EXISTS (…) DROP …` bzw. `IF OBJECT_ID(…) IS NOT NULL DROP …`.
+fn is_drop_prolog(t: &[Token]) -> bool {
+    t.first().is_some_and(|x| x.is_kw("IF"))
+        && t.iter().any(|x| x.is_kw("DROP"))
+        && !t.iter().any(|x| {
+            ["INSERT", "UPDATE", "DELETE", "EXEC", "EXECUTE", "CREATE"]
+                .iter()
+                .any(|w| x.is_kw(w))
+        })
 }
 
 fn parse_batch(

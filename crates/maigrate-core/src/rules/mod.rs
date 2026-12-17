@@ -6,6 +6,7 @@ pub mod names;
 pub mod objects;
 pub mod proc;
 pub mod prune;
+pub mod script;
 pub mod table;
 pub mod types;
 pub mod view;

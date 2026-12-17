@@ -26,6 +26,8 @@ pub struct Translation {
     pub procs: Vec<crate::rules::proc::TargetProc>,
     /// Functions (SQL-UDF), Trigger, Sequences, Synonyme ohne eigene View.
     pub objects: Vec<crate::rules::objects::TargetObject>,
+    /// Skripte (Updates, Ladeprozesse), je Datei.
+    pub scripts: Vec<crate::rules::script::TargetScript>,
     pub deferred: Vec<Deferred>,
     pub renames: Vec<Rename>,
     /// Meldungen ohne Bezug zu einer Tabelle (Parser, Duplikate).
@@ -468,6 +470,46 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
     }
     out_procs.sort_by_key(|v| (v.database.to_uppercase(), v.name.to_uppercase()));
 
+    // Skripte: Batches je Datei, in Reihenfolge
+    let mut by_file: BTreeMap<&str, Vec<&crate::parse::ScriptBatch>> = BTreeMap::new();
+    for b in &parsed.scripts {
+        by_file.entry(b.file.as_str()).or_default().push(b);
+    }
+    let target_db = |src: &str| {
+        db_target
+            .get(&(src.to_uppercase(), "DBO".to_owned()))
+            .cloned()
+    };
+    // Tabellen aus SELECT … INTO vorab in den Katalog
+    for b in &parsed.scripts {
+        for (d, sch, n) in crate::rules::script::select_into_targets(b) {
+            if cat.get(&d, &sch, &n).is_none() {
+                let tdb = target_db(&d).unwrap_or_else(|| d.clone());
+                cat.insert(
+                    &d,
+                    &sch,
+                    &n,
+                    Target {
+                        database: tdb,
+                        name: crate::rules::names::target_name(&n).0,
+                        ..Default::default()
+                    },
+                );
+            }
+        }
+    }
+    let out_scripts: Vec<crate::rules::script::TargetScript> = by_file
+        .iter()
+        .map(|(f, bs)| crate::rules::script::translate_script(f, bs, &target_db, &cat, &pcat, cfg))
+        .collect();
+    // DML in Skript-Dateien ist übersetzt, nicht mehr offen
+    let script_files: std::collections::HashSet<&str> = by_file.keys().copied().collect();
+    let deferred: Vec<Deferred> = parsed
+        .deferred
+        .into_iter()
+        .filter(|d| !(d.kind == ObjectKind::Dml && script_files.contains(d.loc.file.as_str())))
+        .collect();
+
     Ok(Translation {
         source: source.describe(),
         files: files.len(),
@@ -480,7 +522,8 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
             out_objects.sort_by_key(|o| (o.database.to_uppercase(), o.name.to_uppercase()));
             out_objects
         },
-        deferred: parsed.deferred,
+        scripts: out_scripts,
+        deferred,
         renames,
         messages,
     })
