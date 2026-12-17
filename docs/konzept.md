@@ -192,7 +192,8 @@ Häufige T-SQL-Konstrukte und ihre Übersetzung. Ein Teil geht über Regeln, der
 | T-SQL | Teradata |
 |---|---|
 | `[Name]` | `Name` (Anführungszeichen nur, wo nötig) |
-| `a + b` bei Text | `a \|\| b` über das LLM. Text erkennt mAIgrate an einem Literal daneben, an Spalten mit Text-Typ (Tabellen aus dem Bestand, Views aus ihrer Select-Liste, auch Views auf Views), an Textfunktionen (`LTRIM`, `LEFT`, `REPLACE` …), an `CAST`/`CONVERT` nach Text und an `CASE` mit Text. Spalten aus Objekten, die im Bestand fehlen, haben keinen bekannten Typ |
+| `a + b` bei Text | `a \|\| b`, wenn beide Seiten sicher Text sind. Ist nur eine Seite Text, geht die View ans LLM: MS SQL wandelt Text je nach anderer Seite in eine Zahl um (`'5' + 3` = 8). Text erkennt mAIgrate an Literalen, an Spalten mit Text-Typ (Tabellen aus dem Bestand, Views aus ihrer Select-Liste, auch Views auf Views), an Textfunktionen (`LTRIM`, `LEFT`, `REPLACE` …), an `CAST`/`CONVERT` nach Text und an `CASE` mit Text. Spalten aus Objekten, die im Bestand fehlen, haben keinen bekannten Typ |
+| `CHAR(n)` | `TRANSLATE(CHR(n) USING LATIN_TO_UNICODE)`. `CHAR(x)` heisst in Teradata Zeichenlänge. `CHR` liefert LATIN; gemischt mit UNICODE-Text scheitert das Lesen mit Fehler 5355, `CAST` nach UNICODE ebenso. Die Sperre gegen LATIN im Regelwerk lässt nur diese Umwandlung zu |
 | `ISNULL(a,b)` | `COALESCE(a,b)` |
 | `GETDATE()` | `CURRENT_TIMESTAMP` |
 | `LEFT(x, n)`, `RIGHT(x, n)` | bleiben (gibt es in Teradata, gleiches Verhalten für Text). Bei Zahlen meldet Teradata Fehler 9881, MS SQL wandelt still um |

@@ -302,7 +302,7 @@ impl RuleBook {
     }
 }
 
-/// Fest: kein CHARACTER SET und kein LATIN im Regelwerk.
+/// Fest: kein CHARACTER SET und kein LATIN im Regelwerk (ausser `LATIN_TO_UNICODE` in Funktionen).
 fn validate(f: &RuleFile) -> Result<()> {
     for (name, t) in &f.types {
         let texts = [t.sql.as_deref(), t.max.as_ref().map(|m| m.sql.as_str())];
@@ -325,7 +325,11 @@ fn validate(f: &RuleFile) -> Result<()> {
     }
     for (name, r) in &f.view.functions {
         for s in r.template.iter().chain(r.cases.iter().map(|c| &c.template)) {
-            if s.to_uppercase().contains("LATIN") {
+            // Erlaubt ist nur die Umwandlung nach UNICODE (`TRANSLATE(… USING LATIN_TO_UNICODE)`)
+            if s.to_uppercase()
+                .replace("LATIN_TO_UNICODE", "")
+                .contains("LATIN")
+            {
                 bail!("rules.toml, view.functions.{name}: LATIN ist nicht erlaubt");
             }
         }

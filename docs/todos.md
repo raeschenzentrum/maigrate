@@ -87,3 +87,4 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U25 | `CHARINDEX` mit zwei Argumenten als Regel (`POSITION(a IN b)`). Views mit LLM-Bedarf 7 → 6; die betroffene View läuft ein | 4 | erledigt (2026-12-17) |
 | U26 | `STR(x)`, `ISNUMERIC` und `ISDATE` als Regel; Abweichungen zu MS SQL im Regelwerk und im Konzept. Views mit LLM-Bedarf 6 → 3; die frei gewordene View ohne fehlende Objekte läuft ein | 4 | erledigt (2026-12-17) |
 | U27 | `DATEFROMPARTS` als Regel. Views mit LLM-Bedarf 3 → 2 (nur noch `+` bei Text); die frei gewordene View wartet auf fehlende Objekte (U9) | 4 | erledigt (2026-12-17) |
+| U28 | `+` bei Text als Regel (`\|\|`), wenn beide Seiten sicher Text sind; `CHAR(n)` als `CHR` mit Umwandlung nach UNICODE. Views mit LLM-Bedarf 2 → 0 | 4 | erledigt (2026-12-17) |

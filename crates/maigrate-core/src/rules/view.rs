@@ -690,15 +690,18 @@ pub(super) fn rw(t: &[Token], ctx: &mut Ctx) -> Vec<O> {
                 out.push(o(&x.text, line));
             }
             TokKind::Sym if x.text == "+" => {
-                let near_str = i > 0 && t[i - 1].kind == TokKind::Str
-                    || t.get(i + 1).is_some_and(|n| n.kind == TokKind::Str);
-                let text = near_str
-                    || (i > 0 && left_is_text(t, i - 1, ctx))
-                    || right_is_text(t, i + 1, ctx);
-                if text {
-                    ctx.r.llm.push("String-Verkettung mit +".into());
+                // Beide Seiten sicher Text: `||`. Nur eine Seite Text: MS SQL wandelt den
+                // Text je nach Typ der anderen Seite in eine Zahl um ('5' + 3 = 8); das LLM.
+                let l = i > 0 && left_is_text(t, i - 1, ctx);
+                let r = right_is_text(t, i + 1, ctx);
+                if l && r {
+                    out.push(o("||", line));
+                } else {
+                    if l || r {
+                        ctx.r.llm.push("String-Verkettung mit +".into());
+                    }
+                    out.push(o("+", line));
                 }
-                out.push(o("+", line));
             }
             TokKind::Sym if matches!(x.text.as_str(), "<" | ">" | "!" | "=") => {
                 // `<>`, `>=`, `!=` wieder zusammenfügen
@@ -1395,6 +1398,7 @@ mod tests {
         ));
         assert!(llm("SELECT ISNULL(r.S, r.N) + r.N AS k FROM dbo.T r"));
         assert!(llm("SELECT (r.S) + r.N AS k FROM dbo.T r"));
+        assert!(llm("SELECT '5' + 3 AS k FROM dbo.T r"));
         assert!(llm("SELECT a.N + b.S AS k FROM dbo.T a, dbo.T b"));
         // Kein Text: Zahlen, Datum, unbekannte Typen einer View
         assert!(!llm("SELECT r.N + r.M + 1 AS k FROM dbo.T r"));
@@ -1403,6 +1407,18 @@ mod tests {
         assert!(llm(
             "SELECT CASE WHEN r.N = 1 THEN r.S END + r.N AS k FROM dbo.T r"
         ));
+        // Beide Seiten Text: Regel mit ||
+        let r = run(
+            "USE Db1\nGO\nCREATE VIEW dbo.V AS SELECT 'a' + char(39) + r.S + CAST(r.N AS varchar(5)) AS k FROM dbo.T r\nGO\n",
+        );
+        assert!(r.llm.is_empty(), "{:?}", r.llm);
+        assert!(
+            r.sql.contains(
+                "'a' || TRANSLATE(CHR(39) USING LATIN_TO_UNICODE) || r.S || CAST(r.N AS VARCHAR(5) CHARACTER SET UNICODE) AS k"
+            ),
+            "{}",
+            r.sql
+        );
     }
 
     #[test]
@@ -1445,7 +1461,7 @@ mod tests {
     #[test]
     fn markiert_fuer_llm_und_fehlende_objekte() {
         let r = run(
-            "USE Db1\nGO\nCREATE VIEW dbo.V AS SELECT TOP 5 CONVERT(varchar(30), d, 109) + 'x' AS k FROM Db9.dbo.X ORDER BY k\nGO\n",
+            "USE Db1\nGO\nCREATE VIEW dbo.V AS SELECT TOP 5 CONVERT(varchar(30), d, 109) AS j, d + 'x' AS k FROM Db9.dbo.X ORDER BY k\nGO\n",
         );
         assert!(r.llm.iter().any(|x| x.contains("CONVERT")));
         assert!(r.llm.iter().any(|x| x.contains("TOP")));

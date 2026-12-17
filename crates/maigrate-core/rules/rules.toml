@@ -314,6 +314,12 @@ args = 1
 template = "CAST((({1}) - 1900) * 10000 + ({2}) * 100 + ({3}) AS DATE)"
 args = 3
 
+# CHAR(n): Zeichen mit Code n. In Teradata heisst CHAR(x) Zeichenlänge, darum CHR.
+# CHR liefert LATIN; mit UNICODE-Text gemischt gibt das beim Lesen Fehler 5355, darum nach UNICODE.
+[view.functions.CHAR]
+template = "TRANSLATE(CHR({1}) USING LATIN_TO_UNICODE)"
+args = 1
+
 # Ohne Regel, ans LLM.
 [view.functions.DATENAME]
 llm = true
