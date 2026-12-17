@@ -197,6 +197,7 @@ drop_top_100_percent = true
 #   template = "TEXT {1} {2}"              {n} = n-tes Argument, nach den Regeln übersetzt
 #   args     = 3                           template nur bei genau so vielen Argumenten
 #   cases    = [{ arg, values, template }] template, wenn Argument arg einen der Werte hat
+#              mit and = [{ arg, values }] müssen weitere Argumente ebenso passen
 #   llm      = true                        geht ans LLM
 # Passt keine Regel, geht die View ans LLM. CAST nutzt immer das Typ-Mapping.
 
@@ -242,21 +243,38 @@ cases = [
   { arg = 1, values = ["day", "dd", "d"], template = "(CAST({3} AS DATE) - CAST({2} AS DATE))" },
 ]
 
-# Ohne Regel, ans LLM. Beispiele für eigene Regeln stehen auskommentiert darunter.
-[view.functions.CONVERT]
-llm = true
-# cases = [
-#   { arg = 3, values = ["104"], template = "TO_CHAR({2}, 'DD.MM.YYYY')" },
-#   { arg = 3, values = ["112"], template = "TO_CHAR({2}, 'YYYYMMDD')" },
-# ]
-
+# DATEADD: Jahre, Quartale und Monate über ADD_MONTHS (29.2. wird wie in MS SQL zum 28.2.).
+# Tage und Uhrzeit über ein Intervall: geht für DATE und TIMESTAMP, höchstens 9999 Einheiten.
+# Andere Teile (z. B. Millisekunden) gehen ans LLM.
 [view.functions.DATEADD]
-llm = true
-# cases = [
-#   { arg = 1, values = ["day", "dd", "d"], template = "({3} + CAST({2} AS INTERVAL DAY(4)))" },
-#   { arg = 1, values = ["month", "mm", "m"], template = "ADD_MONTHS({3}, {2})" },
-# ]
+cases = [
+  { arg = 1, values = ["year", "yy", "yyyy"], template = "ADD_MONTHS({3}, 12 * ({2}))" },
+  { arg = 1, values = ["quarter", "qq", "q"], template = "ADD_MONTHS({3}, 3 * ({2}))" },
+  { arg = 1, values = ["month", "mm", "m"], template = "ADD_MONTHS({3}, {2})" },
+  { arg = 1, values = ["week", "wk", "ww"], template = "({3} + CAST(7 * ({2}) AS INTERVAL DAY(4)))" },
+  { arg = 1, values = ["day", "dd", "d", "dayofyear", "dy", "y", "weekday", "dw", "w"], template = "({3} + CAST({2} AS INTERVAL DAY(4)))" },
+  { arg = 1, values = ["hour", "hh"], template = "({3} + CAST({2} AS INTERVAL HOUR(4)))" },
+  { arg = 1, values = ["minute", "mi", "n"], template = "({3} + CAST({2} AS INTERVAL MINUTE(4)))" },
+  { arg = 1, values = ["second", "ss", "s"], template = "({3} + CAST({2} AS INTERVAL SECOND(4)))" },
+]
 
+# CONVERT(typ, x, stil): Typ und Stil müssen beide passen.
+# Datum: CAST mit FORMAT, liest Text im Stil und nimmt von DATE/DATETIME den Tag.
+# Text: TO_CHAR. Die Länge aus dem Typ (z. B. VARCHAR(10)) fällt weg; sie muss den Stil fassen.
+# Ohne Stil oder mit anderem Stil geht CONVERT ans LLM.
+[view.functions.CONVERT]
+cases = [
+  { arg = 1, values = ["date"], and = [{ arg = 3, values = ["112"] }], template = "CAST({2} AS DATE FORMAT 'YYYYMMDD')" },
+  { arg = 1, values = ["date"], and = [{ arg = 3, values = ["104"] }], template = "CAST({2} AS DATE FORMAT 'DD.MM.YYYY')" },
+  { arg = 1, values = ["date"], and = [{ arg = 3, values = ["23"] }], template = "CAST({2} AS DATE FORMAT 'YYYY-MM-DD')" },
+  { arg = 1, values = ["date"], and = [{ arg = 3, values = ["102"] }], template = "CAST({2} AS DATE FORMAT 'YYYY.MM.DD')" },
+  { arg = 1, values = ["varchar", "nvarchar", "char", "nchar"], and = [{ arg = 3, values = ["112"] }], template = "TO_CHAR({2}, 'YYYYMMDD')" },
+  { arg = 1, values = ["varchar", "nvarchar", "char", "nchar"], and = [{ arg = 3, values = ["104"] }], template = "TO_CHAR({2}, 'DD.MM.YYYY')" },
+  { arg = 1, values = ["varchar", "nvarchar", "char", "nchar"], and = [{ arg = 3, values = ["23"] }], template = "TO_CHAR({2}, 'YYYY-MM-DD')" },
+  { arg = 1, values = ["varchar", "nvarchar", "char", "nchar"], and = [{ arg = 3, values = ["102"] }], template = "TO_CHAR({2}, 'YYYY.MM.DD')" },
+]
+
+# Ohne Regel, ans LLM.
 [view.functions.DATENAME]
 llm = true
 [view.functions.DATEPART]

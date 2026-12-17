@@ -170,6 +170,17 @@ pub struct FunctionCase {
     pub arg: usize,
     pub values: Vec<String>,
     pub template: String,
+    /// Weitere Bedingungen, alle müssen passen (z. B. Typ und Stil bei `CONVERT`).
+    #[serde(default)]
+    pub and: Vec<FunctionCond>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FunctionCond {
+    /// Argument ab 1.
+    pub arg: usize,
+    pub values: Vec<String>,
 }
 
 /// Prompts fürs LLM. Platzhalter: `{{name}}`.

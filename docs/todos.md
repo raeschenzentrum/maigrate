@@ -71,7 +71,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U9 | Views auf fehlende Objekte: Functions und Tabellen, die im Export fehlen, nachliefern oder ersetzen | 5 | offen |
 | U10 | Views, die über `+` Text verketten ohne Literal daneben, erkennt die Regel nicht. Teradata nimmt sie an und scheitert erst beim Lesen. Typen der Spalten auswerten | 4 | offen |
 | U11 | Regelwerk in Dateien (`rules.toml`, Wortliste, Prompts), `rules export` | 4 | erledigt (2026-12-16) |
-| U12 | `CONVERT`-Stile und `DATEADD` als Regeln aktivieren (Beispiele in `rules.toml` auskommentiert) | 4 | offen |
+| U12 | `CONVERT`-Stile und `DATEADD` als Regeln: `DATEADD` für alle Teile ausser Millisekunden, `CONVERT` nach `DATE` und Text mit den Stilen 23, 102, 104, 112. Neu: Bedingung auf ein zweites Argument (`and`). Views mit LLM-Bedarf 18 → 13; vier davon eingespielt, drei laufen, die vierte scheitert an einer fehlenden vorgelagerten View | 4 | erledigt (2026-12-17) |
 | U13 | Vergleiche `BINARY_CHECKSUM(a) <> BINARY_CHECKSUM(b)` als Regel: NULL-sicher und CASESPECIFIC (LLM übersetzt sie fachlich falsch) | 4 | offen |
 | U14 | Fachliche Prüfung eingespielter LLM-Views (Teradata prüft nur Syntax) | 4 | offen |
 | U15 | `GRANT SELECT … WITH GRANT OPTION` zwischen mAIgrate-Datenbanken für Views | 4 | erledigt (2026-12-17) |

@@ -604,13 +604,17 @@ fn apply_function_rule(
         }
         s
     };
-    for c in &rule.cases {
+    // Erstes Token des Arguments k (ab 1) passt auf einen der Werte
+    let hit = |k: usize, values: &[String]| {
         let v = args
-            .get(c.arg.wrapping_sub(1))
+            .get(k.wrapping_sub(1))
             .and_then(|a| a.first())
-            .map(|t| t.text.to_uppercase())
+            .map(|t| t.text.as_str())
             .unwrap_or_default();
-        if c.values.iter().any(|x| x.eq_ignore_ascii_case(&v)) {
+        values.iter().any(|x| x.eq_ignore_ascii_case(v))
+    };
+    for c in &rule.cases {
+        if hit(c.arg, &c.values) && c.and.iter().all(|w| hit(w.arg, &w.values)) {
             return Some(Applied::Template(fill(&c.template, ctx)));
         }
     }
@@ -836,9 +840,30 @@ mod tests {
     }
 
     #[test]
+    fn dateadd_und_convert() {
+        let r = run(
+            "USE Db1\nGO\nCREATE VIEW dbo.V AS SELECT DATEADD(YEAR, YEAR(b) - YEAR(a), a) AS j, \
+             DATEADD(day, -1, [d].[X]) AS t, DATEADD(mm, 2, d.X) AS m, CONVERT(date, [d].[VON], 112) AS v, \
+             CONVERT(varchar(10), d.X, 104) AS s FROM dbo.T d\nGO\n",
+        );
+        assert!(r.llm.is_empty(), "{:?}", r.llm);
+        assert_eq!(
+            r.sql,
+            "REPLACE VIEW MG_Db1.V AS SELECT ADD_MONTHS(a, 12 * (EXTRACT(YEAR FROM b) - EXTRACT(YEAR FROM a))) AS j, \
+             (d.X + CAST(- 1 AS INTERVAL DAY(4))) AS t, ADD_MONTHS(d.X, 2) AS m, \
+             CAST(d.VON AS DATE FORMAT 'YYYYMMDD') AS v, TO_CHAR(d.X, 'DD.MM.YYYY') AS s FROM MG_Db1.T d"
+        );
+        // Stil passt, Typ nicht: LLM
+        let r = run(
+            "USE Db1\nGO\nCREATE VIEW dbo.V AS SELECT CONVERT(datetime, a, 112) AS v FROM dbo.T\nGO\n",
+        );
+        assert!(r.llm.iter().any(|x| x.contains("CONVERT")), "{:?}", r.llm);
+    }
+
+    #[test]
     fn markiert_fuer_llm_und_fehlende_objekte() {
         let r = run(
-            "USE Db1\nGO\nCREATE VIEW dbo.V AS SELECT TOP 5 CONVERT(varchar(10), d, 104) + 'x' AS k FROM Db9.dbo.X ORDER BY k\nGO\n",
+            "USE Db1\nGO\nCREATE VIEW dbo.V AS SELECT TOP 5 CONVERT(varchar(30), d, 109) + 'x' AS k FROM Db9.dbo.X ORDER BY k\nGO\n",
         );
         assert!(r.llm.iter().any(|x| x.contains("CONVERT")));
         assert!(r.llm.iter().any(|x| x.contains("TOP")));
