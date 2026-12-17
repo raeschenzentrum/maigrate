@@ -257,7 +257,7 @@ Vor dem Senden prüft maigrate jedes Statement statisch (`LATIN`, `:wort`) und e
 
 ## Anbindung lokales LLM
 
-Ollama im Homelab, Modell `qwen4:35b-a3b` (Q4_K_M). maigrate kann zwei Schnittstellen: die native Ollama-API (`/api/chat`) und die OpenAI-kompatible (`/v1/chat/completions`, z. B. für vLLM). Standard ist die native Ollama-API. Grund: Nur dort lässt sich die Kontextgrösse setzen (`num_ctx`, Standard 32 768 Tokens). Über die OpenAI-kompatible Schnittstelle kürzt Ollama lange Prompts ohne Meldung, und die grösste View im Testbestand hat über 100 KB. Den Denkmodus des Modells schaltet maigrate aus (`think = false`), das ist schneller. Endpunkt und Modell stehen in der lokalen Konfiguration (`[llm]`).
+Ollama im Homelab, Modell `qwen4:35b-a3b-q8_0`. Grundlage ist ein Vergleich mit `qwen4:35b-a3b` (Q4_K_M) und `qwen3.5:122b` an einer Stichprobe von Views: q8_0 hatte am meisten Erfolge beim ersten Versuch und braucht weniger Reparaturen. maigrate kann zwei Schnittstellen: die native Ollama-API (`/api/chat`) und die OpenAI-kompatible (`/v1/chat/completions`, z. B. für vLLM). Standard ist die native Ollama-API. Grund: Nur dort lässt sich die Kontextgrösse setzen (`num_ctx`, Standard 32 768 Tokens). Über die OpenAI-kompatible Schnittstelle kürzt Ollama lange Prompts ohne Meldung, und die grösste View im Testbestand hat über 100 KB. Den Denkmodus des Modells schaltet maigrate aus (`think = false`), das ist schneller. Endpunkt und Modell stehen in der lokalen Konfiguration (`[llm]`).
 
 Test am 2026-12-16 mit einer kurzen T-SQL-Abfrage: Antwort nach rund 5 Sekunden. `ISNULL`, `+` und `GETDATE()` waren richtig übersetzt. Das Format für `CONVERT(…, 104)` war falsch (`'RRRR.MM.DD'` statt `'DD.MM.YYYY'`). Das zeigt: Was sich als Regel fassen lässt, gehört in die Regeln. Und jedes LLM-Ergebnis muss durch die Prüfung auf Teradata.
 
@@ -357,7 +357,7 @@ Die Konfiguration steht in `maigrate.toml`: Typ-Mapping, Namensregeln, Overrides
 | F9 | `varchar(max)` | `VARCHAR(32000)`, `CLOB` per Override |
 | F10 | Reservierte Wörter | Umbenennen mit `_` am Ende (`Date` → `Date_`) |
 | F11 | SQL ausführen | über `base_readQuery` des bestehenden MCP-Servers; DDL getestet |
-| F12 | LLM | Ollama im Homelab, Modell `qwen4:35b-a3b` |
+| F12 | LLM | Ollama im Homelab, Modell `qwen4:35b-a3b`; seit 2026-12-17 `qwen4:35b-a3b-q8_0` (Modellvergleich) |
 | F13 | Bestehende Objekte | Abbrechen, ausser mit Schalter `--replace` |
 | F14 | Rust im Container | installiert |
 
