@@ -1432,6 +1432,11 @@ mod tests {
             "{}",
             r.sql
         );
+        let r = run(
+            "USE Db1\nGO\nCREATE VIEW dbo.V AS SELECT DATEFROMPARTS(2000 + YEAR(t.D), MONTH(t.D), 1) AS d FROM dbo.T t\nGO\n",
+        );
+        assert!(r.llm.is_empty(), "{:?}", r.llm);
+        assert!(r.sql.contains("CAST(((2000 + EXTRACT(YEAR FROM t.D)) - 1900) * 10000 + (EXTRACT(MONTH FROM t.D)) * 100 + (1) AS DATE) AS d"), "{}", r.sql);
         // STR mit Länge: LLM
         let r = run("USE Db1\nGO\nCREATE VIEW dbo.V AS SELECT STR(t.N, 5) AS j FROM dbo.T t\nGO\n");
         assert!(r.llm.iter().any(|x| x.contains("STR")), "{:?}", r.llm);

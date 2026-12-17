@@ -86,3 +86,4 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U24 | `LEFT` und `RIGHT` als Regel (bleiben, gibt es in Teradata). Views mit LLM-Bedarf 9 → 7; die zwei frei gewordenen Views warten auf fehlende Objekte (U9) | 4 | erledigt (2026-12-17) |
 | U25 | `CHARINDEX` mit zwei Argumenten als Regel (`POSITION(a IN b)`). Views mit LLM-Bedarf 7 → 6; die betroffene View läuft ein | 4 | erledigt (2026-12-17) |
 | U26 | `STR(x)`, `ISNUMERIC` und `ISDATE` als Regel; Abweichungen zu MS SQL im Regelwerk und im Konzept. Views mit LLM-Bedarf 6 → 3; die frei gewordene View ohne fehlende Objekte läuft ein | 4 | erledigt (2026-12-17) |
+| U27 | `DATEFROMPARTS` als Regel. Views mit LLM-Bedarf 3 → 2 (nur noch `+` bei Text); die frei gewordene View wartet auf fehlende Objekte (U9) | 4 | erledigt (2026-12-17) |

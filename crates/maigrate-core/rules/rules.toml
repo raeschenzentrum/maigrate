@@ -308,14 +308,18 @@ args = 1
 template = "CASE WHEN TRYCAST(CASE WHEN CHARACTER_LENGTH(TRIM({1})) = 8 THEN SUBSTR(TRIM({1}), 1, 4) || '-' || SUBSTR(TRIM({1}), 5, 2) || '-' || SUBSTR(TRIM({1}), 7, 2) ELSE TRIM({1}) END AS DATE) BETWEEN DATE '1753-01-01' AND DATE '9999-12-31' THEN 1 ELSE 0 END"
 args = 1
 
+# DATEFROMPARTS(jahr, monat, tag): Teradata speichert DATE als (Jahr - 1900) * 10000 + Monat * 100 + Tag.
+# Ungültiges Datum: Fehler 2665, wie in MS SQL ein Fehler.
+[view.functions.DATEFROMPARTS]
+template = "CAST((({1}) - 1900) * 10000 + ({2}) * 100 + ({3}) AS DATE)"
+args = 3
+
 # Ohne Regel, ans LLM.
 [view.functions.DATENAME]
 llm = true
 [view.functions.DATEPART]
 llm = true
 [view.functions.PATINDEX]
-llm = true
-[view.functions.DATEFROMPARTS]
 llm = true
 [view.functions.EOMONTH]
 llm = true
