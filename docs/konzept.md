@@ -89,7 +89,7 @@ Der erste Testbestand ist ein Zip mit exportierten Skripten. Er liegt nur lokal 
 
 - Verzeichnis frei wählen.
 - Direkt aus einem Git-Repository lesen (URL, Branch).
-- Direkt aus einer MS-SQL-Datenbank lesen (Metadaten aus `sys.*`).
+- Direkt aus einer MS-SQL-Datenbank lesen (Metadaten aus `sys.*`). Der Zugriff läuft wie bei Teradata über einen MCP-Server, hier einen MS-SQL-MCP-Server, nur lesend. Derselbe Zugang dient später dem Vergleich der Ergebnisse (Stufe 9).
 
 Darum liest maigrate über eine Schnittstelle `Source`. Zip, Verzeichnis, Git und MS SQL sind je eine Umsetzung.
 

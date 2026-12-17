@@ -11,7 +11,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | Q1 | Zip oder Verzeichnis mit exportierten Skripten lesen | 1 | erledigt (2026-12-16) |
 | Q2 | Verzeichnis frei wählen | 6 | offen |
 | Q3 | Direkt aus einem Git-Repository lesen (URL, Branch) | 6 | offen |
-| Q4 | Direkt aus einer MS-SQL-Datenbank lesen (Metadaten aus `sys.*`) | 6 | offen |
+| Q4 | Direkt aus einer MS-SQL-Datenbank lesen (Metadaten aus `sys.*`), über einen MS-SQL-MCP-Server | 6 | offen |
 
 ## Objektarten
 
@@ -44,7 +44,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | Nr | Todo | Stufe | Status |
 |---|---|---|---|
 | T1 | Objekttests nach dem Einspielen: jede View lesen (`SELECT … SAMPLE 1`), jede Procedure auf leeren Tabellen aufrufen | 9 | offen |
-| T2 | Lesezugriff auf das MS-SQL-Altsystem (nur lesen; Grundlage für T3 und T4, siehe Q4) | 9 | offen |
+| T2 | Lesezugriff auf das MS-SQL-Altsystem über einen MS-SQL-MCP-Server (nur lesen; Grundlage für T3 und T4, siehe Q4). Executor für MS SQL analog zum Teradata-MCP | 9 | offen |
 | T3 | Loads auf Teradata ausführen: Procedures und DML in der Reihenfolge der Ladekette, mit Testdaten aus dem Altsystem (setzt U3 voraus) | 9 | offen |
 | T4 | Ergebnisse vergleichen Teradata gegen MS SQL: Anzahl Zeilen, Summen und Prüfsummen je Spalte, Abweichungen als Stichprobe; Bericht je Objekt | 9 | offen |
 | T5 | Vergleichsregeln: Toleranzen für Zeitstempel, Rundung, Leerzeichen am Ende, Gross/Klein (`NOT CASESPECIFIC`) | 9 | offen |
