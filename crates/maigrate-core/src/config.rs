@@ -62,13 +62,26 @@ impl Default for Target {
     }
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Mcp {
     /// Endpunkt des Teradata-MCP-Servers (Streamable HTTP), z. B. `http://localhost:8001/mcp/`.
     pub url: String,
     /// Tool, das SQL ausführt.
     pub sql_tool: Option<String>,
+    /// Wie viele Verbindungen Tabellen, Indizes und Constraints gleichzeitig senden.
+    /// `1` = nacheinander. Views und Procedures gehen immer nacheinander (Abhängigkeiten, LLM).
+    pub parallel: usize,
+}
+
+impl Default for Mcp {
+    fn default() -> Self {
+        Self {
+            url: String::new(),
+            sql_tool: None,
+            parallel: 4,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

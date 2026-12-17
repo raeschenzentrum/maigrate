@@ -116,6 +116,20 @@ pub(crate) fn run(
     sql: String,
     dry_run: bool,
 ) -> Result<bool> {
+    let step = run_step(exec, object, action, sql, dry_run)?;
+    let ok = step.ok;
+    rep.steps.push(step);
+    Ok(ok)
+}
+
+/// Ein Statement prüfen und senden; Ergebnis als Schritt.
+fn run_step(
+    exec: &mut dyn Executor,
+    object: &str,
+    action: &str,
+    sql: String,
+    dry_run: bool,
+) -> Result<Step> {
     let findings = lint(&sql);
     let mut step = Step {
         object: object.to_owned(),
@@ -136,9 +150,150 @@ pub(crate) fn run(
             }
         }
     }
-    let ok = step.ok;
-    rep.steps.push(step);
-    Ok(ok)
+    Ok(step)
+}
+
+/// Ein Auftrag für [`run_jobs`]: Statements für ein Objekt, nacheinander.
+struct Job {
+    /// Für die Fortschrittsmeldung.
+    object: String,
+    /// (Objekt, Aktion, SQL)
+    stmts: Vec<(String, String, String)>,
+    /// Beim ersten Fehler aufhören (z. B. CREATE nicht nach gescheitertem DROP).
+    stop_on_error: bool,
+}
+
+/// Ergebnis eines Auftrags: alle Schritte, ok = alle ok.
+struct JobResult {
+    steps: Vec<Step>,
+    ok: bool,
+}
+
+fn run_job(exec: &mut dyn Executor, job: &Job, dry_run: bool) -> Result<JobResult> {
+    let mut steps = Vec::new();
+    let mut ok = true;
+    for (object, action, sql) in &job.stmts {
+        let s = run_step(exec, object, action, sql.clone(), dry_run)?;
+        ok &= s.ok;
+        steps.push(s);
+        if !ok && job.stop_on_error {
+            break;
+        }
+    }
+    Ok(JobResult { steps, ok })
+}
+
+/// Führt unabhängige Aufträge aus, mit bis zu `parallel` Verbindungen. Der Fortschritt
+/// kommt laufend; die Schritte stehen im Bericht in der Reihenfolge der Aufträge.
+/// Kann der Executor keine weitere Verbindung öffnen, läuft alles nacheinander.
+fn run_jobs(
+    exec: &mut dyn Executor,
+    jobs: &[Job],
+    parallel: usize,
+    dry_run: bool,
+    rep: &mut RunReport,
+    tk: &mut Tracker,
+    progress: &mut dyn Progress,
+) -> Result<Vec<bool>> {
+    let mut forks: Vec<Box<dyn Executor + Send>> = Vec::new();
+    if !dry_run && jobs.len() > 1 {
+        for _ in 1..parallel.min(jobs.len()) {
+            match exec.fork()? {
+                Some(e) => forks.push(e),
+                None => break,
+            }
+        }
+    }
+    let mut results: Vec<Option<JobResult>> = (0..jobs.len()).map(|_| None).collect();
+    if forks.is_empty() {
+        for (i, job) in jobs.iter().enumerate() {
+            tk.begin();
+            let r = run_job(exec, job, dry_run)?;
+            report_job(tk, progress, job, &r);
+            results[i] = Some(r);
+        }
+    } else {
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let (tx, rx) = std::sync::mpsc::channel::<(usize, Result<JobResult>)>();
+        std::thread::scope(|s| -> Result<()> {
+            for mut e in forks.drain(..) {
+                let tx = tx.clone();
+                let next = &next;
+                s.spawn(move || {
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        if i >= jobs.len() {
+                            break;
+                        }
+                        let r = run_job(e.as_mut(), &jobs[i], dry_run);
+                        let failed = r.is_err();
+                        if tx.send((i, r)).is_err() || failed {
+                            break;
+                        }
+                    }
+                });
+            }
+            drop(tx);
+            // Die eigene Verbindung arbeitet mit, Meldungen dazwischen abholen
+            let mut first_err = None;
+            loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if i >= jobs.len() {
+                    break;
+                }
+                let r = run_job(exec, &jobs[i], dry_run);
+                if let Err(e) = r {
+                    first_err = Some(e);
+                    break;
+                }
+                let r = r?;
+                report_job(tk, progress, &jobs[i], &r);
+                results[i] = Some(r);
+                while let Ok((k, r)) = rx.try_recv() {
+                    match r {
+                        Ok(r) => {
+                            report_job(tk, progress, &jobs[k], &r);
+                            results[k] = Some(r);
+                        }
+                        Err(e) => first_err = first_err.or(Some(e)),
+                    }
+                }
+                if first_err.is_some() {
+                    break;
+                }
+            }
+            for (k, r) in rx {
+                match r {
+                    Ok(r) => {
+                        report_job(tk, progress, &jobs[k], &r);
+                        results[k] = Some(r);
+                    }
+                    Err(e) => first_err = first_err.or(Some(e)),
+                }
+            }
+            match first_err {
+                Some(e) => Err(e),
+                None => Ok(()),
+            }
+        })?;
+    }
+    let mut oks = Vec::with_capacity(jobs.len());
+    for r in results {
+        let r = r.ok_or_else(|| anyhow::anyhow!("Auftrag ohne Ergebnis"))?;
+        oks.push(r.ok);
+        rep.steps.extend(r.steps);
+    }
+    Ok(oks)
+}
+
+fn report_job(tk: &mut Tracker, progress: &mut dyn Progress, job: &Job, r: &JobResult) {
+    let err = r.steps.iter().rev().find_map(|s| {
+        s.error
+            .as_ref()
+            .map(|e| e.to_string())
+            .or_else(|| (!s.lint.is_empty()).then(|| s.lint.join("; ")))
+    });
+    tk.done(progress, &job.object, r.ok, err);
 }
 
 /// Fehler des zuletzt ausgeführten Statements, für die Fortschrittsmeldung.
@@ -320,26 +475,42 @@ pub fn check(
         "Tabellen prüfen",
         tr.tables.iter().filter(|t| sendable(t)).count(),
     );
+    let mut jobs: Vec<Job> = Vec::new();
+    let mut job_tables: Vec<(&TargetTable, String)> = Vec::new();
     for (i, t) in tr.tables.iter().enumerate() {
         let object = format!("{}.{}", t.database, t.name);
         if !sendable(t) {
             rep.skipped.push(object);
             continue;
         }
-        tk.begin();
         let name: String = format!("C{i:04}_{}", t.name)
             .chars()
             .take(max_name_len())
             .collect();
         let sql = strip_comments(&t.create_sql(&chk, &name));
         let sql = sql.trim_end().trim_end_matches(';').to_owned();
-        let ok = run(exec, &mut rep, &object, "CREATE TABLE", sql, false)?;
-        tk.done(progress, &object, ok, last_error(&rep));
+        jobs.push(Job {
+            object: object.clone(),
+            stmts: vec![(object, "CREATE TABLE".to_owned(), sql)],
+            stop_on_error: true,
+        });
+        job_tables.push((t, name));
+    }
+    let oks = run_jobs(
+        exec,
+        &jobs,
+        cfg.mcp.parallel,
+        false,
+        &mut rep,
+        &mut tk,
+        progress,
+    )?;
+    for ((t, name), ok) in job_tables.into_iter().zip(oks) {
         if ok {
             created.push((t, chk.clone(), name));
         }
     }
-    apply_extras(exec, &mut rep, &created, false, progress)?;
+    apply_extras(exec, &mut rep, &created, false, cfg.mcp.parallel, progress)?;
     run(
         exec,
         &mut rep,
@@ -359,9 +530,17 @@ fn apply_extras(
     rep: &mut RunReport,
     created: &[(&TargetTable, String, String)],
     dry_run: bool,
+    parallel: usize,
     progress: &mut dyn Progress,
 ) -> Result<()> {
-    let total: usize = created.iter().map(|(t, _, _)| t.extras.len()).sum();
+    // Fortschritt: je Tabelle mit Indizes/Constraints ein Schritt, je Foreign Key einer
+    let total: usize = created
+        .iter()
+        .map(|(t, _, _)| {
+            usize::from(t.extras.iter().any(|x| !x.is_fk()))
+                + t.extras.iter().filter(|x| x.is_fk()).count()
+        })
+        .sum();
     let mut tk = Tracker::start(progress, "Indizes und Constraints", total);
     let names: HashMap<(String, String), (String, String)> = created
         .iter()
@@ -373,9 +552,30 @@ fn apply_extras(
             .cloned()
             .unwrap_or_else(|| (d.to_owned(), t.to_owned()))
     };
-    for fk_pass in [false, true] {
+    // Indizes und Constraints ohne Foreign Keys: je Tabelle ein Auftrag, parallel.
+    // Ein Fehler stoppt die übrigen der Tabelle nicht.
+    let jobs: Vec<Job> = created
+        .iter()
+        .filter(|(t, _, _)| t.extras.iter().any(|x| !x.is_fk()))
+        .map(|(t, d, n)| {
+            let object = format!("{}.{}", t.database, t.name);
+            Job {
+                object: object.clone(),
+                stmts: t
+                    .extras
+                    .iter()
+                    .filter(|x| !x.is_fk())
+                    .map(|x| (object.clone(), x.label(), x.sql(d, n, &parent)))
+                    .collect(),
+                stop_on_error: false,
+            }
+        })
+        .collect();
+    run_jobs(exec, &jobs, parallel, dry_run, rep, &mut tk, progress)?;
+    // Foreign Keys nacheinander: sie sperren Kind- und Eltern-Tabelle
+    {
         for (t, d, n) in created {
-            for x in t.extras.iter().filter(|x| x.is_fk() == fk_pass) {
+            for x in t.extras.iter().filter(|x| x.is_fk()) {
                 let object = format!("{}.{}", t.database, t.name);
                 if let Extra::ForeignKey {
                     parent_database,
@@ -619,13 +819,16 @@ pub fn deploy(
         "Tabellen",
         tr.tables.iter().filter(|t| sendable(t)).count(),
     );
+    // Jede Tabelle ist ein Auftrag (DROP, falls vorhanden, dann CREATE); die Aufträge
+    // sind unabhängig und gehen parallel.
+    let mut jobs: Vec<Job> = Vec::new();
+    let mut job_tables: Vec<&TargetTable> = Vec::new();
     for t in &tr.tables {
         let object = format!("{}.{}", t.database, t.name);
         if !sendable(t) {
             rep.skipped.push(object);
             continue;
         }
-        tk.begin();
         if !db_ok.get(&up(&t.database)).copied().unwrap_or(false) {
             rep.skipped.push(format!("{object} (Datenbank fehlt)"));
             tk.skipped(progress, &object, "Datenbank fehlt".into());
@@ -634,22 +837,43 @@ pub fn deploy(
         let exists = objs
             .get(&up(&t.database))
             .is_some_and(|s| s.contains(&up(&t.name)));
+        let mut stmts = Vec::new();
         if exists {
             let sql = format!("DROP TABLE {}.{}", ident(&t.database), ident(&t.name));
-            if !run(exec, &mut rep, &object, "DROP TABLE", sql, dry_run)? {
-                tk.done(progress, &object, false, last_error(&rep));
-                continue;
-            }
+            stmts.push((object.clone(), "DROP TABLE".to_owned(), sql));
         }
         let sql = strip_comments(&t.create_sql(&t.database, &t.name));
         let sql = sql.trim_end().trim_end_matches(';').to_owned();
-        let ok = run(exec, &mut rep, &object, "CREATE TABLE", sql, dry_run)?;
-        tk.done(progress, &object, ok, last_error(&rep));
+        stmts.push((object.clone(), "CREATE TABLE".to_owned(), sql));
+        jobs.push(Job {
+            object,
+            stmts,
+            stop_on_error: true,
+        });
+        job_tables.push(t);
+    }
+    let oks = run_jobs(
+        exec,
+        &jobs,
+        cfg.mcp.parallel,
+        dry_run,
+        &mut rep,
+        &mut tk,
+        progress,
+    )?;
+    for (t, ok) in job_tables.into_iter().zip(oks) {
         if ok {
             created.push((t, t.database.clone(), t.name.clone()));
         }
     }
-    apply_extras(exec, &mut rep, &created, dry_run, progress)?;
+    apply_extras(
+        exec,
+        &mut rep,
+        &created,
+        dry_run,
+        cfg.mcp.parallel,
+        progress,
+    )?;
 
     if !dry_run {
         let tables: Vec<&TargetTable> = created.iter().map(|(t, _, _)| *t).collect();
@@ -1091,6 +1315,74 @@ mod tests {
     use super::*;
     use crate::source::SourceFile;
     use crate::td::Row;
+
+    /// Executor mit weiteren Verbindungen; alle schreiben ins selbe Protokoll.
+    #[derive(Clone, Default)]
+    struct Pool {
+        log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        forks: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    }
+    impl Executor for Pool {
+        fn exec(&mut self, sql: &str) -> Result<Result<Vec<Row>, TdError>> {
+            self.log.lock().unwrap().push(sql.to_owned());
+            if sql.contains("KAPUTT") {
+                return Ok(Err(TdError {
+                    code: Some(3807),
+                    message: "fehlt".into(),
+                }));
+            }
+            Ok(Ok(vec![]))
+        }
+        fn fork(&self) -> Result<Option<Box<dyn Executor + Send>>> {
+            self.forks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(Some(Box::new(self.clone())))
+        }
+    }
+
+    #[test]
+    fn auftraege_parallel_in_reihenfolge() {
+        let jobs: Vec<Job> = (0..20)
+            .map(|i| {
+                let o = format!("T{i}");
+                let drop = if i == 7 { "DROP KAPUTT" } else { "DROP" };
+                Job {
+                    object: o.clone(),
+                    stmts: vec![
+                        (o.clone(), "DROP TABLE".into(), format!("{drop} {o}")),
+                        (o.clone(), "CREATE TABLE".into(), format!("CREATE {o}")),
+                    ],
+                    stop_on_error: true,
+                }
+            })
+            .collect();
+        let mut pool = Pool::default();
+        let mut rep = RunReport::default();
+        struct Still;
+        impl Progress for Still {
+            fn event(&mut self, _: &crate::progress::Event) {}
+        }
+        let mut p = Still;
+        let mut tk = Tracker::start(&mut p, "Tabellen", jobs.len());
+        let oks = run_jobs(&mut pool, &jobs, 4, false, &mut rep, &mut tk, &mut p).unwrap();
+        assert_eq!(pool.forks.load(std::sync::atomic::Ordering::SeqCst), 3);
+        assert_eq!(oks.iter().filter(|o| !**o).count(), 1);
+        assert!(!oks[7]);
+        // Nach gescheitertem DROP kein CREATE; sonst alles genau einmal
+        let log = pool.log.lock().unwrap().clone();
+        assert_eq!(log.len(), 39);
+        assert!(!log.contains(&"CREATE T7".to_string()));
+        // Bericht in Auftragsreihenfolge
+        let objs: Vec<&str> = rep.steps.iter().map(|s| s.object.as_str()).collect();
+        let mut sorted = objs.clone();
+        sorted.sort_by_key(|o| o[1..].parse::<usize>().unwrap());
+        assert_eq!(objs, sorted);
+        // Mit 1 Verbindung: keine weitere
+        let mut pool = Pool::default();
+        let mut rep = RunReport::default();
+        let mut tk = Tracker::start(&mut p, "Tabellen", jobs.len());
+        run_jobs(&mut pool, &jobs, 1, false, &mut rep, &mut tk, &mut p).unwrap();
+        assert_eq!(pool.forks.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
 
     /// Teradata-Ersatz: kennt Datenbanken und Tabellen, merkt sich alle Statements.
     #[derive(Default)]

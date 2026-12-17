@@ -53,6 +53,11 @@ impl TdError {
 /// Transportfehler (Server nicht erreichbar) brechen über `anyhow` ab.
 pub trait Executor {
     fn exec(&mut self, sql: &str) -> anyhow::Result<Result<Vec<Row>, TdError>>;
+    /// Eine weitere, unabhängige Verbindung zum selben Ziel, für paralleles Senden.
+    /// `None`: geht nicht, dann sendet maigrate nacheinander.
+    fn fork(&self) -> anyhow::Result<Option<Box<dyn Executor + Send>>> {
+        Ok(None)
+    }
 }
 
 /// SQL-String-Literal.

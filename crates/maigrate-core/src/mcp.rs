@@ -133,6 +133,7 @@ fn parse_response(text: &str, id: u64) -> Result<Value> {
 pub struct McpExecutor {
     client: McpClient,
     tool: String,
+    url: String,
 }
 
 impl McpExecutor {
@@ -140,6 +141,7 @@ impl McpExecutor {
         Ok(Self {
             client: McpClient::connect(url)?,
             tool: tool.to_owned(),
+            url: url.to_owned(),
         })
     }
 }
@@ -148,6 +150,10 @@ impl Executor for McpExecutor {
     fn exec(&mut self, sql: &str) -> Result<Result<Vec<Row>, TdError>> {
         let (is_error, text) = self.client.call_tool(&self.tool, json!({"sql": sql}))?;
         Ok(parse_sql_result(is_error, &text))
+    }
+
+    fn fork(&self) -> Result<Option<Box<dyn Executor + Send>>> {
+        Ok(Some(Box::new(McpExecutor::connect(&self.url, &self.tool)?)))
     }
 }
 
