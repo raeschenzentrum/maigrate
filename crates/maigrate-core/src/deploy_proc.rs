@@ -10,11 +10,12 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use anyhow::Result;
 
 use crate::config::Config;
-use crate::deploy::{RunReport, Step, ViewOutcome, run, up};
+use crate::deploy::{RunReport, Step, ViewOutcome, outcome_detail, run, up};
 use crate::lexer::{TokKind, Token, lex};
 use crate::lint::lint;
 use crate::llm::LlmClient;
 use crate::pipeline::Translation;
+use crate::progress::{Progress, Tracker};
 use crate::rules::names::ident;
 use crate::rules::proc::TargetProc;
 use crate::td::{Executor, TdError, lit};
@@ -32,6 +33,7 @@ pub fn deploy_procs(
     dry_run: bool,
     existing: &HashSet<(String, String)>,
     sample: Option<usize>,
+    progress: &mut dyn Progress,
 ) -> Result<()> {
     if tr.procs.is_empty() {
         return Ok(());
@@ -99,146 +101,159 @@ pub fn deploy_procs(
     }
 
     let mut ok_procs: HashSet<(String, String)> = existing.clone();
+    let mut tk = Tracker::start(progress, "Procedures", order.len());
     for i in order {
         let v = &tr.procs[i];
         let object = format!("{}.{}", v.database, v.name);
-        let mut out = ViewOutcome {
-            object: object.clone(),
-            database: v.database.clone(),
-            name: v.name.clone(),
-            origin: "regel".into(),
-            attempts: 0,
-            ok: false,
-            sql: v.sql.clone(),
-            error: None,
-            note: None,
-            llm_secs: 0.0,
-            llm_requests: 0,
-        };
-        let blocked = if !v.missing.is_empty() {
-            Some(format!("Objekt fehlt im Bestand: {}", v.missing.join(", ")))
-        } else if dry_run {
-            None
-        } else if let Some((d, n)) = v
-            .table_refs
-            .iter()
-            .chain(&v.view_refs)
-            .find(|r| !existing.contains(&(up(&r.0), up(&r.1))))
-        {
-            Some(format!("Objekt {d}.{n} nicht angelegt"))
-        } else if let Some((d, n)) = v
-            .proc_refs
-            .iter()
-            .find(|r| !ok_procs.contains(&(up(&r.0), up(&r.1))))
-        {
-            Some(format!("Procedure {d}.{n} nicht angelegt"))
-        } else {
-            None
-        };
-        if let Some(b) = blocked {
-            out.note = Some(b);
-            rep.procs.push(out);
-            continue;
-        }
-        let context = proc_context(tr, v);
-        if !v.llm_reasons.is_empty() {
-            if dry_run {
-                out.note = Some(format!("LLM nötig: {}", v.llm_reasons.join("; ")));
-                rep.procs.push(out);
-                continue;
-            }
-            let Some(l) = llm.as_deref_mut() else {
-                out.note = Some(format!(
-                    "LLM nicht konfiguriert; nötig für: {}",
-                    v.llm_reasons.join("; ")
-                ));
-                rep.procs.push(out);
-                continue;
-            };
-            let t0 = std::time::Instant::now();
-            let res = l.translate_proc(&v.source_sql, &v.sql, &v.llm_reasons, &context);
-            out.llm_secs += t0.elapsed().as_secs_f64();
-            out.llm_requests += 1;
-            match res {
-                Ok(s) => {
-                    out.sql = normalize_proc_sql(&s);
-                    out.origin = "llm".into();
-                }
-                Err(e) => {
-                    out.note = Some(format!("LLM-Fehler: {e}"));
-                    rep.procs.push(out);
-                    continue;
-                }
-            }
-        }
-        if dry_run {
-            rep.steps.push(Step {
-                object,
-                action: "REPLACE PROCEDURE".into(),
-                sql: out.sql.clone(),
-                executed: false,
-                ok: true,
+        tk.begin();
+        let out = 'item: {
+            let mut out = ViewOutcome {
+                object: object.clone(),
+                database: v.database.clone(),
+                name: v.name.clone(),
+                origin: "regel".into(),
+                attempts: 0,
+                ok: false,
+                sql: v.sql.clone(),
                 error: None,
-                lint: vec![],
-            });
-            rep.procs.push(out);
-            continue;
-        }
-        loop {
-            out.attempts += 1;
-            let err = match check_proc_sql(&out.sql, &v.database, &v.name) {
-                Some(e) => e,
-                None => match exec.exec(&out.sql)? {
-                    Ok(_) => {
-                        out.ok = true;
-                        out.error = None;
-                        break;
-                    }
-                    Err(e) if e.code == Some(5526) => diagnose(exec, &out.sql)?.unwrap_or(e),
-                    Err(e) => e,
-                },
+                note: None,
+                llm_secs: 0.0,
+                llm_requests: 0,
             };
-            out.error = Some(err.clone());
-            let repairable = !err.code.is_some_and(|c| NOT_REPAIRABLE.contains(&c));
-            let can = repairable && out.attempts <= cfg.llm.max_repairs && llm.is_some();
-            if !can {
-                break;
+            let blocked = if !v.missing.is_empty() {
+                Some(format!("Objekt fehlt im Bestand: {}", v.missing.join(", ")))
+            } else if dry_run {
+                None
+            } else if let Some((d, n)) = v
+                .table_refs
+                .iter()
+                .chain(&v.view_refs)
+                .find(|r| !existing.contains(&(up(&r.0), up(&r.1))))
+            {
+                Some(format!("Objekt {d}.{n} nicht angelegt"))
+            } else if let Some((d, n)) = v
+                .proc_refs
+                .iter()
+                .find(|r| !ok_procs.contains(&(up(&r.0), up(&r.1))))
+            {
+                Some(format!("Procedure {d}.{n} nicht angelegt"))
+            } else {
+                None
+            };
+            if let Some(b) = blocked {
+                out.note = Some(b);
+                break 'item out;
             }
-            let l = llm.as_deref_mut().unwrap();
-            let t0 = std::time::Instant::now();
-            let res = l.repair_proc(&v.source_sql, &out.sql, &err.to_string(), &context);
-            out.llm_secs += t0.elapsed().as_secs_f64();
-            out.llm_requests += 1;
-            match res {
-                Ok(s) => {
-                    out.sql = normalize_proc_sql(&s);
-                    out.origin = "llm".into();
+            let context = proc_context(tr, v);
+            if !v.llm_reasons.is_empty() {
+                if dry_run {
+                    out.note = Some(format!("LLM nötig: {}", v.llm_reasons.join("; ")));
+                    break 'item out;
                 }
-                Err(e) => {
-                    out.note = Some(format!("LLM-Fehler: {e}"));
+                let Some(l) = llm.as_deref_mut() else {
+                    out.note = Some(format!(
+                        "LLM nicht konfiguriert; nötig für: {}",
+                        v.llm_reasons.join("; ")
+                    ));
+                    break 'item out;
+                };
+                let t0 = std::time::Instant::now();
+                tk.working(progress, &object, "LLM übersetzt");
+                let res = l.translate_proc(&v.source_sql, &v.sql, &v.llm_reasons, &context);
+                out.llm_secs += t0.elapsed().as_secs_f64();
+                out.llm_requests += 1;
+                match res {
+                    Ok(s) => {
+                        out.sql = normalize_proc_sql(&s);
+                        out.origin = "llm".into();
+                    }
+                    Err(e) => {
+                        out.note = Some(format!("LLM-Fehler: {e}"));
+                        break 'item out;
+                    }
+                }
+            }
+            if dry_run {
+                rep.steps.push(Step {
+                    object,
+                    action: "REPLACE PROCEDURE".into(),
+                    sql: out.sql.clone(),
+                    executed: false,
+                    ok: true,
+                    error: None,
+                    lint: vec![],
+                });
+                break 'item out;
+            }
+            loop {
+                out.attempts += 1;
+                let err = match check_proc_sql(&out.sql, &v.database, &v.name) {
+                    Some(e) => e,
+                    None => match exec.exec(&out.sql)? {
+                        Ok(_) => {
+                            out.ok = true;
+                            out.error = None;
+                            break;
+                        }
+                        Err(e) if e.code == Some(5526) => {
+                            tk.working(progress, &object, "Fehler 5526: Statements einzeln prüfen");
+                            diagnose(exec, &out.sql)?.unwrap_or(e)
+                        }
+                        Err(e) => e,
+                    },
+                };
+                out.error = Some(err.clone());
+                let repairable = !err.code.is_some_and(|c| NOT_REPAIRABLE.contains(&c));
+                let can = repairable && out.attempts <= cfg.llm.max_repairs && llm.is_some();
+                if !can {
                     break;
                 }
+                let l = llm.as_deref_mut().unwrap();
+                let t0 = std::time::Instant::now();
+                tk.working(
+                    progress,
+                    &object,
+                    &format!("LLM repariert nach Fehler {}", err.code.unwrap_or(0)),
+                );
+                let res = l.repair_proc(&v.source_sql, &out.sql, &err.to_string(), &context);
+                out.llm_secs += t0.elapsed().as_secs_f64();
+                out.llm_requests += 1;
+                match res {
+                    Ok(s) => {
+                        out.sql = normalize_proc_sql(&s);
+                        out.origin = "llm".into();
+                    }
+                    Err(e) => {
+                        out.note = Some(format!("LLM-Fehler: {e}"));
+                        break;
+                    }
+                }
             }
+            if out.ok {
+                ok_procs.insert((up(&v.database), up(&v.name)));
+            }
+            rep.steps.push(Step {
+                object,
+                action: if out.attempts > 1 {
+                    format!(
+                        "REPLACE PROCEDURE ({} Versuche, {})",
+                        out.attempts, out.origin
+                    )
+                } else {
+                    format!("REPLACE PROCEDURE ({})", out.origin)
+                },
+                sql: out.sql.clone(),
+                executed: true,
+                ok: out.ok,
+                error: out.error.clone(),
+                lint: vec![],
+            });
+            out
+        };
+        match &out.note {
+            Some(n) => tk.skipped(progress, &out.object, n.clone()),
+            None => tk.done(progress, &out.object, out.ok, outcome_detail(&out)),
         }
-        if out.ok {
-            ok_procs.insert((up(&v.database), up(&v.name)));
-        }
-        rep.steps.push(Step {
-            object,
-            action: if out.attempts > 1 {
-                format!(
-                    "REPLACE PROCEDURE ({} Versuche, {})",
-                    out.attempts, out.origin
-                )
-            } else {
-                format!("REPLACE PROCEDURE ({})", out.origin)
-            },
-            sql: out.sql.clone(),
-            executed: true,
-            ok: out.ok,
-            error: out.error.clone(),
-            lint: vec![],
-        });
         rep.procs.push(out);
     }
     if let Some(l) = llm {
@@ -254,8 +269,7 @@ fn sample_procs(tr: &Translation, n: usize, existing: &HashSet<(String, String)>
         .filter(|&i| {
             let p = &tr.procs[i];
             p.missing.is_empty()
-                && p
-                    .table_refs
+                && p.table_refs
                     .iter()
                     .chain(&p.view_refs)
                     .all(|r| existing.contains(&(up(&r.0), up(&r.1))))

@@ -14,6 +14,7 @@ pub mod mcp;
 pub mod model;
 pub mod parse;
 pub mod pipeline;
+pub mod progress;
 pub mod report;
 pub mod rules;
 pub mod source;

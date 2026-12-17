@@ -37,6 +37,20 @@ Cargo-Workspace:
 
 Die CLI ruft das Backend als Bibliothek direkt auf. HTTP kommt erst mit dem HTTP-Service.
 
+### Fortschritt
+
+Lange Läufe (Views und Procedures mit LLM) dauern Minuten bis Stunden. Das Backend meldet darum laufend Ereignisse über die Schnittstelle `Progress`:
+
+| Ereignis | Inhalt |
+|---|---|
+| `phase` | neuer Abschnitt mit Anzahl Objekte, z. B. `Views: 30` |
+| `working` | Arbeit an einem Objekt läuft, z. B. `LLM übersetzt` oder `Fehler 5526: Statements einzeln prüfen` |
+| `done` | Objekt fertig: Nummer, Total, ok, nicht gesendet, Grund oder Fehler, Sekunden |
+
+- Das Backend entscheidet nicht, was angezeigt wird. Das macht das Frontend.
+- Die CLI zeigt Abschnitte bis 50 Objekte Zeile für Zeile. Grössere Abschnitte (z. B. 603 Tabellen) zeigt sie in Schritten von 10 %, Fehler immer. Dazu die geschätzte Restzeit.
+- Die Ereignisse lassen sich als JSON ausgeben. Der HTTP-Service (Stufe 7) gibt sie als Strom an die Mac-App weiter.
+
 ## Ablauf
 
 | Schritt | Was passiert | Ergebnis |
@@ -348,7 +362,8 @@ note = "Indizes aus- und einschalten gibt es in Teradata nicht"
 | `llm` | Client für `/v1/chat/completions`, Prompts, Antwort aus dem Codeblock lesen, Cache |
 | `check` | statische Prüfungen (reservierte Wörter, `LATIN`, Länge, `:wort`) |
 | `mcp` | MCP-Client (Streamable HTTP, JSON-RPC). Kandidat: Crate `rmcp` (offizielles Rust-SDK). |
-| `deploy` | Reihenfolge, Prüf-Lauf, Einspielen, Reparaturschleife |
+| `deploy`, `deploy_proc` | Reihenfolge, Prüf-Lauf, Einspielen, Reparaturschleife; Procedures mit Diagnose nach 5526 |
+| `progress` | Fortschritts-Ereignisse für die Frontends |
 | `report` | Bericht als Markdown und JSON, Ziel-SQL als Dateien |
 
 Die Konfiguration steht in `maigrate.toml`: Typ-Mapping, Namensregeln, Overrides. Endpunkte und Zugangsdaten stehen in `maigrate.local.toml`. Diese Datei ignoriert Git.
@@ -367,7 +382,7 @@ Die Konfiguration steht in `maigrate.toml`: Typ-Mapping, Namensregeln, Overrides
 4. Views über LLM mit Reparaturschleife.
 5. Procedures, danach Functions und Trigger.
 6. Weitere Quellen: Verzeichnis wählen, Git, MS SQL direkt.
-7. HTTP-Service, dann Mac-App.
+7. HTTP-Service, dann Mac-App. `deploy` läuft dort als Job: starten, Fortschritt abfragen, Ergebnis holen. Jobs laufen nacheinander, weil es nur einen LLM-Rechner gibt. Die CLI behält den lokalen Modus und bekommt `--server <url>` als zweiten Weg.
 8. Datenmigration.
 
 ## Entscheide

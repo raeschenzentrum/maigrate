@@ -6,6 +6,7 @@ use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 use maigrate_core::llm::LlmClient;
 use maigrate_core::mcp::McpExecutor;
+use maigrate_core::progress::{Event, Progress};
 use maigrate_core::rules::book;
 use maigrate_core::rules::table::Status;
 use maigrate_core::td::Executor;
@@ -164,7 +165,7 @@ fn main() -> Result<()> {
             report::write_output(&tr, &out)?;
             print_summary(&tr);
             let mut exec = McpExecutor::connect(&cfg.mcp.url, cfg.mcp.sql_tool())?;
-            let rep = deploy::check(&tr, &cfg, &mut exec)?;
+            let rep = deploy::check(&tr, &cfg, &mut exec, &mut Konsole::default())?;
             report::write_run(&rep, &out, "pruefung")?;
             print_run(&rep);
             println!("\nAusgabe: {}", out.display());
@@ -198,7 +199,14 @@ fn main() -> Result<()> {
                 procs_only,
                 procs_sample,
             };
-            let rep = deploy::deploy(&tr, &cfg, &mut exec, llm.as_mut(), opts)?;
+            let rep = deploy::deploy(
+                &tr,
+                &cfg,
+                &mut exec,
+                llm.as_mut(),
+                opts,
+                &mut Konsole::default(),
+            )?;
             report::write_run(&rep, &out, "einspielen")?;
             // eingespielte Fassung der Views ablegen
             for o in &rep.views {
@@ -266,6 +274,79 @@ fn prepare_out(out: &Path, force: bool) -> Result<()> {
         std::fs::remove_dir_all(out)?;
     }
     Ok(())
+}
+
+/// Fortschritt in der Konsole. Abschnitte bis 50 Objekte Zeile für Zeile,
+/// grössere in Schritten von 10 %; Fehler immer.
+#[derive(Default)]
+struct Konsole {
+    started: Option<std::time::Instant>,
+}
+
+fn dauer(secs: f64) -> String {
+    let s = secs.round() as u64;
+    if s >= 3600 {
+        format!("{} h {:02} min", s / 3600, (s % 3600) / 60)
+    } else if s >= 60 {
+        format!("{} min {:02} s", s / 60, s % 60)
+    } else {
+        format!("{s} s")
+    }
+}
+
+impl Progress for Konsole {
+    fn event(&mut self, e: &Event) {
+        match e {
+            Event::Phase { name, total } => {
+                self.started = Some(std::time::Instant::now());
+                if *total > 0 {
+                    println!("{name}: {total}");
+                }
+            }
+            Event::Working { object, what, .. } => println!("  … {object}: {what}"),
+            Event::Done {
+                object,
+                index,
+                total,
+                ok,
+                skipped,
+                detail,
+                secs,
+                ..
+            } => {
+                let elapsed = self
+                    .started
+                    .map(|s| s.elapsed().as_secs_f64())
+                    .unwrap_or(0.0);
+                let rest = if *index >= 3 && index < total {
+                    format!(
+                        ", noch ca. {}",
+                        dauer(elapsed / *index as f64 * (total - index) as f64)
+                    )
+                } else {
+                    String::new()
+                };
+                let detail = detail
+                    .as_deref()
+                    .map(|d| format!(": {d}"))
+                    .unwrap_or_default();
+                let step = (*total / 10).max(1);
+                if *total <= 50 || !ok {
+                    let status = match (ok, skipped) {
+                        (true, _) => "ok",
+                        (false, true) => "nicht gesendet",
+                        (false, false) => "FEHLER",
+                    };
+                    println!(
+                        "  [{index}/{total}] {object} {status}{detail} ({}{rest})",
+                        dauer(*secs)
+                    );
+                } else if index % step == 0 || index == total {
+                    println!("  [{index}/{total}] nach {}{rest}", dauer(elapsed));
+                }
+            }
+        }
+    }
 }
 
 fn print_run(rep: &deploy::RunReport) {
