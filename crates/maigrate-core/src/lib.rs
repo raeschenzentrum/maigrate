@@ -12,6 +12,7 @@ pub mod lint;
 pub mod llm;
 pub mod mcp;
 pub mod model;
+pub mod objtest;
 pub mod parse;
 pub mod pipeline;
 pub mod progress;

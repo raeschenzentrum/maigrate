@@ -43,7 +43,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 
 | Nr | Todo | Stufe | Status |
 |---|---|---|---|
-| T1 | Objekttests nach dem Einspielen: jede View lesen (`SELECT … SAMPLE 1`), jede Procedure auf leeren Tabellen aufrufen | 9 | offen |
+| T1 | Objekttests nach dem Einspielen. Views: erledigt (2026-12-17), `maigrate test --sample n \| --alle` liest jede eingespielte View mit `SELECT TOP 1 *`; Stichprobe 30 von 434 ohne Fehler. Procedures: offen, Entscheid nötig, ob und wie sie aufgerufen werden (viele ändern Strukturen) | 9 | teilweise |
 | T2 | Lesezugriff auf das MS-SQL-Altsystem über einen MS-SQL-MCP-Server (nur lesen; Grundlage für T3 und T4, siehe Q4). Executor für MS SQL analog zum Teradata-MCP | 9 | offen |
 | T3 | Loads auf Teradata ausführen: Procedures und DML in der Reihenfolge der Ladekette, mit Testdaten aus dem Altsystem (setzt U3 voraus) | 9 | offen |
 | T4 | Ergebnisse vergleichen Teradata gegen MS SQL: Anzahl Zeilen, Summen und Prüfsummen je Spalte, Abweichungen als Stichprobe; Bericht je Objekt | 9 | offen |

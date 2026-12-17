@@ -84,6 +84,20 @@ enum Cmd {
         #[arg(long, value_name = "n")]
         procs_sample: Option<usize>,
     },
+    /// Eingespielte Views lesen (`SELECT TOP 1 *`); findet Fehler, die erst beim Lesen kommen.
+    /// Bericht `objekttest.md` und `.json` im Ausgabeordner
+    Test {
+        /// Zip-Datei oder Verzeichnis mit .sql-Dateien (für die Namen im Ziel)
+        quelle: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+        /// Nur eine Stichprobe von n Views
+        #[arg(long, value_name = "n", conflicts_with = "alle")]
+        sample: Option<usize>,
+        /// Alle eingespielten Views lesen
+        #[arg(long)]
+        alle: bool,
+    },
     /// SQL-Datei über den MCP-Server ausführen. Statements trennt eine Zeile mit `@@`.
     /// Zum Ausprobieren von Teradata-Verhalten.
     Sql {
@@ -147,6 +161,33 @@ fn main() -> Result<()> {
                     Err(e) => println!("FEHLER {e}"),
                 }
             }
+        }
+        Cmd::Test {
+            quelle,
+            out,
+            sample,
+            alle,
+        } => {
+            if sample.is_none() && !alle {
+                bail!("--sample n oder --alle angeben");
+            }
+            let tr = translate(&quelle, &cfg)?;
+            let mut exec = McpExecutor::connect(&cfg.mcp.url, cfg.mcp.sql_tool())?;
+            let rep = maigrate_core::objtest::test_views(&tr, &mut exec, sample)?;
+            maigrate_core::objtest::write(&rep, &out)?;
+            println!(
+                "Views: {} im Bestand, {} auf Teradata, {} gelesen, {} Fehler",
+                rep.views_total,
+                rep.views_deployed,
+                rep.tested.len(),
+                rep.failed()
+            );
+            for t in rep.tested.iter().filter(|t| !t.ok) {
+                if let Some(e) = &t.error {
+                    println!("  FEHLER {}.{}: {e}", t.database, t.name);
+                }
+            }
+            println!("\nAusgabe: {}", out.join("objekttest.md").display());
         }
         Cmd::Analyse { quelle } => {
             let tr = translate(&quelle, &cfg)?;

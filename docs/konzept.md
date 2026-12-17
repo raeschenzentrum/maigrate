@@ -417,6 +417,7 @@ Die Konfiguration steht in `maigrate.toml`: Typ-Mapping, Namensregeln, Overrides
 - **Golden Tests:** Paare aus MS-SQL-Eingabe und erwartetem Teradata-SQL im Repo. Nur selbst geschriebene Beispiele, keine Skripte aus dem Testbestand.
 - **Regeln** werden ohne Teradata und ohne LLM getestet.
 - **Integrationstest** gegen die Teradata hinter dem MCP-Server, nur lokal, nicht in CI.
+- **Objekttest nach dem Einspielen** (`maigrate test <quelle> --out <ordner> --sample n | --alle`): liest jede eingespielte View mit `SELECT TOP 1 *`. Grund: Teradata prüft beim Anlegen einer View nur, ob sie sich übersetzen lässt. Manche Fehler kommen erst beim Lesen, z. B. LATIN und UNICODE gemischt (Fehler 5355). `SELECT *` löst alle Spalten auf und findet sie auch auf leeren Tabellen; `COUNT(*)` reicht nicht. Fehler, die von Werten abhängen, findet der Test nur mit Daten. Bericht `objekttest.md` und `.json`. Procedures ruft der Test nicht auf: viele ändern Strukturen (Constraints, Indizes), ein Aufruf ist kein reiner Test.
 
 ## Ausbaustufen
 

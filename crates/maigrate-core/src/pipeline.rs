@@ -14,7 +14,7 @@ use crate::rules::table::{
 use crate::source::Source;
 
 /// Ergebnis einer Übersetzung.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Default)]
 pub struct Translation {
     pub source: String,
     pub files: usize,
