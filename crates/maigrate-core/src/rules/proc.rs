@@ -274,6 +274,7 @@ pub fn translate_proc(
         cfg,
         r: ViewRules::default(),
         vars: HashMap::new(),
+        aliases: HashMap::new(),
     };
     ctx.vars
         .insert("@@ROWCOUNT".into(), "ACTIVITY_COUNT".into());
@@ -1051,6 +1052,7 @@ mod tests {
                     database: "MG_Db1".into(),
                     name: n.into(),
                     is_view: v,
+                    ..Default::default()
                 },
             );
         }

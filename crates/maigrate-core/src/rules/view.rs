@@ -19,11 +19,13 @@ pub struct Catalog {
     map: HashMap<(String, String, String), Target>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Target {
     pub database: String,
     pub name: String,
     pub is_view: bool,
+    /// Spalten mit Text-Typ (Quellname, gross). Bei Views leer: Typen unbekannt.
+    pub text_cols: std::collections::HashSet<String>,
 }
 
 impl Catalog {
@@ -36,6 +38,27 @@ impl Catalog {
             ),
             t,
         );
+    }
+    /// Textspalten eines Objekts setzen; `true`, wenn sich etwas geändert hat.
+    pub fn set_text_cols(
+        &mut self,
+        db: &str,
+        schema: &str,
+        name: &str,
+        cols: std::collections::HashSet<String>,
+    ) -> bool {
+        let k = (
+            db.to_uppercase(),
+            schema.to_uppercase(),
+            name.to_uppercase(),
+        );
+        match self.map.get_mut(&k) {
+            Some(t) if t.text_cols != cols => {
+                t.text_cols = cols;
+                true
+            }
+            _ => false,
+        }
     }
     pub fn get(&self, db: &str, schema: &str, name: &str) -> Option<&Target> {
         self.map.get(&(
@@ -98,6 +121,122 @@ pub(super) struct Ctx<'a> {
     pub(super) r: ViewRules,
     /// Variablen einer Procedure: `@NAME` (gross) → Text im Ziel. Leer bei Views.
     pub(super) vars: HashMap<String, String>,
+    /// Aliase und Tabellen der View (gross) → Objekte, für Spaltentypen bei `+`.
+    pub(super) aliases: HashMap<String, Vec<Target>>,
+}
+
+/// Spalten einer View mit Text-Typ (gross), aus der Select-Liste der äusseren Abfrage.
+/// Grundlage sind die Textspalten im Katalog; mehrfach aufrufen, bis sich nichts
+/// mehr ändert, damit Views auf Views stimmen.
+pub fn view_text_cols(
+    v: &ViewDef,
+    cat: &Catalog,
+    cfg: &Config,
+) -> std::collections::HashSet<String> {
+    let mut ctx = Ctx {
+        db: &v.database,
+        cat,
+        cfg,
+        r: ViewRules::default(),
+        vars: HashMap::new(),
+        aliases: HashMap::new(),
+    };
+    let toks = strip_hints(&v.body);
+    ctx.aliases = aliases(&toks, &ctx);
+    let toks = alias_eq(toks);
+    let mut out = std::collections::HashSet::new();
+    // äusseres SELECT (Tiefe 0; CTEs stehen in Klammern)
+    let mut d = 0;
+    let mut sel = None;
+    for (i, x) in toks.iter().enumerate() {
+        if x.is_sym('(') {
+            d += 1;
+        } else if x.is_sym(')') {
+            d -= 1;
+        } else if d == 0 && x.is_kw("SELECT") {
+            sel = Some(i);
+            break;
+        }
+    }
+    let Some(s) = sel else {
+        return out;
+    };
+    let mut d = 0;
+    let mut end = toks.len();
+    for (i, x) in toks.iter().enumerate().skip(s + 1) {
+        if x.is_sym('(') {
+            d += 1;
+        } else if x.is_sym(')') {
+            d -= 1;
+        } else if d == 0 && (x.is_kw("FROM") || x.is_kw("UNION") || x.is_kw("INTO")) {
+            end = i;
+            break;
+        }
+    }
+    let mut list = &toks[s + 1..end];
+    if list
+        .first()
+        .is_some_and(|x| x.is_kw("DISTINCT") || x.is_kw("ALL"))
+    {
+        list = &list[1..];
+    }
+    if list.first().is_some_and(|x| x.is_kw("TOP")) {
+        // TOP n [PERCENT] oder TOP (n)
+        let mut k = 2;
+        if list.get(1).is_some_and(|x| x.is_sym('(')) {
+            k = matching(list, 1) + 1;
+        }
+        if list.get(k).is_some_and(|x| x.is_kw("PERCENT")) {
+            k += 1;
+        }
+        list = &list[k.min(list.len())..];
+    }
+    for (pos, item) in split_args(list).into_iter().enumerate() {
+        if item.is_empty() {
+            continue;
+        }
+        let n = item.len();
+        // `*` und `a.*`: alle Textspalten der Quelle(n)
+        if item[n - 1].is_sym('*') {
+            let ts: Vec<&Target> = if n >= 3 {
+                ctx.aliases
+                    .get(&item[n - 3].text.to_uppercase())
+                    .map(|v| v.iter().collect())
+                    .unwrap_or_default()
+            } else {
+                ctx.aliases.values().flatten().collect()
+            };
+            for t in ts {
+                out.extend(t.text_cols.iter().cloned());
+            }
+            continue;
+        }
+        // Name: `… AS x`, `… x` oder letzter Teil von `a.x`
+        let (name, expr) = if n >= 2 && item[n - 2].is_kw("AS") {
+            (item[n - 1].text.clone(), &item[..n - 2])
+        } else if n >= 2
+            && item[n - 1].is_name()
+            && !item[n - 2].is_sym('.')
+            && !is_plain_keyword(&item[n - 1])
+        {
+            (item[n - 1].text.clone(), &item[..n - 1])
+        } else {
+            (item[n - 1].text.clone(), item)
+        };
+        let name = v.columns.get(pos).cloned().unwrap_or(name);
+        if expr_is_text(expr, &ctx) {
+            out.insert(name.to_uppercase());
+        }
+    }
+    out
+}
+
+/// Ausdruck liefert Text: ein Operand der obersten Ebene ist Text, oder CASE mit Text.
+fn expr_is_text(e: &[Token], ctx: &Ctx) -> bool {
+    if e.is_empty() {
+        return false;
+    }
+    right_is_text(e, 0, ctx)
 }
 
 pub fn translate_view(
@@ -113,8 +252,10 @@ pub fn translate_view(
         cfg,
         r: ViewRules::default(),
         vars: HashMap::new(),
+        aliases: HashMap::new(),
     };
     let toks = strip_hints(&v.body);
+    ctx.aliases = aliases(&toks, &ctx);
     let toks = top_and_order(toks, &mut ctx);
     let toks = alias_eq(toks);
     let out = rw(&toks, &mut ctx);
@@ -551,7 +692,10 @@ pub(super) fn rw(t: &[Token], ctx: &mut Ctx) -> Vec<O> {
             TokKind::Sym if x.text == "+" => {
                 let near_str = i > 0 && t[i - 1].kind == TokKind::Str
                     || t.get(i + 1).is_some_and(|n| n.kind == TokKind::Str);
-                if near_str {
+                let text = near_str
+                    || (i > 0 && left_is_text(t, i - 1, ctx))
+                    || right_is_text(t, i + 1, ctx);
+                if text {
                     ctx.r.llm.push("String-Verkettung mit +".into());
                 }
                 out.push(o("+", line));
@@ -624,6 +768,300 @@ fn checksum_compare(t: &[Token], i: usize, ctx: &mut Ctx) -> Option<(String, usi
         format!("({} = {} OR ({a} IS NULL AND {b} IS NULL))", cs(&a), cs(&b))
     };
     Some((text, c2 + 1))
+}
+
+/// Aliase der View: `FROM`/`JOIN` name [AS] alias, auch `FROM a x, b y`.
+/// Jeder Alias und jeder Objektname zeigt auf die Objekte, die er meinen kann.
+fn aliases(t: &[Token], ctx: &Ctx) -> HashMap<String, Vec<Target>> {
+    let mut m: HashMap<String, Vec<Target>> = HashMap::new();
+    let mut i = 0;
+    while i < t.len() {
+        if !(t[i].is_kw("FROM") || t[i].is_kw("JOIN")) {
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        loop {
+            // Name: Teile, getrennt durch Punkte (`a..b` = leeres Schema)
+            let mut parts: Vec<String> = Vec::new();
+            loop {
+                match t.get(j) {
+                    Some(x) if x.is_name() => {
+                        parts.push(x.text.clone());
+                        j += 1;
+                    }
+                    // `a..b`: leeres Schema
+                    Some(x) if x.is_sym('.') && !parts.is_empty() => parts.push(String::new()),
+                    _ => break,
+                }
+                if t.get(j).is_some_and(|d| d.is_sym('.')) {
+                    j += 1;
+                    continue;
+                }
+                break;
+            }
+            if parts.is_empty() {
+                break;
+            }
+            let n = parts.len();
+            let or = |s: &str, d: &str| {
+                if s.is_empty() {
+                    d.to_owned()
+                } else {
+                    s.to_owned()
+                }
+            };
+            let (db, sch, obj) = match n {
+                1 => (ctx.db.to_owned(), "dbo".to_owned(), parts[0].clone()),
+                2 => (ctx.db.to_owned(), or(&parts[0], "dbo"), parts[1].clone()),
+                _ => (
+                    or(&parts[n - 3], ctx.db),
+                    or(&parts[n - 2], "dbo"),
+                    parts[n - 1].clone(),
+                ),
+            };
+            let target = ctx.cat.get(&db, &sch, &obj).cloned();
+            if t.get(j).is_some_and(|x| x.is_kw("AS")) {
+                j += 1;
+            }
+            let alias = t
+                .get(j)
+                .filter(|x| x.is_name() && !(x.kind == TokKind::Word && is_plain_keyword(x)))
+                .filter(|x| !is_join_word(x));
+            if let Some(tg) = target {
+                m.entry(obj.to_uppercase()).or_default().push(tg.clone());
+                if let Some(a) = alias {
+                    m.entry(a.text.to_uppercase()).or_default().push(tg);
+                }
+            }
+            if alias.is_some() {
+                j += 1;
+            }
+            // `FROM a x, b y`
+            if t.get(j).is_some_and(|x| x.is_sym(',')) && t.get(j + 1).is_some_and(|x| x.is_name())
+            {
+                j += 1;
+                continue;
+            }
+            break;
+        }
+        i = j.max(i + 1);
+    }
+    m
+}
+
+/// Wörter nach einem Tabellennamen, die kein Alias sind.
+fn is_join_word(x: &Token) -> bool {
+    [
+        "LEFT",
+        "RIGHT",
+        "INNER",
+        "OUTER",
+        "FULL",
+        "CROSS",
+        "JOIN",
+        "WITH",
+        "GROUP",
+        "ORDER",
+        "UNION",
+        "HAVING",
+        "OPTION",
+        "PIVOT",
+        "UNPIVOT",
+        "EXCEPT",
+        "INTERSECT",
+    ]
+    .iter()
+    .any(|k| x.is_kw(k))
+}
+
+/// Spalte (ein- oder mehrteilig, letzter Teil = Spalte) hat Text-Typ.
+/// Ohne Alias: in irgendeiner Tabelle der View. Unbekannt heisst: kein Text.
+fn column_is_text(parts: &[&Token], ctx: &Ctx) -> bool {
+    let Some(c) = parts.last() else {
+        return false;
+    };
+    let c = c.text.to_uppercase();
+    if parts.len() >= 2 {
+        let a = parts[parts.len() - 2].text.to_uppercase();
+        return ctx
+            .aliases
+            .get(&a)
+            .is_some_and(|ts| ts.iter().any(|t| t.text_cols.contains(&c)));
+    }
+    ctx.aliases
+        .values()
+        .flatten()
+        .any(|t| t.text_cols.contains(&c))
+}
+
+/// Funktion liefert Text.
+fn function_is_text(f: &Token, inner: &[Token], ctx: &Ctx) -> bool {
+    const TEXT: [&str; 22] = [
+        "LTRIM",
+        "RTRIM",
+        "TRIM",
+        "UPPER",
+        "LOWER",
+        "SUBSTRING",
+        "LEFT",
+        "RIGHT",
+        "REPLACE",
+        "STR",
+        "CHAR",
+        "NCHAR",
+        "SPACE",
+        "REPLICATE",
+        "CONCAT",
+        "FORMAT",
+        "QUOTENAME",
+        "STUFF",
+        "REVERSE",
+        "DATENAME",
+        "CONCAT_WS",
+        "STRING_AGG",
+    ];
+    const TEXT_TYPES: [&str; 6] = ["CHAR", "VARCHAR", "NCHAR", "NVARCHAR", "TEXT", "NTEXT"];
+    let u = f.text.to_uppercase();
+    if TEXT.contains(&u.as_str()) {
+        return true;
+    }
+    let is_text_type = |x: Option<&Token>| x.is_some_and(|x| TEXT_TYPES.iter().any(|k| x.is_kw(k)));
+    match u.as_str() {
+        "CAST" | "TRY_CAST" => {
+            let mut d = 0;
+            let mut as_pos = None;
+            for (k, y) in inner.iter().enumerate() {
+                if y.is_sym('(') {
+                    d += 1;
+                } else if y.is_sym(')') {
+                    d -= 1;
+                } else if d == 0 && y.is_kw("AS") {
+                    as_pos = Some(k);
+                }
+            }
+            as_pos.is_some_and(|k| is_text_type(inner.get(k + 1)))
+        }
+        "CONVERT" | "TRY_CONVERT" => is_text_type(inner.first()),
+        "ISNULL" | "COALESCE" | "NULLIF" | "IIF" => {
+            let a = split_args(inner);
+            let a = if u == "IIF" {
+                &a[1.min(a.len())..]
+            } else {
+                &a[..]
+            };
+            a.iter().any(|x| !x.is_empty() && right_is_text(x, 0, ctx))
+        }
+        _ => false,
+    }
+}
+
+/// Operand rechts von `+` (ab Position k) ist Text.
+fn right_is_text(t: &[Token], k: usize, ctx: &Ctx) -> bool {
+    let Some(x) = t.get(k) else {
+        return false;
+    };
+    if x.kind == TokKind::Str {
+        return true;
+    }
+    if x.is_kw("CASE") {
+        // bis zum passenden END: ein THEN- oder ELSE-Zweig ist Text
+        let mut d = 0;
+        for j in k..t.len() {
+            if t[j].is_kw("CASE") {
+                d += 1;
+            } else if t[j].is_kw("END") {
+                d -= 1;
+                if d == 0 {
+                    break;
+                }
+            } else if d == 1
+                && (t[j].is_kw("THEN") || t[j].is_kw("ELSE"))
+                && right_is_text(t, j + 1, ctx)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+    if x.is_sym('(') {
+        let close = matching(t, k);
+        let inner = &t[k + 1..close.max(k + 1)];
+        return !inner.is_empty() && right_is_text(inner, 0, ctx);
+    }
+    if x.kind == TokKind::Word && t.get(k + 1).is_some_and(|n| n.is_sym('(')) {
+        let close = matching(t, k + 1);
+        return function_is_text(x, &t[k + 2..close.max(k + 2)], ctx);
+    }
+    if x.is_name() {
+        let mut parts = vec![x];
+        let mut j = k;
+        while t.get(j + 1).is_some_and(|d| d.is_sym('.'))
+            && t.get(j + 2).is_some_and(|n| n.is_name())
+        {
+            parts.push(&t[j + 2]);
+            j += 2;
+        }
+        return column_is_text(&parts, ctx);
+    }
+    false
+}
+
+/// Operand links von `+` (endet an Position k) ist Text.
+fn left_is_text(t: &[Token], k: usize, ctx: &Ctx) -> bool {
+    let x = &t[k];
+    if x.kind == TokKind::Str {
+        return true;
+    }
+    if x.is_kw("END") {
+        // passendes CASE rückwärts suchen, dann wie rechts
+        let mut d = 0;
+        for j in (0..=k).rev() {
+            if t[j].is_kw("END") {
+                d += 1;
+            } else if t[j].is_kw("CASE") {
+                d -= 1;
+                if d == 0 {
+                    return right_is_text(t, j, ctx);
+                }
+            }
+        }
+        return false;
+    }
+    if x.is_sym(')') {
+        // passende Klammer rückwärts suchen
+        let mut d = 0;
+        let mut open = None;
+        for j in (0..=k).rev() {
+            if t[j].is_sym(')') {
+                d += 1;
+            } else if t[j].is_sym('(') {
+                d -= 1;
+                if d == 0 {
+                    open = Some(j);
+                    break;
+                }
+            }
+        }
+        let Some(o) = open else {
+            return false;
+        };
+        let inner = &t[o + 1..k];
+        if o > 0 && t[o - 1].kind == TokKind::Word && !is_keyword_paren(&t[o - 1]) {
+            return function_is_text(&t[o - 1], inner, ctx);
+        }
+        return !inner.is_empty() && right_is_text(inner, 0, ctx);
+    }
+    if x.is_name() {
+        let mut parts = vec![x];
+        let mut j = k;
+        while j >= 2 && t[j - 1].is_sym('.') && t[j - 2].is_name() {
+            parts.insert(0, &t[j - 2]);
+            j -= 2;
+        }
+        return column_is_text(&parts, ctx);
+    }
+    false
 }
 
 enum Applied {
@@ -842,6 +1280,7 @@ mod tests {
                 database: "MG_Db1".into(),
                 name: "T".into(),
                 is_view: false,
+                text_cols: ["S", "X"].iter().map(|x| x.to_string()).collect(),
             },
         );
         c.insert(
@@ -852,6 +1291,7 @@ mod tests {
                 database: "MG_Db2".into(),
                 name: "V2".into(),
                 is_view: true,
+                ..Default::default()
             },
         );
         c
@@ -937,6 +1377,45 @@ mod tests {
             "{:?}",
             r.llm
         );
+    }
+
+    #[test]
+    fn plus_mit_textspalten() {
+        let llm = |sel: &str| {
+            let r = run(&format!("USE Db1\nGO\nCREATE VIEW dbo.V AS {sel}\nGO\n"));
+            r.llm.iter().any(|x| x.contains("String-Verkettung"))
+        };
+        // Text: Spalte über Alias, ohne Alias, Funktion, CAST, ISNULL, Klammer
+        assert!(llm("SELECT r.S + r.N AS k FROM dbo.T AS r"));
+        assert!(llm("SELECT N + S AS k FROM dbo.T"));
+        assert!(llm("SELECT [r].[N] + [r].[X] AS k FROM [dbo].[T] [r]"));
+        assert!(llm("SELECT RTRIM(r.N) + r.N AS k FROM dbo.T r"));
+        assert!(llm(
+            "SELECT r.N + CAST(r.N AS varchar(5)) AS k FROM dbo.T r"
+        ));
+        assert!(llm("SELECT ISNULL(r.S, r.N) + r.N AS k FROM dbo.T r"));
+        assert!(llm("SELECT (r.S) + r.N AS k FROM dbo.T r"));
+        assert!(llm("SELECT a.N + b.S AS k FROM dbo.T a, dbo.T b"));
+        // Kein Text: Zahlen, Datum, unbekannte Typen einer View
+        assert!(!llm("SELECT r.N + r.M + 1 AS k FROM dbo.T r"));
+        assert!(!llm("SELECT CAST(r.S AS int) + 1 AS k FROM dbo.T r"));
+        assert!(!llm("SELECT v.S + v.N AS k FROM Db2.dbo.V2 v"));
+        assert!(llm(
+            "SELECT CASE WHEN r.N = 1 THEN r.S END + r.N AS k FROM dbo.T r"
+        ));
+    }
+
+    #[test]
+    fn textspalten_einer_view() {
+        let v = view(
+            "USE Db1\nGO\nCREATE VIEW dbo.W AS SELECT TOP 10 r.S, r.N AS Zahl, Name = LTRIM(r.N), \
+             CASE WHEN r.N = 1 THEN r.X ELSE NULL END AS Fall, r.N + 1 AS Plus, q.* FROM dbo.T r JOIN dbo.T q ON 1 = 1\nGO\n",
+        );
+        let mut c: Vec<String> = view_text_cols(&v, &cat(), &Config::default())
+            .into_iter()
+            .collect();
+        c.sort();
+        assert_eq!(c, vec!["FALL", "NAME", "S", "X"]);
     }
 
     #[test]

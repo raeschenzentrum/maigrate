@@ -192,7 +192,7 @@ Häufige T-SQL-Konstrukte und ihre Übersetzung. Ein Teil geht über Regeln, der
 | T-SQL | Teradata |
 |---|---|
 | `[Name]` | `Name` (Anführungszeichen nur, wo nötig) |
-| `a + b` bei Text | `a \|\| b` |
+| `a + b` bei Text | `a \|\| b` über das LLM. Text erkennt mAIgrate an einem Literal daneben, an Spalten mit Text-Typ (Tabellen aus dem Bestand, Views aus ihrer Select-Liste, auch Views auf Views), an Textfunktionen (`LTRIM`, `LEFT`, `REPLACE` …), an `CAST`/`CONVERT` nach Text und an `CASE` mit Text. Spalten aus Objekten, die im Bestand fehlen, haben keinen bekannten Typ |
 | `ISNULL(a,b)` | `COALESCE(a,b)` |
 | `GETDATE()` | `CURRENT_TIMESTAMP` |
 | `LEFT(x, n)`, `RIGHT(x, n)` | bleiben (gibt es in Teradata, gleiches Verhalten für Text). Bei Zahlen meldet Teradata Fehler 9881, MS SQL wandelt still um |
@@ -225,7 +225,7 @@ Weitere Regeln für Views:
 
 ### Ablauf für Views
 
-1. Regeln anwenden. Bleiben Konstrukte ohne Regel übrig (z. B. `CONVERT` mit unbekanntem Stil, `LEFT`, `+` bei Text, `TOP n`), markiert mAIgrate die View für das LLM und nennt den Grund.
+1. Regeln anwenden. Bleiben Konstrukte ohne Regel übrig (z. B. `CONVERT` mit unbekanntem Stil, `+` bei Text, `TOP n`), markiert mAIgrate die View für das LLM und nennt den Grund.
 2. Verweist die View auf ein Objekt, das im Bestand fehlt, wird sie nicht gesendet. Der Bericht nennt das Objekt.
 3. mAIgrate sendet die Views in Abhängigkeitsreihenfolge: zuerst die Views, auf die andere verweisen.
 4. Lehnt Teradata eine View ab, gehen Statement, Fehlermeldung und Quelle ans LLM (höchstens `max_repairs` Mal, Standard 2). Fehlt ein Objekt (Fehler 3802, 3807), repariert mAIgrate nicht.

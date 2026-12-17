@@ -122,7 +122,24 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
     // Views: Katalog aller Zielobjekte, dann Regeln
     use crate::rules::view::{Catalog, Target, TargetView, translate_view};
     let mut cat = Catalog::default();
+    // Spalten mit Text-Typ je Quelltabelle (erste Definition), für `+` in Views
+    let mut text_cols: HashMap<(String, String, String), std::collections::HashSet<String>> =
+        HashMap::new();
+    for t in &parsed.tables {
+        text_cols.entry(t.key()).or_insert_with(|| {
+            t.columns
+                .iter()
+                .filter(|c| is_text_type(&c.data_type.name))
+                .map(|c| c.name.to_uppercase())
+                .collect()
+        });
+    }
     for t in &out_tables {
+        let key = (
+            t.source_database.to_uppercase(),
+            t.source_schema.to_uppercase(),
+            t.source_name.to_uppercase(),
+        );
         cat.insert(
             &t.source_database,
             &t.source_schema,
@@ -131,6 +148,7 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
                 database: t.database.clone(),
                 name: t.name.clone(),
                 is_view: false,
+                text_cols: text_cols.get(&key).cloned().unwrap_or_default(),
             },
         );
     }
@@ -182,9 +200,21 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
                 database: db.clone(),
                 name: name.clone(),
                 is_view: true,
+                ..Default::default()
             },
         );
         views_src.push((v, db, name));
+    }
+    // Textspalten der Views, bis sich nichts mehr ändert (Views auf Views)
+    for _ in 0..10 {
+        let mut changed = false;
+        for (v, _, _) in &views_src {
+            let cols = crate::rules::view::view_text_cols(v, &cat, cfg);
+            changed |= cat.set_text_cols(&v.database, &v.schema, &v.name, cols);
+        }
+        if !changed {
+            break;
+        }
     }
     let mut out_views: Vec<TargetView> = Vec::new();
     for (v, db, name) in views_src {
@@ -377,4 +407,12 @@ fn resolve_foreign_keys(tables: &mut [TargetTable]) {
             tables[i].extras.push(extra);
         }
     }
+}
+
+/// Text-Typ in MS SQL (Name in Kleinbuchstaben).
+fn is_text_type(name: &str) -> bool {
+    matches!(
+        name,
+        "char" | "varchar" | "nchar" | "nvarchar" | "text" | "ntext" | "sysname"
+    )
 }

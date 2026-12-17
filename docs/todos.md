@@ -69,7 +69,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U7 | Prüfen und Einspielen über MCP (`check`, `deploy`), Abgleich mit dem Katalog | 2 | erledigt (2026-12-16) |
 | U8 | Einspielen schneller: Statements bündeln oder parallel senden (heute rund 0,4 s je Statement) | 2 | offen |
 | U9 | Views auf fehlende Objekte: Functions und Tabellen, die im Export fehlen, nachliefern oder ersetzen | 5 | offen |
-| U10 | Views, die über `+` Text verketten ohne Literal daneben, erkennt die Regel nicht. Teradata nimmt sie an und scheitert erst beim Lesen. Typen der Spalten auswerten | 4 | offen |
+| U10 | Text-Verkettung mit `+` auch ohne Literal daneben erkennen: Spaltentypen der Tabellen, Textspalten der Views aus der Select-Liste (wiederholt, bis stabil), Textfunktionen, `CAST`/`CONVERT` nach Text, `CASE`. Im Bestand keine weiteren Fälle; alle übrigen `+` sind Zahlen oder Datum | 4 | erledigt (2026-12-17) |
 | U11 | Regelwerk in Dateien (`rules.toml`, Wortliste, Prompts), `rules export` | 4 | erledigt (2026-12-16) |
 | U12 | `CONVERT`-Stile und `DATEADD` als Regeln: `DATEADD` für alle Teile ausser Millisekunden, `CONVERT` nach `DATE` und Text mit den Stilen 23, 102, 104, 112. Neu: Bedingung auf ein zweites Argument (`and`). Views mit LLM-Bedarf 18 → 13; vier davon eingespielt, drei laufen, die vierte scheitert an einer fehlenden vorgelagerten View | 4 | erledigt (2026-12-17) |
 | U13 | Vergleiche `BINARY_CHECKSUM(a) <> BINARY_CHECKSUM(b)` (auch `=`) als Regel: NULL-sicher und CASESPECIFIC, für jeden Typ über `VARCHAR`. Views mit LLM-Bedarf 13 → 9; die 4 betroffenen Views laufen ein | 4 | erledigt (2026-12-17) |
