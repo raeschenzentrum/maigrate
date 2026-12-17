@@ -84,3 +84,4 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U22 | Betriebsart `[llm] daten = true \| false` (Standard `false`): bei `false` sperrt mAIgrate jeden LLM-Aufruf mit Tabelleninhalten (Tests, Vergleich, Chat). Muss vor T3/T4/C1 stehen | 9 | offen |
 | U23 | Anbindung an externe LLM wie Claude: native Schnittstelle prüfen, Kontextgrösse, Kosten je Lauf messen | – | offen |
 | U24 | `LEFT` und `RIGHT` als Regel (bleiben, gibt es in Teradata). Views mit LLM-Bedarf 9 → 7; die zwei frei gewordenen Views warten auf fehlende Objekte (U9) | 4 | erledigt (2026-12-17) |
+| U25 | `CHARINDEX` mit zwei Argumenten als Regel (`POSITION(a IN b)`). Views mit LLM-Bedarf 7 → 6; die betroffene View läuft ein | 4 | erledigt (2026-12-17) |

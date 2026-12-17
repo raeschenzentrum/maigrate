@@ -897,14 +897,14 @@ mod tests {
         let r = run(
             "USE Db1\nGO\nCREATE VIEW dbo.V AS SELECT DATEADD(YEAR, YEAR(b) - YEAR(a), a) AS j, \
              DATEADD(day, -1, [d].[X]) AS t, DATEADD(mm, 2, d.X) AS m, CONVERT(date, [d].[VON], 112) AS v, \
-             CONVERT(varchar(10), d.X, 104) AS s, LEFT(d.X, 3) AS l, RIGHT([d].[X], 2) AS r FROM dbo.T d\nGO\n",
+             CONVERT(varchar(10), d.X, 104) AS s, LEFT(d.X, CHARINDEX(',', d.X) - 1) AS l, RIGHT([d].[X], 2) AS r FROM dbo.T d\nGO\n",
         );
         assert!(r.llm.is_empty(), "{:?}", r.llm);
         assert_eq!(
             r.sql,
             "REPLACE VIEW MG_Db1.V AS SELECT ADD_MONTHS(a, 12 * (EXTRACT(YEAR FROM b) - EXTRACT(YEAR FROM a))) AS j, \
              (d.X + CAST(- 1 AS INTERVAL DAY(4))) AS t, ADD_MONTHS(d.X, 2) AS m, \
-             CAST(d.VON AS DATE FORMAT 'YYYYMMDD') AS v, TO_CHAR(d.X, 'DD.MM.YYYY') AS s, LEFT(d.X, 3) AS l, RIGHT(d.X, 2) AS r FROM MG_Db1.T d"
+             CAST(d.VON AS DATE FORMAT 'YYYYMMDD') AS v, TO_CHAR(d.X, 'DD.MM.YYYY') AS s, LEFT(d.X, POSITION(',' IN d.X) - 1) AS l, RIGHT(d.X, 2) AS r FROM MG_Db1.T d"
         );
         // Stil passt, Typ nicht: LLM
         let r = run(

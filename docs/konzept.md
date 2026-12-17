@@ -196,6 +196,7 @@ Häufige T-SQL-Konstrukte und ihre Übersetzung. Ein Teil geht über Regeln, der
 | `ISNULL(a,b)` | `COALESCE(a,b)` |
 | `GETDATE()` | `CURRENT_TIMESTAMP` |
 | `LEFT(x, n)`, `RIGHT(x, n)` | bleiben (gibt es in Teradata, gleiches Verhalten für Text). Bei Zahlen meldet Teradata Fehler 9881, MS SQL wandelt still um |
+| `CHARINDEX(a, b)` | `POSITION(a IN b)`: 0, wenn nicht gefunden; Gross/klein nach Spaltenattribut. Abweichung: leerer Suchtext gibt 1 statt 0. Mit Startposition: LLM |
 | `LEN(x)` | `CHARACTER_LENGTH(TRIM(TRAILING FROM x))` (`LEN` ignoriert Leerzeichen am Ende) |
 | `DATEADD(teil, n, d)` | Jahr, Quartal, Monat: `ADD_MONTHS(d, 12 * (n))` usw. Woche, Tag, Stunde, Minute, Sekunde: `(d + CAST(n AS INTERVAL DAY(4)))` usw. Geht für `DATE` und `TIMESTAMP`, höchstens 9999 Einheiten |
 | `DATEDIFF(day, a, b)` | `(CAST(b AS DATE) - CAST(a AS DATE))`; andere Teile gehen ans LLM |

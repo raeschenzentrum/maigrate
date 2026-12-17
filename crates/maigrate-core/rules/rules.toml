@@ -284,12 +284,16 @@ args = 2
 template = "RIGHT({1}, {2})"
 args = 2
 
+# CHARINDEX(suche, text): 0, wenn nicht gefunden; Gross/klein nach Spaltenattribut.
+# Abweichung: leerer Suchtext gibt in Teradata 1, in MS SQL 0. Mit Startposition: LLM.
+[view.functions.CHARINDEX]
+template = "POSITION({1} IN {2})"
+args = 2
+
 # Ohne Regel, ans LLM.
 [view.functions.DATENAME]
 llm = true
 [view.functions.DATEPART]
-llm = true
-[view.functions.CHARINDEX]
 llm = true
 [view.functions.PATINDEX]
 llm = true
