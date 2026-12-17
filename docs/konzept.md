@@ -306,6 +306,21 @@ Prompt-Aufbau je Objekt:
 
 Vor dem Senden prüft maigrate die LLM-Ausgabe: Sie muss mit `REPLACE VIEW <db>.<name>` beginnen, mit genau dem Zielnamen. Eine falsche Antwort zählt als Fehlversuch und geht mit dieser Meldung zurück ans LLM.
 
+### Zwei Betriebsarten: mit oder ohne Daten
+
+Welche Inhalte ans LLM gehen dürfen, hängt davon ab, wo das LLM läuft. maigrate kennt darum zwei Betriebsarten:
+
+| | **Lokales LLM** (im Netz des Kunden) | **Externes LLM** (z. B. Claude über API) |
+|---|---|---|
+| Übersetzung von Views und Procedures | SQL-Code, Namen, Fehlermeldungen | SQL-Code, Namen, Fehlermeldungen |
+| Tests mit Daten, Loads | LLM sieht Testdaten und Ergebnisse | ohne LLM; maigrate rechnet selbst |
+| Ergebnisvergleich | LLM sieht abweichende Zeilen und hilft bei der Ursache | maigrate vergleicht Kennzahlen; abweichende Zeilen nur im lokalen Bericht |
+| Chat | mit Daten (Abfrageergebnisse, Stichproben) | nur Status, Objektnamen, SQL-Code, Fehlermeldungen |
+
+- Heute, bis Stufe 5, schickt maigrate in beiden Betriebsarten keine Tabelleninhalte. Literale im SQL-Code (z. B. `WHERE status = 'offen'`) gehen aber mit.
+- Die Betriebsart steht in der Konfiguration (`[llm] daten = true | false`, Standard `false`). Bei `false` sperrt maigrate jeden Aufruf, der Daten mitschicken würde. Geplant ab Stufe 9 (Todo U22).
+- Für jede Betriebsart gibt es eine eigene Beschreibung für die IT des Kunden.
+
 ## Regelwerk
 
 Die Übersetzungsregeln stehen in Dateien, nicht im Code. So lassen sie sich ändern, ohne maigrate neu zu bauen. Im Code bleibt nur der Ablauf.

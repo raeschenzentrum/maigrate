@@ -81,3 +81,5 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U19 | LLM-Modell: `keep_alive` hält es geladen (Standard `-1`) | – | erledigt (2026-12-17) |
 | U20 | LLM mit API-Key (`[llm] api_key`, gesendet als `Authorization: Bearer`) für Endpunkte beim Kunden | – | erledigt (2026-12-17) |
 | U21 | Stichprobe Procedures mit LLM (`--procs-sample 20`) wiederholen; der erste Lauf wurde beim Neustart der Session abgebrochen | 5 | offen |
+| U22 | Betriebsart `[llm] daten = true \| false` (Standard `false`): bei `false` sperrt maigrate jeden LLM-Aufruf mit Tabelleninhalten (Tests, Vergleich, Chat). Muss vor T3/T4/C1 stehen | 9 | offen |
+| U23 | Anbindung an externe LLM wie Claude: native Schnittstelle prüfen, Kontextgrösse, Kosten je Lauf messen | – | offen |
