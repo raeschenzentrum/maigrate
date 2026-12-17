@@ -121,3 +121,9 @@ pre.code { background: var(--code); padding: 10px; border-radius: 8px; overflow:
 .scroll { max-height: 55vh; overflow: auto; }
 .settings { max-width: 760px; margin: 20px auto; padding: 0 24px; }
 .settings table td:first-child { color: var(--muted); width: 240px; }
+.login { position: fixed; inset: 0; background: var(--bg); display: flex; align-items: center; justify-content: center; z-index: 20; }
+.login form { width: 340px; }
+.login .brand { margin-bottom: 14px; }
+.login label { display: block; margin: 10px 0; color: var(--muted); font-size: 13px; }
+.login input, .settings form input { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); font: inherit; margin-top: 4px; }
+.settings form label { display: block; margin: 10px 0; color: var(--muted); font-size: 13px; }

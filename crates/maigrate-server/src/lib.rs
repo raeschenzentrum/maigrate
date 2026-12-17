@@ -7,6 +7,8 @@
 //!
 //! Standard ist `127.0.0.1`: die Oberfläche zeigt Kunden-SQL und ist nicht für das Netz gedacht.
 
+pub mod auth;
+
 use std::collections::VecDeque;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -70,6 +72,7 @@ struct Shared {
     wake: Condvar,
     cfg: Config,
     dir: PathBuf,
+    sessions: auth::Sessions,
 }
 
 fn now() -> u64 {
@@ -301,6 +304,14 @@ fn load_jobs(dir: &Path) -> Vec<Job> {
     out
 }
 
+/// Passwort eines Benutzers setzen (legt ihn an). Ohne Passwort wird eines erzeugt;
+/// zurück kommt das gesetzte Passwort.
+pub fn set_password(cfg: &Config, name: &str, pw: Option<&str>) -> Result<String> {
+    let pw = pw.map(str::to_owned).unwrap_or_else(auth::random_password);
+    auth::set_password(Path::new(&cfg.server.jobs_dir), name, &pw)?;
+    Ok(pw)
+}
+
 /// Startet den Dienst und blockiert.
 pub fn serve(cfg: Config) -> Result<()> {
     let addr = format!("{}:{}", cfg.server.bind, cfg.server.port);
@@ -317,6 +328,7 @@ pub fn serve(cfg: Config) -> Result<()> {
         wake: Condvar::new(),
         cfg,
         dir,
+        sessions: auth::Sessions::default(),
     });
     {
         let sh = shared.clone();
@@ -324,24 +336,28 @@ pub fn serve(cfg: Config) -> Result<()> {
     }
     let server = Server::http(&addr).map_err(|e| anyhow::anyhow!("{addr}: {e}"))?;
     let local = shared.cfg.server.bind == "127.0.0.1" || shared.cfg.server.bind == "localhost";
-    if !local && shared.cfg.server.token.is_empty() {
+    let users = auth::load_users(&shared.dir)?;
+    if !local && shared.cfg.server.token.is_empty() && users.is_empty() {
         eprintln!(
-            "Achtung: Dienst hört auf {} ohne Token. Die Oberfläche zeigt Kunden-SQL; [server] token setzen.",
+            "Achtung: Dienst hört auf {} ohne Anmeldung. Die Oberfläche zeigt Kunden-SQL; `maigrate passwort admin` ausführen.",
             shared.cfg.server.bind
         );
-    } else if !local {
+    } else if !users.is_empty() {
         println!(
-            "Dienst hört auf {}, API nur mit Token.",
-            shared.cfg.server.bind
+            "Anmeldung mit Benutzer und Passwort ({} Benutzer).",
+            users.len()
         );
     }
     println!("mAIgrate-Oberfläche: http://{addr}/");
     for req in server.incoming_requests() {
         let sh = shared.clone();
-        // Anfragen kurz halten; Läufe macht der Worker
-        if let Err(e) = handle(&sh, req) {
-            eprintln!("Anfrage: {e:#}");
-        }
+        // Jede Anfrage in einem eigenen Thread: eine langsame Anfrage (grosse Datei, Wartezeit
+        // nach falschem Passwort) hält die anderen nicht auf. Läufe macht der Worker.
+        std::thread::spawn(move || {
+            if let Err(e) = handle(&sh, req) {
+                eprintln!("Anfrage: {e:#}");
+            }
+        });
     }
     Ok(())
 }
@@ -456,7 +472,9 @@ fn bearer(req: &Request) -> Option<String> {
 
 /// Zip-Dateien in einem Ordner, bis Tiefe 3.
 fn find_zips(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in rd.flatten() {
         let p = e.path();
         if p.is_dir() && depth < 3 {
@@ -504,7 +522,13 @@ fn upload_name(n: &str) -> Option<String> {
     let base = n.rsplit(['/', '\\']).next().unwrap_or(n);
     let clean: String = base
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || "-_.".contains(c) { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "-_.".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     let clean = clean.trim_start_matches('.').to_owned();
     (clean.to_lowercase().ends_with(".zip") && clean.len() > 4).then_some(clean)
@@ -531,17 +555,92 @@ fn folders(quelle: &Path) -> Result<Vec<Value>> {
 
 fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
     let (path, params) = split_url(req.url());
-    // API nur mit Token, falls einer gesetzt ist; Seite, Skript und Stil sind ohne Daten
+    // Anmeldung: Seite, Skript und Stil sind ohne Daten. Die API braucht eine Sitzung
+    // (Benutzer mit Passwort) oder das Token aus `[server] token` (für Skripte). Ohne
+    // Benutzer und ohne Token ist der Dienst offen (nur lokal sinnvoll).
+    let users = auth::load_users(&sh.dir).unwrap_or_default();
     let token = &sh.cfg.server.token;
-    if path.starts_with("/api/")
-        && !token.is_empty()
-        && !bearer(&req).is_some_and(|t| same(&t, token))
-    {
+    let given = bearer(&req);
+    let user: Option<String> = given.as_deref().and_then(|t| {
+        if !token.is_empty() && same(t, token) {
+            Some("token".to_owned())
+        } else {
+            sh.sessions.user(t)
+        }
+    });
+    let open = users.is_empty() && token.is_empty();
+    if path == "/api/login" && req.method() == &Method::Post {
+        let mut body = String::new();
+        req.as_reader().read_to_string(&mut body)?;
+        let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+        let name = v["name"].as_str().unwrap_or_default();
+        let pw = v["passwort"].as_str().unwrap_or_default();
+        let ok = users
+            .iter()
+            .find(|u| u.name == name)
+            .is_some_and(|u| auth::verify(pw, &u.hash));
+        if !ok {
+            // Rateversuche bremsen
+            std::thread::sleep(std::time::Duration::from_millis(800));
+            return respond_json(
+                req,
+                401,
+                &json!({"fehler": "Benutzer oder Passwort falsch", "anmeldung": true}),
+            );
+        }
+        let t = sh.sessions.create(name);
+        return respond_json(req, 200, &json!({"sitzung": t, "name": name}));
+    }
+    if path == "/api/ich" {
+        return respond_json(
+            req,
+            200,
+            &json!({"name": user, "anmeldung_noetig": !open && user.is_none(), "benutzer": !users.is_empty()}),
+        );
+    }
+    if path.starts_with("/api/") && !open && user.is_none() {
         return respond_json(
             req,
             401,
             &json!({"fehler": "Anmeldung nötig", "anmeldung": true}),
         );
+    }
+    if path == "/api/logout" && req.method() == &Method::Post {
+        if let Some(t) = &given {
+            sh.sessions.remove(t);
+        }
+        return respond_json(req, 200, &json!({"ok": true}));
+    }
+    if path == "/api/passwort" && req.method() == &Method::Post {
+        let mut body = String::new();
+        req.as_reader().read_to_string(&mut body)?;
+        let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+        let (alt, neu) = (
+            v["alt"].as_str().unwrap_or_default(),
+            v["neu"].as_str().unwrap_or_default(),
+        );
+        let Some(name) = user.filter(|u| u != "token") else {
+            return respond_json(
+                req,
+                400,
+                &json!({"fehler": "Nur mit Anmeldung als Benutzer"}),
+            );
+        };
+        if !users
+            .iter()
+            .find(|u| u.name == name)
+            .is_some_and(|u| auth::verify(alt, &u.hash))
+        {
+            std::thread::sleep(std::time::Duration::from_millis(800));
+            return respond_json(req, 400, &json!({"fehler": "Bisheriges Passwort falsch"}));
+        }
+        if let Err(e) = auth::set_password(&sh.dir, &name, neu) {
+            return respond_json(req, 400, &json!({"fehler": format!("{e:#}")}));
+        }
+        if let Some(t) = &given {
+            sh.sessions.remove_others(&name, t);
+        }
+        return respond_json(req, 200, &json!({"ok": true}));
     }
     let param = |k: &str| params.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone());
     let method = req.method().clone();
@@ -577,12 +676,20 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
             };
             let max = sh.cfg.server.max_upload_mb * 1024 * 1024;
             if req.body_length().is_some_and(|n| n as u64 > max) {
-                return respond_json(req, 413, &json!({"fehler": format!("Grösser als {} MB", sh.cfg.server.max_upload_mb)}));
+                return respond_json(
+                    req,
+                    413,
+                    &json!({"fehler": format!("Grösser als {} MB", sh.cfg.server.max_upload_mb)}),
+                );
             }
             let mut body = Vec::new();
             req.as_reader().take(max + 1).read_to_end(&mut body)?;
             if body.len() as u64 > max {
-                return respond_json(req, 413, &json!({"fehler": format!("Grösser als {} MB", sh.cfg.server.max_upload_mb)}));
+                return respond_json(
+                    req,
+                    413,
+                    &json!({"fehler": format!("Grösser als {} MB", sh.cfg.server.max_upload_mb)}),
+                );
             }
             if !body.starts_with(b"PK") {
                 return respond_json(req, 400, &json!({"fehler": "Keine Zip-Datei"}));
@@ -773,7 +880,10 @@ mod tests {
 
     #[test]
     fn upload_namen() {
-        assert_eq!(upload_name("Auszug 2026.zip").as_deref(), Some("Auszug_2026.zip"));
+        assert_eq!(
+            upload_name("Auszug 2026.zip").as_deref(),
+            Some("Auszug_2026.zip")
+        );
         assert_eq!(upload_name("../../x.zip").as_deref(), Some("x.zip"));
         assert_eq!(upload_name("x.sql"), None);
         assert_eq!(upload_name(".zip"), None);

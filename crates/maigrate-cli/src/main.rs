@@ -109,6 +109,12 @@ enum Cmd {
         #[arg(long)]
         port: Option<u16>,
     },
+    /// Passwort für die Web-Oberfläche setzen; legt den Benutzer an. Erzeugt ein zufälliges
+    /// Passwort und gibt es einmal aus. Gilt ohne Neustart des Dienstes.
+    Passwort {
+        /// Benutzername, z. B. admin
+        name: String,
+    },
     /// SQL-Datei über den MCP-Server ausführen. Statements trennt eine Zeile mit `@@`.
     /// Zum Ausprobieren von Teradata-Verhalten.
     Sql {
@@ -198,6 +204,11 @@ fn main() -> Result<()> {
                 }
             }
             println!("\nAusgabe: {}", out.join("objekttest.md").display());
+        }
+        Cmd::Passwort { name } => {
+            let pw = maigrate_server::set_password(&cfg, &name, None)?;
+            println!("Benutzer {name}, neues Passwort: {pw}");
+            println!("Ändern in der Oberfläche unter Einstellungen.");
         }
         Cmd::Serve { port } => {
             if let Some(p) = port {

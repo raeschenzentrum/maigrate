@@ -68,6 +68,10 @@ const TEXT = {
     c_par: "Verbindungen beim Einspielen", c_dir: "Ordner der Läufe", yes: "ja", no: "nein", off: "aus",
     token_t: "Anmeldung", logout: "Token im Browser vergessen", logged_out: "Token entfernt. Beim nächsten Aufruf fragt die Seite neu.",
     token_ask: "Zugangs-Token für mAIgrate:",
+    login_t: "Anmelden", user: "Benutzer", password: "Passwort", login: "Anmelden", login_bad: "Benutzer oder Passwort falsch.",
+    signed_in: "Angemeldet als", logout2: "Abmelden", pw_t: "Passwort ändern", pw_old: "Bisheriges Passwort", pw_new: "Neues Passwort",
+    pw_new2: "Neues Passwort wiederholen", pw_save: "Passwort ändern", pw_help: "Mindestens 10 Zeichen. Andere Sitzungen werden danach beendet.",
+    pw_diff: "Die neuen Passwörter stimmen nicht überein.", pw_ok: "Passwort geändert.",
   },
   en: {
     nav_runs: "Runs", nav_settings: "Settings",
@@ -133,6 +137,10 @@ const TEXT = {
     c_par: "Connections when deploying", c_dir: "Folder for runs", yes: "yes", no: "no", off: "off",
     token_t: "Sign-in", logout: "Forget token in this browser", logged_out: "Token removed. The page asks again on the next request.",
     token_ask: "Access token for mAIgrate:",
+    login_t: "Sign in", user: "User", password: "Password", login: "Sign in", login_bad: "Wrong user or password.",
+    signed_in: "Signed in as", logout2: "Sign out", pw_t: "Change password", pw_old: "Current password", pw_new: "New password",
+    pw_new2: "Repeat new password", pw_save: "Change password", pw_help: "At least 10 characters. Other sessions are ended afterwards.",
+    pw_diff: "The new passwords do not match.", pw_ok: "Password changed.",
   },
 };
 let lang = localStorage.getItem("lang") || (navigator.language || "de").slice(0, 2);
@@ -152,12 +160,27 @@ const dauer = (a, b) => {
 };
 const zeit = (t) => (t ? new Date(t * 1000).toLocaleString(lang === "de" ? "de-CH" : "en-GB") : "");
 
-let asking = null;
+// Anmeldung: Sitzung aus POST /api/login, im Browser als «token» gespeichert
+let asking = null, me = null;
 const askToken = () => asking || (asking = new Promise((res) => {
-  const t = prompt(T().token_ask);
-  if (t) localStorage.setItem("token", t.trim());
-  asking = null;
-  res(!!t);
+  const t = T();
+  const ov = document.createElement("div");
+  ov.className = "login";
+  ov.innerHTML = `<form class="card"><div class="brand">m<b>AI</b>grate</div><h2>${t.login_t}</h2>
+    <label>${t.user}<input id="l-user" type="text" autocomplete="username" value="${esc(localStorage.getItem("user") || "admin")}"></label>
+    <label>${t.password}<input id="l-pw" type="password" autocomplete="current-password"></label>
+    <button class="btn block" type="submit">${t.login}</button><div class="msg" id="l-msg"></div></form>`;
+  document.body.appendChild(ov);
+  $("#l-pw", ov).focus();
+  $("form", ov).onsubmit = async (e) => {
+    e.preventDefault();
+    const name = $("#l-user", ov).value.trim(), passwort = $("#l-pw", ov).value;
+    const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, passwort }) });
+    if (!r.ok) { $("#l-msg", ov).textContent = t.login_bad; $("#l-pw", ov).select(); return; }
+    const b = await r.json();
+    localStorage.setItem("token", b.sitzung); localStorage.setItem("user", b.name); me = b.name;
+    ov.remove(); asking = null; res(true);
+  };
 }));
 const api = async (path, opts = {}, retry = true) => {
   const headers = Object.assign({}, opts.headers || {});
@@ -689,16 +712,45 @@ function renderSettings() {
       <tr><td>${t.c_par}</td><td>${esc(i.parallel ?? "–")}</td></tr>
       <tr><td>${t.c_dir}</td><td>${esc(i.laeufe || "–")}</td></tr></table>
     <div class="help">${t.cfg_help}</div>
-    <h3>${t.token_t}</h3><button class="btn2" id="logout" type="button">${t.logout}</button><div class="note" id="logout-msg"></div>
+    <h3>${t.pw_t}</h3>
+    <div class="muted">${t.signed_in} <b>${esc(me || "–")}</b></div>
+    <form id="pw-form" style="max-width:360px">
+      <label>${t.pw_old}<input id="pw-old" type="password" autocomplete="current-password"></label>
+      <label>${t.pw_new}<input id="pw-new" type="password" autocomplete="new-password"></label>
+      <label>${t.pw_new2}<input id="pw-new2" type="password" autocomplete="new-password"></label>
+      <div class="help">${t.pw_help}</div>
+      <div class="row" style="gap:8px"><button class="btn" type="submit">${t.pw_save}</button>
+        <button class="btn2" id="logout" type="button">${t.logout2}</button></div>
+      <div class="note" id="pw-msg"></div></form>
   </div></div>`;
+  $("#pw-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const n1 = $("#pw-new").value, n2 = $("#pw-new2").value;
+    if (n1 !== n2) { $("#pw-msg").textContent = t.pw_diff; return; }
+    try {
+      await api("/api/passwort", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ alt: $("#pw-old").value, neu: n1 }) });
+      $("#pw-msg").textContent = t.pw_ok; $("#pw-form").reset();
+    } catch (err) { $("#pw-msg").textContent = err.message; }
+  };
   $$("input[name=lang]").forEach((r) => r.onchange = () => { lang = r.value; localStorage.setItem("lang", lang); shell(); loadInfo(); });
-  $("#logout").onclick = () => { localStorage.removeItem("token"); $("#logout-msg").textContent = t.logged_out; };
+  $("#logout").onclick = async () => {
+    try { await api("/api/logout", { method: "POST" }, false); } catch (e) { /* schon abgemeldet */ }
+    localStorage.removeItem("token"); me = null; view = "laeufe";
+    await askToken(); await loadInfo(); await loadSources(); await loadJobs(); shell();
+  };
 }
 
 // ---------------------------------------------------------------- Start
 
 $$("nav button").forEach((b) => b.onclick = () => { view = b.dataset.view; shell(); });
 (async () => {
+  try {
+    const tok = localStorage.getItem("token");
+    const r = await fetch("/api/ich", { headers: tok ? { Authorization: "Bearer " + tok } : {} });
+    const ich = await r.json();
+    me = ich.name;
+    if (ich.anmeldung_noetig) await askToken();
+  } catch (e) { /* Dienst nicht erreichbar: loadInfo meldet es */ }
   await loadInfo();
   await loadSources();
   if (!form.quelle && sources.length) form.quelle = sources[0].pfad;
