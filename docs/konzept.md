@@ -199,6 +199,7 @@ Häufige T-SQL-Konstrukte und ihre Übersetzung. Ein Teil geht über Regeln, der
 | `DATEADD(teil, n, d)` | Jahr, Quartal, Monat: `ADD_MONTHS(d, 12 * (n))` usw. Woche, Tag, Stunde, Minute, Sekunde: `(d + CAST(n AS INTERVAL DAY(4)))` usw. Geht für `DATE` und `TIMESTAMP`, höchstens 9999 Einheiten |
 | `DATEDIFF(day, a, b)` | `(CAST(b AS DATE) - CAST(a AS DATE))`; andere Teile gehen ans LLM |
 | `CONVERT(typ, x, stil)` | Typ und Stil müssen beide passen. Nach `DATE`: `CAST(x AS DATE FORMAT '…')`. Nach Text: `TO_CHAR(x, '…')`, die Länge aus dem Typ fällt weg. Stile 23, 102, 104, 112 (z. B. 104 → `'DD.MM.YYYY'`). Ohne Stil oder mit anderem Stil: LLM |
+| `BINARY_CHECKSUM(a) <> BINARY_CHECKSUM(b)` | Vergleich der Werte statt Prüfsumme: `(CAST(a AS VARCHAR(32000) CASESPECIFIC) <> CAST(b AS …) OR (a IS NULL AND b IS NOT NULL) OR (a IS NOT NULL AND b IS NULL))`. Gross/klein zählt, NULL gegen Wert ist eine Änderung. Der Umweg über `VARCHAR` ist nötig, weil `CASESPECIFIC` in Teradata nur für Text geht (Fehler 3536). Leerzeichen am Ende zählen nicht. Mehrere Argumente: LLM |
 | `TOP n` | `TOP n` (gibt es) |
 | `ORDER BY` in der View | nicht erlaubt (Fehler 3706): weglassen |
 | `SELECT 'x'` ohne `FROM` | in `UNION` nicht erlaubt (Fehler 3888) |

@@ -441,6 +441,12 @@ pub(super) fn rw(t: &[Token], ctx: &mut Ctx) -> Vec<O> {
             i += 1;
             continue;
         }
+        // BINARY_CHECKSUM(a) <> BINARY_CHECKSUM(b): Vergleich statt Prüfsumme
+        if let Some((text, next)) = checksum_compare(t, i, ctx) {
+            out.push(o(&text, line));
+            i = next;
+            continue;
+        }
         // Funktionsaufruf
         if x.kind == TokKind::Word
             && t.get(i + 1).is_some_and(|n| n.is_sym('('))
@@ -571,6 +577,53 @@ pub(super) fn rw(t: &[Token], ctx: &mut Ctx) -> Vec<O> {
         i += 1;
     }
     out
+}
+
+/// `BINARY_CHECKSUM(a) <> BINARY_CHECKSUM(b)` (auch `!=`, `=`) mit je einem Argument.
+/// In MS SQL heisst das: Wert hat sich geändert, Gross/klein zählt, NULL gegen Wert ist
+/// eine Änderung. Teradata hat keine solche Prüfsumme; der Vergleich der Werte ist genauer.
+/// `CASESPECIFIC` geht nur für Text, darum der Umweg über `VARCHAR`; so passt die Regel
+/// für jeden Typ. Gibt den Text und die Position nach dem Ausdruck zurück.
+fn checksum_compare(t: &[Token], i: usize, ctx: &mut Ctx) -> Option<(String, usize)> {
+    let is_cs = |k: usize| {
+        t.get(k)
+            .is_some_and(|x| x.kind == TokKind::Word && x.is_kw("BINARY_CHECKSUM"))
+            && t.get(k + 1).is_some_and(|n| n.is_sym('('))
+    };
+    if !is_cs(i) {
+        return None;
+    }
+    let c1 = matching(t, i + 1);
+    // Operator: `<` `>`, `!` `=` oder `=`
+    let (ne, j) = match (t.get(c1 + 1), t.get(c1 + 2)) {
+        (Some(a), Some(b)) if a.is_sym('<') && b.is_sym('>') => (true, c1 + 3),
+        (Some(a), Some(b)) if a.is_sym('!') && b.is_sym('=') => (true, c1 + 3),
+        (Some(a), _) if a.is_sym('=') => (false, c1 + 2),
+        _ => return None,
+    };
+    if !is_cs(j) {
+        return None;
+    }
+    let c2 = matching(t, j + 1);
+    let a = &t[i + 2..c1];
+    let b = &t[j + 2..c2];
+    let single = |x: &[Token]| !x.is_empty() && split_args(x).len() == 1 && !x[0].is_sym('*');
+    if !single(a) || !single(b) {
+        return None;
+    }
+    let a = render(&rw(a, ctx));
+    let b = render(&rw(b, ctx));
+    let cs = |v: &str| format!("CAST({v} AS VARCHAR(32000) CASESPECIFIC)");
+    let text = if ne {
+        format!(
+            "({} <> {} OR ({a} IS NULL AND {b} IS NOT NULL) OR ({a} IS NOT NULL AND {b} IS NULL))",
+            cs(&a),
+            cs(&b)
+        )
+    } else {
+        format!("({} = {} OR ({a} IS NULL AND {b} IS NULL))", cs(&a), cs(&b))
+    };
+    Some((text, c2 + 1))
 }
 
 enum Applied {
@@ -858,6 +911,32 @@ mod tests {
             "USE Db1\nGO\nCREATE VIEW dbo.V AS SELECT CONVERT(datetime, a, 112) AS v FROM dbo.T\nGO\n",
         );
         assert!(r.llm.iter().any(|x| x.contains("CONVERT")), "{:?}", r.llm);
+    }
+
+    #[test]
+    fn binary_checksum_als_vergleich() {
+        let r = run(
+            "USE Db1\nGO\nCREATE VIEW dbo.V AS SELECT a.K FROM dbo.T a JOIN dbo.T n ON n.K = a.K \
+             WHERE (BINARY_CHECKSUM([a].[X]) <> \n BINARY_CHECKSUM([n].[X])) OR BINARY_CHECKSUM(a.Y) = BINARY_CHECKSUM(n.Y)\nGO\n",
+        );
+        assert!(r.llm.is_empty(), "{:?}", r.llm);
+        assert_eq!(
+            r.sql,
+            "REPLACE VIEW MG_Db1.V AS SELECT a.K FROM MG_Db1.T a JOIN MG_Db1.T n ON n.K = a.K WHERE \
+             ((CAST(a.X AS VARCHAR(32000) CASESPECIFIC) <> CAST(n.X AS VARCHAR(32000) CASESPECIFIC) \
+             OR (a.X IS NULL AND n.X IS NOT NULL) OR (a.X IS NOT NULL AND n.X IS NULL))\n) \
+             OR (CAST(a.Y AS VARCHAR(32000) CASESPECIFIC) = CAST(n.Y AS VARCHAR(32000) CASESPECIFIC) \
+             OR (a.Y IS NULL AND n.Y IS NULL))"
+        );
+        // Mehrere Argumente oder ohne Vergleich: LLM
+        let r = run(
+            "USE Db1\nGO\nCREATE VIEW dbo.V AS SELECT BINARY_CHECKSUM(a, b) AS c FROM dbo.T\nGO\n",
+        );
+        assert!(
+            r.llm.iter().any(|x| x.contains("BINARY_CHECKSUM")),
+            "{:?}",
+            r.llm
+        );
     }
 
     #[test]

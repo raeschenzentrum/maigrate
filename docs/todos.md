@@ -72,7 +72,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U10 | Views, die über `+` Text verketten ohne Literal daneben, erkennt die Regel nicht. Teradata nimmt sie an und scheitert erst beim Lesen. Typen der Spalten auswerten | 4 | offen |
 | U11 | Regelwerk in Dateien (`rules.toml`, Wortliste, Prompts), `rules export` | 4 | erledigt (2026-12-16) |
 | U12 | `CONVERT`-Stile und `DATEADD` als Regeln: `DATEADD` für alle Teile ausser Millisekunden, `CONVERT` nach `DATE` und Text mit den Stilen 23, 102, 104, 112. Neu: Bedingung auf ein zweites Argument (`and`). Views mit LLM-Bedarf 18 → 13; vier davon eingespielt, drei laufen, die vierte scheitert an einer fehlenden vorgelagerten View | 4 | erledigt (2026-12-17) |
-| U13 | Vergleiche `BINARY_CHECKSUM(a) <> BINARY_CHECKSUM(b)` als Regel: NULL-sicher und CASESPECIFIC (LLM übersetzt sie fachlich falsch) | 4 | offen |
+| U13 | Vergleiche `BINARY_CHECKSUM(a) <> BINARY_CHECKSUM(b)` (auch `=`) als Regel: NULL-sicher und CASESPECIFIC, für jeden Typ über `VARCHAR`. Views mit LLM-Bedarf 13 → 9; die 4 betroffenen Views laufen ein | 4 | erledigt (2026-12-17) |
 | U14 | Fachliche Prüfung eingespielter LLM-Views (Teradata prüft nur Syntax) | 4 | offen |
 | U15 | `GRANT SELECT … WITH GRANT OPTION` zwischen mAIgrate-Datenbanken für Views | 4 | erledigt (2026-12-17) |
 | U16 | Aufrufe von Procedures, die im Export fehlen (Protokoll, Index-Verwaltung): je Aufruf entscheiden, ob er wegfällt oder die Procedure nachgeliefert wird. Heute vorläufig `drop` in einem lokalen Regel-Ordner | 5 | offen |
