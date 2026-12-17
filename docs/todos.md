@@ -83,3 +83,4 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U21 | Stichprobe Procedures mit LLM (`--procs-sample 20`): 20 von 20 eingespielt (18 über Regeln, 2 über LLM). Dafür GRANTs für Procedures über Views, Foreign Keys als Regel (Soft-RI), weggelassene Aufrufe nach dem LLM entfernt | 5 | erledigt (2026-12-17) |
 | U22 | Betriebsart `[llm] daten = true \| false` (Standard `false`): bei `false` sperrt mAIgrate jeden LLM-Aufruf mit Tabelleninhalten (Tests, Vergleich, Chat). Muss vor T3/T4/C1 stehen | 9 | offen |
 | U23 | Anbindung an externe LLM wie Claude: native Schnittstelle prüfen, Kontextgrösse, Kosten je Lauf messen | – | offen |
+| U24 | `LEFT` und `RIGHT` als Regel (bleiben, gibt es in Teradata). Views mit LLM-Bedarf 9 → 7; die zwei frei gewordenen Views warten auf fehlende Objekte (U9) | 4 | erledigt (2026-12-17) |

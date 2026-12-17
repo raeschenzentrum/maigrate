@@ -274,6 +274,16 @@ cases = [
   { arg = 1, values = ["varchar", "nvarchar", "char", "nchar"], and = [{ arg = 3, values = ["102"] }], template = "TO_CHAR({2}, 'YYYY.MM.DD')" },
 ]
 
+# LEFT und RIGHT gibt es in Teradata, gleiches Verhalten für Text.
+# Bei Zahlen wandelt MS SQL still in Text um, Teradata meldet Fehler 9881; das zeigt der Prüf-Lauf.
+[view.functions.LEFT]
+template = "LEFT({1}, {2})"
+args = 2
+
+[view.functions.RIGHT]
+template = "RIGHT({1}, {2})"
+args = 2
+
 # Ohne Regel, ans LLM.
 [view.functions.DATENAME]
 llm = true
@@ -296,10 +306,6 @@ llm = true
 [view.functions.BINARY_CHECKSUM]
 llm = true
 [view.functions.CHECKSUM]
-llm = true
-[view.functions.LEFT]
-llm = true
-[view.functions.RIGHT]
 llm = true
 [view.functions.FORMAT]
 llm = true
