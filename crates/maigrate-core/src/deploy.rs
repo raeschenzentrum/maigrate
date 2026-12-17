@@ -746,33 +746,9 @@ fn deploy_views(
         visit(i, tr, &pos, &mut state, &mut order);
     }
 
-    // Views über Datenbanken hinweg: die Datenbank der View braucht SELECT WITH GRANT OPTION
-    // auf die Datenbank, auf die sie verweist (sonst Fehler 5315).
-    let ours: HashSet<String> = tr.databases.iter().map(|d| up(&d.name)).collect();
-    let mut grants: BTreeSet<(String, String)> = BTreeSet::new();
-    for &i in &order {
-        let v = &tr.views[i];
-        for (d, _) in v.table_refs.iter().chain(&v.view_refs) {
-            if !d.eq_ignore_ascii_case(&v.database) && ours.contains(&up(d)) {
-                grants.insert((d.clone(), v.database.clone()));
-            }
-        }
-    }
-    for (from, to) in &grants {
-        let sql = format!(
-            "GRANT SELECT ON {} TO {} WITH GRANT OPTION",
-            ident(from),
-            ident(to)
-        );
-        run(
-            exec,
-            rep,
-            &format!("{to} → {from}"),
-            "GRANT SELECT",
-            sql,
-            dry_run,
-        )?;
-    }
+    let mut grants = BTreeSet::new();
+    view_grants(tr, &order, &mut grants);
+    send_grants(exec, rep, &grants, dry_run)?;
 
     // Views, die schon bestehen, gelten als Grundlage für abhängige Views
     let mut ok_views: HashSet<(String, String)> = existing.clone();
@@ -1062,6 +1038,50 @@ fn verify(exec: &mut dyn Executor, created: &[&TargetTable], rep: &mut RunReport
                 Some(_) => {}
             }
         }
+    }
+    Ok(())
+}
+
+/// Views über Datenbanken hinweg: Die Datenbank der View braucht SELECT WITH GRANT OPTION
+/// auf die Datenbank, auf die sie verweist (sonst Fehler 5315 beim Lesen).
+/// Sammelt die Paare (Quelle, Empfänger) für die Views in `idx`.
+pub(crate) fn view_grants(
+    tr: &Translation,
+    idx: &[usize],
+    grants: &mut BTreeSet<(String, String)>,
+) {
+    let ours: HashSet<String> = tr.databases.iter().map(|d| up(&d.name)).collect();
+    for &i in idx {
+        let v = &tr.views[i];
+        for (d, _) in v.table_refs.iter().chain(&v.view_refs) {
+            if !d.eq_ignore_ascii_case(&v.database) && ours.contains(&up(d)) {
+                grants.insert((d.clone(), v.database.clone()));
+            }
+        }
+    }
+}
+
+/// Sendet `GRANT SELECT … WITH GRANT OPTION` je Paar (Quelle, Empfänger).
+pub(crate) fn send_grants(
+    exec: &mut dyn Executor,
+    rep: &mut RunReport,
+    grants: &BTreeSet<(String, String)>,
+    dry_run: bool,
+) -> Result<()> {
+    for (from, to) in grants {
+        let sql = format!(
+            "GRANT SELECT ON {} TO {} WITH GRANT OPTION",
+            ident(from),
+            ident(to)
+        );
+        run(
+            exec,
+            rep,
+            &format!("{to} → {from}"),
+            "GRANT SELECT",
+            sql,
+            dry_run,
+        )?;
     }
     Ok(())
 }

@@ -244,10 +244,11 @@ Procedures laufen wie Views: zuerst Regeln, den Rest übersetzt das LLM. Hier is
 - `INSERT`, `UPDATE`, `DELETE` laufen durch die Regeln der Views (Namen, Hints, Funktionen).
 - `EXEC andere_procedure a, b` wird `CALL db.andere_procedure(a, b)`, wenn sie im Bestand ist.
 - `RETURN` am Schluss, `SET NOCOUNT`, `PRINT` fallen weg.
+- `ALTER TABLE t WITH NOCHECK ADD CONSTRAINT c FOREIGN KEY (a) REFERENCES p (b), …` wird je Constraint ein `ALTER TABLE t ADD CONSTRAINT c FOREIGN KEY (a) REFERENCES WITH NO CHECK OPTION p (b);`. Das ist Soft-RI wie bei den Foreign Keys der Tabellen. Grund: Ein hartes RI würde Teradata bei jedem Load prüfen. Das LLM hatte solche Foreign Keys hart übersetzt. `ON DELETE` und andere `ALTER TABLE` gehen weiter ans LLM.
 
-Alles andere markiert mAIgrate als `-- TODO` und gibt die Procedure ans LLM: `IF`/`WHILE`, `BEGIN … END`, `RETURN` mitten im Rumpf, `UPDATE … FROM`, temporäre Tabellen, `TRY … CATCH`, dynamisches SQL, `ALTER TABLE` und Ergebnismengen.
+Alles andere markiert mAIgrate als `-- TODO` und gibt die Procedure ans LLM: `IF`/`WHILE`, `BEGIN … END`, `RETURN` mitten im Rumpf, `UPDATE … FROM`, temporäre Tabellen, `TRY … CATCH`, dynamisches SQL, `ALTER TABLE` ausser Foreign Keys und Ergebnismengen.
 
-**Aufrufe anderer Procedures.** Fehlt eine aufgerufene Procedure im Bestand, wird die Procedure nicht gesendet. Mit `[procedure.calls.<name>] action = "drop"` fällt ein Aufruf weg, mit Hinweis im Bericht. Beispiel: Index aus- und einschalten gibt es in Teradata nicht. Solche Regeln für einen bestimmten Bestand gehören in einen lokalen Regel-Ordner, nicht ins Repo.
+**Aufrufe anderer Procedures.** Fehlt eine aufgerufene Procedure im Bestand, wird die Procedure nicht gesendet. Mit `[procedure.calls.<name>] action = "drop"` fällt ein Aufruf weg, mit Hinweis im Bericht. Beispiel: Index aus- und einschalten gibt es in Teradata nicht. Solche Regeln für einen bestimmten Bestand gehören in einen lokalen Regel-Ordner, nicht ins Repo. Das LLM sieht die Quelle und baut weggefallene Aufrufe sonst wieder ein. Darum stehen die Entscheide der Regeln im Prompt, und mAIgrate entfernt nach jeder LLM-Antwort alle `CALL` auf Procedures mit `action = "drop"`.
 
 **LLM-Regeln** (im Prompt `prompts/proc_system.txt`):
 
@@ -260,6 +261,7 @@ Alles andere markiert mAIgrate als `-- TODO` und gibt die Procedure ans LLM: `IF
 
 - Eine Procedure geht als **ein** Request an Teradata, mit `END;` am Schluss.
 - Der Benutzer, der einspielt, braucht `CREATE PROCEDURE` auf der Ziel-Datenbank. Der Ersteller einer Datenbank hat dieses Recht nicht automatisch. mAIgrate setzt vor den Procedures `GRANT CREATE PROCEDURE, DROP PROCEDURE, EXECUTE PROCEDURE ON <db> TO <benutzer>`.
+- Liest eine Procedure aus einer anderen mAIgrate-Datenbank, direkt oder über Views, setzt mAIgrate vorher `GRANT SELECT … WITH GRANT OPTION` für die Datenbank der Procedure und für jede beteiligte View. Sonst kommt Fehler 5315. Views aus älteren Läufen haben das Recht nicht immer.
 - Reihenfolge: aufgerufene Procedures zuerst.
 - Teradata meldet über den Treiber bei einer fehlerhaften Procedure nur Fehler 5526, ohne die Meldungen des Compilers. Auch eine fehlende Tabelle oder Procedure ergibt nur 5526. mAIgrate prüft darum nach einem 5526 jedes `INSERT`, `UPDATE`, `DELETE`, `SELECT` einzeln mit `EXPLAIN`, Variablen als `CAST(NULL AS typ)`, und jedes `CALL` im Katalog. Der erste echte Fehler geht ans LLM.
 - `maigrate deploy --procs-only` spielt nur Procedures ein. `--procs-sample n` nimmt eine Stichprobe, halb mit LLM-Bedarf, halb über Regeln, nur aus Procedures, deren Tabellen und Views schon bestehen.

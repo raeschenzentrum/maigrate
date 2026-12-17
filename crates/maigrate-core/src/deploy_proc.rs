@@ -100,6 +100,39 @@ pub fn deploy_procs(
         }
     }
 
+    // Lesen über Datenbanken hinweg: Die Procedure und jede View, die sie liest (auch über
+    // weitere Views), brauchen SELECT WITH GRANT OPTION auf die fremde Datenbank. Views aus
+    // früheren Läufen haben das Recht nicht immer, darum setzt der Proc-Lauf es selbst.
+    let ours: HashSet<String> = tr.databases.iter().map(|d| up(&d.name)).collect();
+    let mut grants: BTreeSet<(String, String)> = BTreeSet::new();
+    let vpos: HashMap<(String, String), usize> = tr
+        .views
+        .iter()
+        .enumerate()
+        .map(|(i, v)| ((up(&v.database), up(&v.name)), i))
+        .collect();
+    let mut views: BTreeSet<usize> = BTreeSet::new();
+    let mut todo: Vec<(String, String)> = Vec::new();
+    for &i in &order {
+        let p = &tr.procs[i];
+        for (d, _) in p.table_refs.iter().chain(&p.view_refs) {
+            if !d.eq_ignore_ascii_case(&p.database) && ours.contains(&up(d)) {
+                grants.insert((d.clone(), p.database.clone()));
+            }
+        }
+        todo.extend(p.view_refs.iter().cloned());
+    }
+    while let Some((d, n)) = todo.pop() {
+        if let Some(&j) = vpos.get(&(up(&d), up(&n)))
+            && views.insert(j)
+        {
+            todo.extend(tr.views[j].view_refs.iter().cloned());
+        }
+    }
+    let views: Vec<usize> = views.into_iter().collect();
+    crate::deploy::view_grants(tr, &views, &mut grants);
+    crate::deploy::send_grants(exec, rep, &grants, dry_run)?;
+
     let mut ok_procs: HashSet<(String, String)> = existing.clone();
     let mut tk = Tracker::start(progress, "Procedures", order.len());
     for i in order {
@@ -164,7 +197,7 @@ pub fn deploy_procs(
                 out.llm_requests += 1;
                 match res {
                     Ok(s) => {
-                        out.sql = normalize_proc_sql(&s);
+                        out.sql = normalize_proc_sql(&strip_dropped_calls(&s));
                         out.origin = "llm".into();
                     }
                     Err(e) => {
@@ -220,7 +253,7 @@ pub fn deploy_procs(
                 out.llm_requests += 1;
                 match res {
                     Ok(s) => {
-                        out.sql = normalize_proc_sql(&s);
+                        out.sql = normalize_proc_sql(&strip_dropped_calls(&s));
                         out.origin = "llm".into();
                     }
                     Err(e) => {
@@ -325,7 +358,90 @@ fn proc_context(tr: &Translation, v: &TargetProc) -> String {
     for (d, n) in &v.proc_refs {
         s.push_str(&format!("- {d}.{n} (procedure)\n"));
     }
+    if !v.notes.is_empty() {
+        s.push_str(
+            "\nDecisions already made by the rules (keep them; removed calls stay removed):\n",
+        );
+        for n in &v.notes {
+            s.push_str(&format!("- {n}\n"));
+        }
+    }
     s
+}
+
+/// Entfernt `CALL db.name(…);` für Procedures, deren Regel `drop` sagt. Das LLM baut
+/// solche Aufrufe aus der Quelle sonst wieder ein.
+fn strip_dropped_calls(sql: &str) -> String {
+    strip_calls(sql, |n| {
+        crate::rules::book::active()
+            .call_rule(n)
+            .is_some_and(|r| r.action == "drop")
+    })
+}
+
+fn strip_calls(sql: &str, drop: impl Fn(&str) -> bool) -> String {
+    let b = sql.as_bytes();
+    let lower = sql.to_ascii_lowercase();
+    let mut out = String::with_capacity(sql.len());
+    let mut pos = 0;
+    let mut from = 0;
+    while let Some(k) = lower[from..].find("call") {
+        let start = from + k;
+        from = start + 4;
+        let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+        if (start > 0 && word(b[start - 1])) || b.get(start + 4).is_some_and(|&c| word(c)) {
+            continue;
+        }
+        let Some(open) = sql[start..].find('(').map(|o| start + o) else {
+            break;
+        };
+        let name = sql[start + 4..open].trim();
+        if name.is_empty() || name.contains(|c: char| c.is_whitespace() || c == ';') {
+            continue;
+        }
+        let last = name.rsplit('.').next().unwrap_or(name).trim_matches('"');
+        if !drop(last) {
+            continue;
+        }
+        let mut d = 0;
+        let mut close = None;
+        for (i, c) in sql[open..].char_indices() {
+            match c {
+                '(' => d += 1,
+                ')' => {
+                    d -= 1;
+                    if d == 0 {
+                        close = Some(open + i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(close) = close else { break };
+        let mut end = close + 1;
+        let rest = &sql[end..];
+        let ws = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+        if rest[ws..].starts_with(';') {
+            end += ws + 1;
+        }
+        // ganze Zeile entfernen, wenn sonst nichts darauf steht
+        let line_start = sql[..start].rfind('\n').map(|i| i + 1).unwrap_or(0);
+        let mut cut = start;
+        if sql[line_start..start].trim().is_empty() {
+            cut = line_start;
+            if sql[end..].starts_with("\r\n") {
+                end += 2;
+            } else if sql[end..].starts_with('\n') {
+                end += 1;
+            }
+        }
+        out.push_str(&sql[pos..cut]);
+        pos = end;
+        from = end;
+    }
+    out.push_str(&sql[pos..]);
+    out
 }
 
 /// `CREATE PROCEDURE` → `REPLACE PROCEDURE`; am Ende genau ein `;`.
@@ -587,6 +703,16 @@ fn glue(parts: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aufrufe_mit_drop_entfernen() {
+        let sql = "REPLACE PROCEDURE D.P ()\nBEGIN\n  INSERT INTO D.T SELECT 1;\n  CALL D.LOG('a', f(1), v_x);\n  call \"D\".\"LOG\" (1) ;\n  CALL D.KEEP(1);\n  SET v_recall = 1;\nEND;";
+        let r = strip_calls(sql, |n| n.eq_ignore_ascii_case("LOG"));
+        assert_eq!(
+            r,
+            "REPLACE PROCEDURE D.P ()\nBEGIN\n  INSERT INTO D.T SELECT 1;\n  CALL D.KEEP(1);\n  SET v_recall = 1;\nEND;"
+        );
+    }
     use crate::td::Row;
 
     struct Fake {

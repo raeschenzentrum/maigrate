@@ -77,9 +77,9 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U15 | `GRANT SELECT … WITH GRANT OPTION` zwischen mAIgrate-Datenbanken für Views | 4 | erledigt (2026-12-17) |
 | U16 | Aufrufe von Procedures, die im Export fehlen (Protokoll, Index-Verwaltung): je Aufruf entscheiden, ob er wegfällt oder die Procedure nachgeliefert wird. Heute vorläufig `drop` in einem lokalen Regel-Ordner | 5 | offen |
 | U17 | `IF`/`ELSE`/`WHILE` und `RETURN` mitten im Rumpf als Regel statt LLM | 5 | offen |
-| U18 | Unbenutzte Variablen entfernen, wenn ihre Aufrufe weggefallen sind | 5 | offen |
+| U18 | Unbenutzte Variablen entfernen, wenn ihre Aufrufe weggefallen sind. Ebenso tote Prüfungen wie `IF v_ERROR_ID <> 0` nach `SET v_ERROR_ID = 0` (aus `@@ERROR`; Teradata bricht bei Fehlern ohnehin ab) | 5 | offen |
 | U19 | LLM-Modell: `keep_alive` hält es geladen (Standard `-1`) | – | erledigt (2026-12-17) |
 | U20 | LLM mit API-Key (`[llm] api_key`, gesendet als `Authorization: Bearer`) für Endpunkte beim Kunden | – | erledigt (2026-12-17) |
-| U21 | Stichprobe Procedures mit LLM (`--procs-sample 20`) wiederholen; der erste Lauf wurde beim Neustart der Session abgebrochen | 5 | offen |
+| U21 | Stichprobe Procedures mit LLM (`--procs-sample 20`): 20 von 20 eingespielt (18 über Regeln, 2 über LLM). Dafür GRANTs für Procedures über Views, Foreign Keys als Regel (Soft-RI), weggelassene Aufrufe nach dem LLM entfernt | 5 | erledigt (2026-12-17) |
 | U22 | Betriebsart `[llm] daten = true \| false` (Standard `false`): bei `false` sperrt mAIgrate jeden LLM-Aufruf mit Tabelleninhalten (Tests, Vergleich, Chat). Muss vor T3/T4/C1 stehen | 9 | offen |
 | U23 | Anbindung an externe LLM wie Claude: native Schnittstelle prüfen, Kontextgrösse, Kosten je Lauf messen | – | offen |

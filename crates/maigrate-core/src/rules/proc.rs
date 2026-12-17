@@ -518,6 +518,7 @@ fn statement(
             _ => Err("BEGIN … END-Block".into()),
         },
         "IF" | "ELSE" | "WHILE" => Err(format!("{head} (Ablaufsteuerung)")),
+        "ALTER" => alter_fk(s, ctx, out),
         _ => Err(format!("Statement {head}")),
     }
 }
@@ -645,6 +646,79 @@ pub fn proc_target_name(name: &str) -> String {
     target_name(name).0
 }
 
+/// `ALTER TABLE t [WITH NOCHECK|WITH CHECK] ADD [CONSTRAINT c] FOREIGN KEY (…) REFERENCES p (…)
+/// [, …]`: je Constraint ein `ALTER TABLE` mit Soft-RI (`REFERENCES WITH NO CHECK OPTION`),
+/// wie die Foreign Keys aus der Tabellen-DDL. Alles andere geht ans LLM.
+fn alter_fk(s: &[Token], ctx: &mut Ctx, out: &mut Out) -> Result<(), String> {
+    let no = || Err("Statement ALTER".to_string());
+    if !s.get(1).is_some_and(|x| x.is_kw("TABLE")) {
+        return no();
+    }
+    let Some(add) = s.iter().position(|x| x.is_kw("ADD")) else {
+        return no();
+    };
+    let mut end = add;
+    if end >= 2
+        && s[end - 2].is_kw("WITH")
+        && (s[end - 1].is_kw("NOCHECK") || s[end - 1].is_kw("CHECK"))
+    {
+        end -= 2;
+    }
+    let table = &s[2..end];
+    if table.is_empty()
+        || table
+            .iter()
+            .any(|x| x.kind == TokKind::Word && !x.is_name())
+    {
+        return no();
+    }
+    let t = render(&rw(table, ctx));
+    let mut lines = Vec::new();
+    for item in split_args(&s[add + 1..]) {
+        let mut i = 0;
+        let mut name = None;
+        if item.first().is_some_and(|x| x.is_kw("CONSTRAINT")) {
+            let Some(n) = item.get(1).filter(|x| x.is_name()) else {
+                return no();
+            };
+            name = Some(ident(&super::extras::object_name(&n.text)));
+            i = 2;
+        }
+        if !(item.get(i).is_some_and(|x| x.is_kw("FOREIGN"))
+            && item.get(i + 1).is_some_and(|x| x.is_kw("KEY")))
+        {
+            return no();
+        }
+        i += 2;
+        let Some(r) = item.iter().position(|x| x.is_kw("REFERENCES")) else {
+            return no();
+        };
+        let cols = &item[i..r];
+        let rest = &item[r + 1..];
+        let Some(open) = rest.iter().position(|x| x.is_sym('(')) else {
+            return no();
+        };
+        // nur Spaltenliste am Ende; ON DELETE/UPDATE u. Ä. gibt es in Teradata nicht
+        if !rest.last().is_some_and(|x| x.is_sym(')')) || open == 0 {
+            return no();
+        }
+        let parent = render(&rw(&rest[..open], ctx));
+        let pcols = render(&rw(&rest[open..], ctx));
+        let cols = render(&rw(cols, ctx));
+        let c = name.map(|n| format!("CONSTRAINT {n} ")).unwrap_or_default();
+        lines.push(format!(
+            "ALTER TABLE {t} ADD {c}FOREIGN KEY {cols} REFERENCES WITH NO CHECK OPTION {parent} {pcols};"
+        ));
+    }
+    if lines.is_empty() {
+        return no();
+    }
+    out.notes
+        .push("Foreign Keys als Soft-RI (WITH NO CHECK OPTION)".into());
+    out.lines.extend(lines);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -720,6 +794,27 @@ mod tests {
         assert!(r.llm.iter().any(|x| x.contains("benannte")), "{:?}", r.llm);
         assert_eq!(r.missing, vec!["Db1.dbo.Fehlt (Procedure)"]);
         assert!(r.sql.contains("-- TODO"));
+    }
+
+    #[test]
+    fn foreign_keys_als_soft_ri() {
+        let r = run("USE Db1\nGO\nCREATE PROCEDURE dbo.P AS\n\
+             ALTER TABLE Db1.dbo.T WITH NOCHECK ADD\n\
+             CONSTRAINT FK1 FOREIGN KEY(A) REFERENCES Db1.dbo.T (B)\n\
+             , CONSTRAINT [FK2] FOREIGN KEY(A, C) REFERENCES [Db1].[dbo].[T] (B, D)\n\
+             ALTER TABLE Db1.dbo.T ADD FOREIGN KEY (A) REFERENCES Db1.dbo.T (B)\nGO\n");
+        assert!(r.llm.is_empty(), "{:?}", r.llm);
+        assert_eq!(
+            r.sql,
+            "REPLACE PROCEDURE MG_Db1.P ()\nBEGIN\n\
+             \x20 ALTER TABLE MG_Db1.T ADD CONSTRAINT FK1 FOREIGN KEY (A) REFERENCES WITH NO CHECK OPTION MG_Db1.T (B);\n\
+             \x20 ALTER TABLE MG_Db1.T ADD CONSTRAINT FK2 FOREIGN KEY (A, C) REFERENCES WITH NO CHECK OPTION MG_Db1.T (B, D);\n\
+             \x20 ALTER TABLE MG_Db1.T ADD FOREIGN KEY (A) REFERENCES WITH NO CHECK OPTION MG_Db1.T (B);\n\
+             END;"
+        );
+        let r = run("USE Db1\nGO\nCREATE PROCEDURE dbo.P AS\n\
+             ALTER TABLE Db1.dbo.T ADD CONSTRAINT FK1 FOREIGN KEY(A) REFERENCES Db1.dbo.T (B) ON DELETE CASCADE\nGO\n");
+        assert!(!r.llm.is_empty());
     }
 
     #[test]
