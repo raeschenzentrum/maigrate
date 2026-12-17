@@ -99,6 +99,9 @@ pub struct Llm {
     pub num_ctx: u32,
     /// Denkmodus des Modells (nur `ollama`). Aus ist schneller.
     pub think: bool,
+    /// Wie lange Ollama das Modell nach dem Aufruf geladen hält (nur `ollama`).
+    /// `-1` = immer, `0` = sofort entladen, sonst Dauer wie `30m`.
+    pub keep_alive: String,
     pub timeout_secs: u64,
     /// Wie oft eine View nach einem Teradata-Fehler repariert wird.
     pub max_repairs: u32,
@@ -115,6 +118,7 @@ impl Default for Llm {
             temperature: 0.0,
             num_ctx: 32768,
             think: false,
+            keep_alive: "-1".into(),
             timeout_secs: 600,
             max_repairs: 2,
             cache_dir: "target/llm-cache".into(),

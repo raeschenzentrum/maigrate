@@ -147,6 +147,7 @@ impl LlmClient {
                 "model": self.cfg.model,
                 "stream": false,
                 "think": self.cfg.think,
+                "keep_alive": keep_alive(&self.cfg.keep_alive),
                 "options": {"temperature": self.cfg.temperature, "num_ctx": self.cfg.num_ctx},
                 "messages": [{"role": "system", "content": active().prompts.system}, {"role": "user", "content": user}]
             }),
@@ -170,6 +171,14 @@ impl LlmClient {
             .as_str()
             .unwrap_or_default()
             .to_owned())
+    }
+}
+
+/// Ollama will eine Zahl (Sekunden, `-1` = immer) oder eine Dauer wie `30m`.
+fn keep_alive(v: &str) -> Value {
+    match v.trim().parse::<i64>() {
+        Ok(n) => json!(n),
+        Err(_) => json!(v.trim()),
     }
 }
 
@@ -222,5 +231,7 @@ mod tests {
             "REPLACE VIEW a.b AS SELECT 1"
         );
         assert_ne!(fnv1a("a"), fnv1a("b"));
+        assert_eq!(keep_alive("-1"), json!(-1));
+        assert_eq!(keep_alive("30m"), json!("30m"));
     }
 }
