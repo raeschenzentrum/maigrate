@@ -159,10 +159,14 @@ impl LlmClient {
 
     fn post(&self, path: &str, body: Value) -> Result<Value> {
         let url = format!("{}{path}", self.cfg.url.trim_end_matches('/'));
-        let mut resp = self
+        let mut req = self
             .agent
             .post(&url)
-            .header("Content-Type", "application/json")
+            .header("Content-Type", "application/json");
+        if !self.cfg.api_key.is_empty() {
+            req = req.header("Authorization", &format!("Bearer {}", self.cfg.api_key));
+        }
+        let mut resp = req
             .send(body.to_string())
             .with_context(|| format!("LLM nicht erreichbar: {url}"))?;
         let status = resp.status();

@@ -384,6 +384,8 @@ Die Konfiguration steht in `maigrate.toml`: Typ-Mapping, Namensregeln, Overrides
 6. Weitere Quellen: Verzeichnis wählen, Git, MS SQL direkt.
 7. HTTP-Service, dann Mac-App. `deploy` läuft dort als Job: starten, Fortschritt abfragen, Ergebnis holen. Jobs laufen nacheinander, weil es nur einen LLM-Rechner gibt. Die CLI behält den lokalen Modus und bekommt `--server <url>` als zweiten Weg.
 8. Datenmigration.
+9. Tests und Vergleich: Objekte testen, Loads auf Teradata ausführen, Ergebnisse mit dem MS-SQL-Altsystem vergleichen.
+10. Chat während der Migrationsläufe, über den HTTP-Service.
 
 ## Entscheide
 

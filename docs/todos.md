@@ -39,6 +39,23 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | F2 | HTTP-Service (`maigrate-server`): `deploy` als Job mit Fortschritt, Jobs nacheinander; CLI mit `--server <url>` als zweitem Weg | 7 | offen |
 | F3 | Mac-App über den HTTP-Service | 7 | offen |
 
+## Tests, Loads und Vergleich mit dem Altsystem
+
+| Nr | Todo | Stufe | Status |
+|---|---|---|---|
+| T1 | Objekttests nach dem Einspielen: jede View lesen (`SELECT … SAMPLE 1`), jede Procedure auf leeren Tabellen aufrufen | 9 | offen |
+| T2 | Lesezugriff auf das MS-SQL-Altsystem (nur lesen; Grundlage für T3 und T4, siehe Q4) | 9 | offen |
+| T3 | Loads auf Teradata ausführen: Procedures und DML in der Reihenfolge der Ladekette, mit Testdaten aus dem Altsystem (setzt U3 voraus) | 9 | offen |
+| T4 | Ergebnisse vergleichen Teradata gegen MS SQL: Anzahl Zeilen, Summen und Prüfsummen je Spalte, Abweichungen als Stichprobe; Bericht je Objekt | 9 | offen |
+| T5 | Vergleichsregeln: Toleranzen für Zeitstempel, Rundung, Leerzeichen am Ende, Gross/Klein (`NOT CASESPECIFIC`) | 9 | offen |
+
+## Interaktion
+
+| Nr | Todo | Stufe | Status |
+|---|---|---|---|
+| C1 | Chat während der Migrationsläufe: Fortschritt fragen, Rückfragen von maigrate beantworten (z. B. Aufruf weglassen oder nachliefern), Objekte gezielt neu übersetzen. Über den HTTP-Service (F2) | 10 | offen |
+| C2 | Entscheide aus dem Chat in die lokalen Regeln übernehmen (z. B. `[procedure.calls]`), damit der nächste Lauf sie kennt | 10 | offen |
+
 ## Übriges
 
 | Nr | Todo | Stufe | Status |
@@ -62,3 +79,5 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U17 | `IF`/`ELSE`/`WHILE` und `RETURN` mitten im Rumpf als Regel statt LLM | 5 | offen |
 | U18 | Unbenutzte Variablen entfernen, wenn ihre Aufrufe weggefallen sind | 5 | offen |
 | U19 | LLM-Modell: `keep_alive` hält es geladen (Standard `-1`) | – | erledigt (2026-12-17) |
+| U20 | LLM mit API-Key (`[llm] api_key`, gesendet als `Authorization: Bearer`) für Endpunkte beim Kunden | – | erledigt (2026-12-17) |
+| U21 | Stichprobe Procedures mit LLM (`--procs-sample 20`) wiederholen; der erste Lauf wurde beim Neustart der Session abgebrochen | 5 | offen |

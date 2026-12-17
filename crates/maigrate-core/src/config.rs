@@ -94,6 +94,9 @@ pub struct Llm {
     /// Basis-URL, z. B. `http://host:11434`. Leer: kein LLM, Views mit LLM-Bedarf bleiben offen.
     pub url: String,
     pub model: String,
+    /// API-Key, falls der Endpunkt einen verlangt; wird als `Authorization: Bearer …` gesendet.
+    /// Nur in `maigrate.local.toml` setzen, nie im Repo.
+    pub api_key: String,
     pub temperature: f64,
     /// Kontextgrösse in Tokens (nur `ollama`).
     pub num_ctx: u32,
@@ -115,6 +118,7 @@ impl Default for Llm {
             api: "ollama".into(),
             url: String::new(),
             model: String::new(),
+            api_key: String::new(),
             temperature: 0.0,
             num_ctx: 32768,
             think: false,
