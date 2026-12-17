@@ -2,11 +2,11 @@
 -- Ausführen als Administrator (z. B. dbc). Platzhalter: <passwort>.
 -- Die Eltern-Datenbank heisst wie [target] parent_database (Standard MAIGRATE).
 
--- 1. Benutzer. PERM = 0: er besitzt selbst keinen Platz, alles liegt unter MAIGRATE.
-CREATE USER MAIGRATE_APP FROM DBC AS PERM = 0, PASSWORD = <passwort>, DEFAULT DATABASE = MAIGRATE;
-
--- 2. Eltern-Datenbank (falls sie noch fehlt; sonst überspringen).
+-- 1. Eltern-Datenbank (falls sie noch fehlt; sonst überspringen).
 CREATE DATABASE MAIGRATE FROM DBC AS PERM = 2000000000;
+
+-- 2. Benutzer. PERM = 0: er besitzt selbst keinen Platz, alles liegt unter MAIGRATE.
+CREATE USER MAIGRATE_APP FROM DBC AS PERM = 0, PASSWORD = <passwort>, DEFAULT DATABASE = MAIGRATE;
 
 -- 3. MAIGRATE_APP wird Eigentümer der Eltern-Datenbank und damit aller Datenbanken darunter.
 --    Grund: CREATE PROCEDURE auf einer neuen Datenbank darf nur ein Eigentümer vergeben,
