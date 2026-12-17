@@ -84,18 +84,20 @@ pub struct ViewRules {
 }
 
 #[derive(Debug, Clone)]
-struct O {
-    text: String,
-    line: u32,
+pub(super) struct O {
+    pub(super) text: String,
+    pub(super) line: u32,
     /// Funktionsname: kein Leerzeichen vor `(`.
-    func: bool,
+    pub(super) func: bool,
 }
 
-struct Ctx<'a> {
-    db: &'a str,
-    cat: &'a Catalog,
-    cfg: &'a Config,
-    r: ViewRules,
+pub(super) struct Ctx<'a> {
+    pub(super) db: &'a str,
+    pub(super) cat: &'a Catalog,
+    pub(super) cfg: &'a Config,
+    pub(super) r: ViewRules,
+    /// Variablen einer Procedure: `@NAME` (gross) → Text im Ziel. Leer bei Views.
+    pub(super) vars: HashMap<String, String>,
 }
 
 pub fn translate_view(
@@ -110,6 +112,7 @@ pub fn translate_view(
         cat,
         cfg,
         r: ViewRules::default(),
+        vars: HashMap::new(),
     };
     let toks = strip_hints(&v.body);
     let toks = top_and_order(toks, &mut ctx);
@@ -141,7 +144,7 @@ pub fn translate_view(
     ctx.r
 }
 
-fn o(text: &str, line: u32) -> O {
+pub(super) fn o(text: &str, line: u32) -> O {
     O {
         text: text.to_owned(),
         line,
@@ -149,7 +152,7 @@ fn o(text: &str, line: u32) -> O {
     }
 }
 
-fn render(out: &[O]) -> String {
+pub(super) fn render(out: &[O]) -> String {
     let mut s = String::new();
     let mut line = out.first().map(|t| t.line).unwrap_or(0);
     let mut prev: Option<&O> = None;
@@ -175,7 +178,7 @@ fn render(out: &[O]) -> String {
 }
 
 /// Index der schliessenden Klammer zur öffnenden bei `open`.
-fn matching(t: &[Token], open: usize) -> usize {
+pub(super) fn matching(t: &[Token], open: usize) -> usize {
     let mut d = 0;
     for (i, x) in t.iter().enumerate().skip(open) {
         if x.is_sym('(') {
@@ -191,7 +194,7 @@ fn matching(t: &[Token], open: usize) -> usize {
 }
 
 /// Teilt Argumente an Kommas auf Tiefe 0.
-fn split_args(t: &[Token]) -> Vec<&[Token]> {
+pub(super) fn split_args(t: &[Token]) -> Vec<&[Token]> {
     let mut out = Vec::new();
     let mut d = 0;
     let mut start = 0;
@@ -212,7 +215,7 @@ fn split_args(t: &[Token]) -> Vec<&[Token]> {
 }
 
 /// Entfernt `WITH (NOLOCK)` und `(NOLOCK)`.
-fn strip_hints(t: &[Token]) -> Vec<Token> {
+pub(super) fn strip_hints(t: &[Token]) -> Vec<Token> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < t.len() {
@@ -308,7 +311,7 @@ const SELECT_END: &[&str] = &[
 ];
 
 /// `SELECT [alias] = ausdruck` → `SELECT ausdruck AS alias`.
-fn alias_eq(t: Vec<Token>) -> Vec<Token> {
+pub(super) fn alias_eq(t: Vec<Token>) -> Vec<Token> {
     let mut out: Vec<Token> = Vec::new();
     let mut d: i32 = 0;
     let mut selects: Vec<i32> = Vec::new();
@@ -392,7 +395,7 @@ fn alias_eq(t: Vec<Token>) -> Vec<Token> {
 }
 
 /// Liest einen Typ wie `varchar(10)` aus Tokens.
-fn parse_type(t: &[Token]) -> Option<DataType> {
+pub(super) fn parse_type(t: &[Token]) -> Option<DataType> {
     let name = t.first()?.text.to_lowercase();
     let mut args = Vec::new();
     if t.get(1).is_some_and(|x| x.is_sym('(')) {
@@ -424,12 +427,20 @@ fn col(t: &Token) -> String {
 }
 
 /// Regeln auf eine Token-Folge anwenden.
-fn rw(t: &[Token], ctx: &mut Ctx) -> Vec<O> {
+pub(super) fn rw(t: &[Token], ctx: &mut Ctx) -> Vec<O> {
     let mut out: Vec<O> = Vec::new();
     let mut i = 0;
     while i < t.len() {
         let x = &t[i];
         let line = x.line;
+        // Variable einer Procedure
+        if x.kind == TokKind::Word
+            && let Some(v) = ctx.vars.get(&x.text.to_uppercase())
+        {
+            out.push(o(v, line));
+            i += 1;
+            continue;
+        }
         // Funktionsaufruf
         if x.kind == TokKind::Word
             && t.get(i + 1).is_some_and(|n| n.is_sym('('))

@@ -23,6 +23,7 @@ pub struct Translation {
     pub databases: Vec<TargetDatabase>,
     pub tables: Vec<TargetTable>,
     pub views: Vec<crate::rules::view::TargetView>,
+    pub procs: Vec<crate::rules::proc::TargetProc>,
     pub deferred: Vec<Deferred>,
     pub renames: Vec<Rename>,
     /// Meldungen ohne Bezug zu einer Tabelle (Parser, Duplikate).
@@ -96,6 +97,7 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
         .iter()
         .map(|t| (&t.database, &t.schema))
         .chain(parsed.views.iter().map(|v| (&v.database, &v.schema)))
+        .chain(parsed.procs.iter().map(|v| (&v.database, &v.schema)))
     {
         db_keys
             .entry((db.to_uppercase(), schema.to_uppercase()))
@@ -212,6 +214,72 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
     }
     out_views.sort_by_key(|v| (v.database.to_uppercase(), v.name.to_uppercase()));
 
+    // Procedures: zuerst alle Namen, damit Aufrufe aufgelöst werden können
+    use crate::rules::proc::{ProcCatalog, TargetProc, proc_target_name, translate_proc};
+    let mut pcat = ProcCatalog::default();
+    let mut procs_src = Vec::new();
+    let mut seen_procs: HashMap<(String, String, String), Loc> = HashMap::new();
+    for p in &parsed.procs {
+        let k = (
+            p.database.to_uppercase(),
+            p.schema.to_uppercase(),
+            p.name.to_uppercase(),
+        );
+        if let Some(first) = seen_procs.get(&k) {
+            messages.push(Message::info(
+                Some(p.loc.clone()),
+                format!(
+                    "Procedure {}.{} doppelt definiert, erste Definition in {first} gilt",
+                    p.database, p.name
+                ),
+            ));
+            continue;
+        }
+        seen_procs.insert(k, p.loc.clone());
+        let db = db_target[&(p.database.to_uppercase(), p.schema.to_uppercase())].clone();
+        let name = proc_target_name(&p.name);
+        if name != p.name {
+            renames.push(Rename {
+                kind: "Procedure",
+                scope: format!("{}.{}", p.database, p.schema),
+                source: p.name.clone(),
+                target: name.clone(),
+                reason: format!("{} ist in Teradata reserviert", p.name.to_uppercase()),
+            });
+        }
+        pcat.insert(&p.database, &p.schema, &p.name, (db.clone(), name.clone()));
+        procs_src.push((p, db, name));
+    }
+    let mut out_procs: Vec<TargetProc> = Vec::new();
+    for (p, db, name) in procs_src {
+        let r = translate_proc(p, &db, &name, &cat, &pcat, cfg);
+        let status = if !r.missing.is_empty() {
+            crate::rules::table::Status::Manuell
+        } else if !r.llm.is_empty() {
+            crate::rules::table::Status::Warnung
+        } else {
+            crate::rules::table::Status::Ok
+        };
+        out_procs.push(TargetProc {
+            source_database: p.database.clone(),
+            source_schema: p.schema.clone(),
+            source_name: p.name.clone(),
+            database: db,
+            name,
+            loc: p.loc.clone(),
+            status,
+            sql: r.sql,
+            source_sql: p.source_sql.clone(),
+            llm_reasons: r.llm,
+            missing: r.missing,
+            view_refs: r.view_refs,
+            table_refs: r.table_refs,
+            proc_refs: r.proc_refs,
+            notes: r.notes,
+        });
+    }
+    out_procs.sort_by_key(|v| (v.database.to_uppercase(), v.name.to_uppercase()));
+
     Ok(Translation {
         source: source.describe(),
         files: files.len(),
@@ -219,6 +287,7 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
         databases,
         tables: out_tables,
         views: out_views,
+        procs: out_procs,
         deferred: parsed.deferred,
         renames,
         messages,

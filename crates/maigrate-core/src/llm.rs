@@ -64,7 +64,7 @@ impl LlmClient {
                 ("context", context),
             ],
         );
-        self.complete(&user)
+        self.complete(&active().prompts.system, &user)
     }
 
     /// Reparatur nach einem Teradata-Fehler.
@@ -84,17 +84,56 @@ impl LlmClient {
                 ("context", context),
             ],
         );
-        self.complete(&user)
+        self.complete(&active().prompts.system, &user)
     }
 
-    fn complete(&mut self, user: &str) -> Result<String> {
+    /// Erste Übersetzung einer Procedure.
+    pub fn translate_proc(
+        &mut self,
+        source_sql: &str,
+        rule_sql: &str,
+        reasons: &[String],
+        context: &str,
+    ) -> Result<String> {
+        let reasons = reasons.join("; ");
+        let user = fill(
+            &active().prompts.proc_translate,
+            &[
+                ("source_sql", source_sql),
+                ("rule_sql", rule_sql),
+                ("reasons", &reasons),
+                ("context", context),
+            ],
+        );
+        self.complete(&active().prompts.proc_system, &user)
+    }
+
+    /// Reparatur einer Procedure nach einem Teradata-Fehler.
+    pub fn repair_proc(
+        &mut self,
+        source_sql: &str,
+        failed_sql: &str,
+        error: &str,
+        context: &str,
+    ) -> Result<String> {
+        let user = fill(
+            &active().prompts.proc_repair,
+            &[
+                ("error", error),
+                ("failed_sql", failed_sql),
+                ("source_sql", source_sql),
+                ("context", context),
+            ],
+        );
+        self.complete(&active().prompts.proc_system, &user)
+    }
+
+    fn complete(&mut self, system: &str, user: &str) -> Result<String> {
         let key = format!(
             "{:016x}",
             fnv1a(&format!(
                 "{}\u{0}{}\u{0}{}\u{0}{user}",
-                self.cfg.api,
-                self.cfg.model,
-                active().prompts.system
+                self.cfg.api, self.cfg.model, system
             ))
         );
         let file = self.cache.join(format!("{key}.txt"));
@@ -102,8 +141,8 @@ impl LlmClient {
             return Ok(hit);
         }
         let text = match self.cfg.api.as_str() {
-            "ollama" => self.ollama(user)?,
-            "openai" => self.openai(user)?,
+            "ollama" => self.ollama(system, user)?,
+            "openai" => self.openai(system, user)?,
             other => bail!("[llm] api = \"{other}\" unbekannt (ollama oder openai)"),
         };
         self.calls += 1;
@@ -140,7 +179,7 @@ impl LlmClient {
         serde_json::from_str(&text).context("LLM-Antwort ist kein JSON")
     }
 
-    fn ollama(&self, user: &str) -> Result<String> {
+    fn ollama(&self, system: &str, user: &str) -> Result<String> {
         let v = self.post(
             "/api/chat",
             json!({
@@ -149,7 +188,7 @@ impl LlmClient {
                 "think": self.cfg.think,
                 "keep_alive": keep_alive(&self.cfg.keep_alive),
                 "options": {"temperature": self.cfg.temperature, "num_ctx": self.cfg.num_ctx},
-                "messages": [{"role": "system", "content": active().prompts.system}, {"role": "user", "content": user}]
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]
             }),
         )?;
         Ok(v["message"]["content"]
@@ -158,13 +197,13 @@ impl LlmClient {
             .to_owned())
     }
 
-    fn openai(&self, user: &str) -> Result<String> {
+    fn openai(&self, system: &str, user: &str) -> Result<String> {
         let v = self.post(
             "/v1/chat/completions",
             json!({
                 "model": self.cfg.model,
                 "temperature": self.cfg.temperature,
-                "messages": [{"role": "system", "content": active().prompts.system}, {"role": "user", "content": user}]
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]
             }),
         )?;
         Ok(v["choices"][0]["message"]["content"]

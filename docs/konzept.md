@@ -215,19 +215,38 @@ Weitere Regeln für Views:
 
 ### Stored Procedures
 
-Procedures übersetzt das LLM. Hier ist das Risiko am grössten, und hier braucht es am meisten Nacharbeit.
+Procedures laufen wie Views: zuerst Regeln, den Rest übersetzt das LLM. Hier ist das Risiko am grössten, und hier braucht es am meisten Nacharbeit.
 
-- T-SQL-Variablen `@x` werden SPL-Variablen ohne `@`, deklariert am Anfang des `BEGIN`-Blocks.
+**Regeln.** maigrate zerlegt den Rumpf in Statements. T-SQL braucht kein `;`, darum zählt auch ein Schlüsselwort wie `INSERT` oder `EXEC` als Beginn. Ausnahmen: `INSERT … SELECT`, `UPDATE … SET`, `UNION SELECT`, `WITH (TABLOCK)` gehören zum laufenden Statement. Die Regeln übersetzen:
+
+- `DECLARE @x typ = wert` wird `DECLARE v_x typ;` am Anfang des Blocks und `SET v_x = wert;` an der alten Stelle.
+- Parameter `@x` werden `IN p_x`, `OUTPUT`-Parameter `INOUT p_x`. Defaults entfallen, Teradata kennt keine. Der Bericht nennt sie.
+- Variablen bekommen das Präfix `p_` bzw. `v_`. Grund: In einer Teradata-Procedure gewinnt bei gleichem Namen die Spalte vor der Variable. Beispiel: `[LADE_DT] = @LADE_DT` würde ohne Präfix die Spalte mit sich selbst füllen. `:x` ginge zwar auch, aber der MCP-Server liest `:x` als Bind-Parameter.
+- `SET @x = …` und `SELECT @x = …` ohne `FROM` werden `SET`.
+- `@@ROWCOUNT` wird `ACTIVITY_COUNT`. `OBJECT_NAME(@@PROCID)` wird der Name der Procedure als Text.
+- `TRUNCATE TABLE t` wird `DELETE FROM t ALL`.
+- `INSERT`, `UPDATE`, `DELETE` laufen durch die Regeln der Views (Namen, Hints, Funktionen).
+- `EXEC andere_procedure a, b` wird `CALL db.andere_procedure(a, b)`, wenn sie im Bestand ist.
+- `RETURN` am Schluss, `SET NOCOUNT`, `PRINT` fallen weg.
+
+Alles andere markiert maigrate als `-- TODO` und gibt die Procedure ans LLM: `IF`/`WHILE`, `BEGIN … END`, `RETURN` mitten im Rumpf, `UPDATE … FROM`, temporäre Tabellen, `TRY … CATCH`, dynamisches SQL, `ALTER TABLE` und Ergebnismengen.
+
+**Aufrufe anderer Procedures.** Fehlt eine aufgerufene Procedure im Bestand, wird die Procedure nicht gesendet. Mit `[procedure.calls.<name>] action = "drop"` fällt ein Aufruf weg, mit Hinweis im Bericht. Beispiel: Index aus- und einschalten gibt es in Teradata nicht. Solche Regeln für einen bestimmten Bestand gehören in einen lokalen Regel-Ordner, nicht ins Repo.
+
+**LLM-Regeln** (im Prompt `prompts/proc_system.txt`):
+
 - Temporäre Tabellen `#tmp` werden `VOLATILE TABLE … ON COMMIT PRESERVE ROWS`.
-- `TRY … CATCH` wird `DECLARE … HANDLER`.
-- `@@ROWCOUNT` wird `ACTIVITY_COUNT`.
-- `sp_executesql` wird `CALL DBC.SysExecSQL` oder `EXECUTE IMMEDIATE`. Das Ergebnis prüft immer ein Mensch.
-- Ergebnismengen (`SELECT` am Ende) werden `DYNAMIC RESULT SETS` mit Cursor.
-- `SET NOCOUNT ON` fällt weg. Index aus- und einschalten fällt weg (gibt es in Teradata nicht).
-- Eine Procedure geht als **ein** Request an Teradata, mit `END;` am Schluss. Sonst Fehler 5526.
-- Der Benutzer, der einspielt, braucht `CREATE PROCEDURE` auf der Ziel-Datenbank. Der Ersteller einer Datenbank hat dieses Recht nicht automatisch.
+- `TRY … CATCH` wird `DECLARE EXIT HANDLER`.
+- `sp_executesql` und `EXEC(@sql)` werden `CALL DBC.SysExecSQL`. Das Ergebnis prüft immer ein Mensch.
+- `RETURN` mitten im Rumpf wird `LEAVE` auf ein Label des Hauptblocks.
 
-Procedures, die andere Procedures aufrufen, brauchen diese im Ziel. Fehlen sie im Bestand, meldet maigrate das im Bericht.
+**Einspielen.**
+
+- Eine Procedure geht als **ein** Request an Teradata, mit `END;` am Schluss.
+- Der Benutzer, der einspielt, braucht `CREATE PROCEDURE` auf der Ziel-Datenbank. Der Ersteller einer Datenbank hat dieses Recht nicht automatisch. maigrate setzt vor den Procedures `GRANT CREATE PROCEDURE, DROP PROCEDURE, EXECUTE PROCEDURE ON <db> TO <benutzer>`.
+- Reihenfolge: aufgerufene Procedures zuerst.
+- Teradata meldet über den Treiber bei einer fehlerhaften Procedure nur Fehler 5526, ohne die Meldungen des Compilers. Auch eine fehlende Tabelle oder Procedure ergibt nur 5526. maigrate prüft darum nach einem 5526 jedes `INSERT`, `UPDATE`, `DELETE`, `SELECT` einzeln mit `EXPLAIN`, Variablen als `CAST(NULL AS typ)`, und jedes `CALL` im Katalog. Der erste echte Fehler geht ans LLM.
+- `maigrate deploy --procs-only` spielt nur Procedures ein. `--procs-sample n` nimmt eine Stichprobe, halb mit LLM-Bedarf, halb über Regeln, nur aus Procedures, deren Tabellen und Views schon bestehen.
 
 ### Namen
 
@@ -279,9 +298,10 @@ Die Übersetzungsregeln stehen in Dateien, nicht im Code. So lassen sie sich än
 
 | Datei | Inhalt |
 |---|---|
-| `rules.toml` | Typ-Mapping, Defaults von Spalten, Collation-Regel, Reihenfolge der PI-Regel, Namensregel (Anhang `_`, Länge), Tabellen-Hints und Funktionen der Views |
+| `rules.toml` | Typ-Mapping, Defaults von Spalten, Collation-Regel, Reihenfolge der PI-Regel, Namensregel (Anhang `_`, Länge), Tabellen-Hints und Funktionen der Views, Präfixe und Aufrufregeln der Procedures |
 | `reserved_words.txt` | reservierte Wörter, ein Wort pro Zeile |
-| `prompts/system.txt`, `prompts/view_translate.txt`, `prompts/view_repair.txt` | Prompts fürs LLM, Platzhalter `{{source_sql}}`, `{{rule_sql}}`, `{{reasons}}`, `{{context}}`, `{{error}}`, `{{failed_sql}}` |
+| `prompts/system.txt`, `prompts/view_translate.txt`, `prompts/view_repair.txt` | Prompts fürs LLM für Views, Platzhalter `{{source_sql}}`, `{{rule_sql}}`, `{{reasons}}`, `{{context}}`, `{{error}}`, `{{failed_sql}}` |
+| `prompts/proc_system.txt`, `prompts/proc_translate.txt`, `prompts/proc_repair.txt` | dasselbe für Procedures |
 
 - maigrate liest die Dateien beim Start aus dem Regel-Ordner (Standard `./rules`, einstellbar mit `[rules] dir` in `maigrate.toml`). Die Konsole zeigt, welche Dateien gelten.
 - Die eingebaute Fassung ist Rückfall. `rules.toml` überlagert sie Schlüssel für Schlüssel, Listen ganz. Die Textdateien ersetzen die eingebaute Fassung ganz.
@@ -307,6 +327,14 @@ args = 3
 
 [view.functions.CONVERT]
 cases = [{ arg = 3, values = ["104"], template = "TO_CHAR({2}, 'DD.MM.YYYY')" }]
+
+[procedure]
+param_prefix = "p_"
+var_prefix = "v_"
+
+[procedure.calls.SP_INDEX_SCHALTEN]
+action = "drop"
+note = "Indizes aus- und einschalten gibt es in Teradata nicht"
 ```
 
 ## Module in `maigrate-core`

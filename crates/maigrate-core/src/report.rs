@@ -74,6 +74,9 @@ pub fn write_output(tr: &Translation, out: &Path) -> Result<()> {
     for v in &tr.views {
         write_view(out, v, &v.sql, "regel", None)?;
     }
+    for p in &tr.procs {
+        write_proc(out, p, &p.sql, "regel", None)?;
+    }
 
     fs::write(out.join("bericht.json"), serde_json::to_string_pretty(tr)?)?;
     fs::write(
@@ -135,6 +138,53 @@ pub fn write_view(
     }
     text.push_str(sql);
     text.push_str(";\n");
+    fs::write(&p, text).with_context(|| format!("Datei schreiben: {}", p.display()))?;
+    Ok(())
+}
+
+/// Pfad der SQL-Datei einer Procedure, relativ zum Ausgabeordner.
+pub fn proc_path(database: &str, name: &str) -> String {
+    format!(
+        "sql/{}/procedures/{}.sql",
+        file_name(database),
+        file_name(name)
+    )
+}
+
+/// Schreibt eine Procedure mit Kopf: Quelle, Herkunft, offene Punkte, Hinweise.
+pub fn write_proc(
+    out: &Path,
+    v: &crate::rules::proc::TargetProc,
+    sql: &str,
+    origin: &str,
+    note: Option<&str>,
+) -> Result<()> {
+    let p = out.join(proc_path(&v.database, &v.name));
+    fs::create_dir_all(p.parent().unwrap())?;
+    let mut text = format!(
+        "-- Quelle: {}.{}.{} ({})\n-- Herkunft: {origin}\n",
+        v.source_database, v.source_schema, v.source_name, v.loc
+    );
+    if !v.missing.is_empty() {
+        text.push_str(&format!(
+            "-- MANUELL: Objekt fehlt im Bestand: {}\n",
+            v.missing.join(", ")
+        ));
+    }
+    if origin == "regel" && !v.llm_reasons.is_empty() {
+        text.push_str(&format!("-- OFFEN (LLM): {}\n", v.llm_reasons.join("; ")));
+    }
+    for n in &v.notes {
+        text.push_str(&format!("-- Hinweis: {n}\n"));
+    }
+    if let Some(n) = note {
+        text.push_str(&format!("-- {n}\n"));
+    }
+    text.push_str(sql.trim_end());
+    if !sql.trim_end().ends_with(';') {
+        text.push(';');
+    }
+    text.push('\n');
     fs::write(&p, text).with_context(|| format!("Datei schreiben: {}", p.display()))?;
     Ok(())
 }
@@ -289,6 +339,45 @@ pub fn markdown(tr: &Translation) -> String {
             let _ = writeln!(s, "\n| Fehlendes Objekt | Views |\n|---|---|");
             for (k, v) in &miss {
                 let _ = writeln!(s, "| {k} | {v} |");
+            }
+        }
+        let _ = writeln!(s);
+    }
+
+    // Procedures
+    if !tr.procs.is_empty() {
+        let c = |st| tr.procs.iter().filter(|v| v.status == st).count();
+        let _ = writeln!(s, "## Procedures\n");
+        let _ = writeln!(s, "| Stand nach den Regeln | Procedures |\n|---|---|");
+        let _ = writeln!(s, "| fertig über Regeln | {} |", c(Status::Ok));
+        let _ = writeln!(s, "| braucht LLM | {} |", c(Status::Warnung));
+        let _ = writeln!(s, "| Objekt fehlt im Bestand | {} |", c(Status::Manuell));
+        let count = |it: &mut dyn Iterator<Item = &String>| {
+            let mut m: BTreeMap<String, usize> = BTreeMap::new();
+            for r in it {
+                *m.entry(r.clone()).or_insert(0) += 1;
+            }
+            m
+        };
+        for (title, m) in [
+            (
+                "Grund für LLM",
+                count(&mut tr.procs.iter().flat_map(|v| &v.llm_reasons)),
+            ),
+            (
+                "Fehlendes Objekt",
+                count(&mut tr.procs.iter().flat_map(|v| &v.missing)),
+            ),
+            (
+                "Hinweis",
+                count(&mut tr.procs.iter().flat_map(|v| &v.notes)),
+            ),
+        ] {
+            if !m.is_empty() {
+                let _ = writeln!(s, "\n| {title} | Procedures |\n|---|---|");
+                for (k, v) in &m {
+                    let _ = writeln!(s, "| {k} | {v} |");
+                }
             }
         }
         let _ = writeln!(s);
@@ -508,6 +597,36 @@ pub fn run_markdown(rep: &crate::deploy::RunReport) -> String {
                     .join(", ")
             );
         }
+    }
+    if !rep.procs.is_empty() {
+        let ok = rep.procs.iter().filter(|v| v.ok).count();
+        let llm = rep
+            .procs
+            .iter()
+            .filter(|v| v.ok && v.origin == "llm")
+            .count();
+        let _ = writeln!(s, "## Procedures\n");
+        let _ = writeln!(s, "| Ergebnis | Procedures |\n|---|---|");
+        let _ = writeln!(s, "| eingespielt über Regeln | {} |", ok - llm);
+        let _ = writeln!(s, "| eingespielt über LLM | {llm} |");
+        let _ = writeln!(
+            s,
+            "| Fehler | {} |",
+            rep.procs
+                .iter()
+                .filter(|v| v.note.is_none() && !v.ok)
+                .count()
+        );
+        let mut why: BTreeMap<String, usize> = BTreeMap::new();
+        for v in rep.procs.iter().filter_map(|v| v.note.as_ref()) {
+            let k = v.split(':').next().unwrap_or(v).to_owned();
+            *why.entry(format!("nicht gesendet: {k}")).or_insert(0) += 1;
+        }
+        for (k, v) in &why {
+            let _ = writeln!(s, "| {k} | {v} |");
+        }
+        let secs: f64 = rep.procs.iter().map(|v| v.llm_secs).sum();
+        let _ = writeln!(s, "\nLLM-Zeit für Procedures: {secs:.0} s\n");
     }
     let _ = writeln!(
         s,

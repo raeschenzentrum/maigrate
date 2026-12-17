@@ -30,6 +30,18 @@ pub const BUILTIN: &[(&str, &str)] = &[
         "prompts/view_repair.txt",
         include_str!("../../rules/prompts/view_repair.txt"),
     ),
+    (
+        "prompts/proc_system.txt",
+        include_str!("../../rules/prompts/proc_system.txt"),
+    ),
+    (
+        "prompts/proc_translate.txt",
+        include_str!("../../rules/prompts/proc_translate.txt"),
+    ),
+    (
+        "prompts/proc_repair.txt",
+        include_str!("../../rules/prompts/proc_repair.txt"),
+    ),
 ];
 
 fn builtin(name: &str) -> &'static str {
@@ -49,6 +61,7 @@ pub struct RuleFile {
     pub primary_index: PiRules,
     pub names: NameRules,
     pub view: ViewRuleFile,
+    pub procedure: ProcRuleFile,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -120,6 +133,26 @@ pub struct ViewRuleFile {
     pub functions: BTreeMap<String, FunctionRule>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProcRuleFile {
+    pub param_prefix: String,
+    pub var_prefix: String,
+    pub drop_set_options: Vec<String>,
+    pub drop_print: bool,
+    #[serde(default)]
+    pub calls: BTreeMap<String, CallRule>,
+}
+
+/// Regel für den Aufruf einer anderen Procedure.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CallRule {
+    /// `drop` oder `call`
+    pub action: String,
+    pub note: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct FunctionRule {
@@ -145,6 +178,9 @@ pub struct Prompts {
     pub system: String,
     pub view_translate: String,
     pub view_repair: String,
+    pub proc_system: String,
+    pub proc_translate: String,
+    pub proc_repair: String,
 }
 
 /// Das geladene Regelwerk.
@@ -208,6 +244,9 @@ impl RuleBook {
             system: prompt("prompts/system.txt", &mut used)?,
             view_translate: prompt("prompts/view_translate.txt", &mut used)?,
             view_repair: prompt("prompts/view_repair.txt", &mut used)?,
+            proc_system: prompt("prompts/proc_system.txt", &mut used)?,
+            proc_translate: prompt("prompts/proc_translate.txt", &mut used)?,
+            proc_repair: prompt("prompts/proc_repair.txt", &mut used)?,
         };
         let source = match (dir, used.is_empty()) {
             (Some(d), false) => format!("{} ({}), Rest eingebaut", d.display(), used.join(", ")),
@@ -231,6 +270,15 @@ impl RuleBook {
             }
         }
         None
+    }
+
+    pub fn call_rule(&self, name: &str) -> Option<&CallRule> {
+        self.file
+            .procedure
+            .calls
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v)
     }
 
     pub fn function(&self, name: &str) -> Option<&FunctionRule> {
@@ -269,6 +317,11 @@ fn validate(f: &RuleFile) -> Result<()> {
             if s.to_uppercase().contains("LATIN") {
                 bail!("rules.toml, view.functions.{name}: LATIN ist nicht erlaubt");
             }
+        }
+    }
+    for (name, c) in &f.procedure.calls {
+        if c.action != "drop" && c.action != "call" {
+            bail!("rules.toml, procedure.calls.{name}: action muss «drop» oder «call» sein");
         }
     }
     if f.names.max_length == 0 || f.names.max_length > 128 {

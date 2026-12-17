@@ -313,3 +313,23 @@ llm = true
 llm = true
 [view.functions.FORMATMESSAGE]
 llm = true
+
+[procedure]
+# Variablen bekommen ein Präfix. Grund: In einer Teradata-Procedure gewinnt bei gleichem
+# Namen die Spalte vor der Variable. `:var` geht über den MCP-Server nicht (Bind-Parameter).
+param_prefix = "p_"
+var_prefix = "v_"
+# SET-Optionen, die wegfallen
+drop_set_options = ["NOCOUNT", "XACT_ABORT", "ANSI_NULLS", "ANSI_WARNINGS", "QUOTED_IDENTIFIER", "ANSI_PADDING", "ARITHABORT", "CONCAT_NULL_YIELDS_NULL", "NUMERIC_ROUNDABORT", "DATEFORMAT", "LANGUAGE", "DEADLOCK_PRIORITY", "LOCK_TIMEOUT", "TRANSACTION"]
+# PRINT fällt weg (keine Ausgabe in Teradata-Procedures)
+drop_print = true
+
+# Aufrufe anderer Procedures, je Name ohne Datenbank:
+#   action = "drop"   Aufruf fällt weg
+#   action = "call"   Aufruf bleibt; die Procedure muss im Ziel bestehen
+#   note   = "…"      steht im Bericht
+# Ohne Regel: Ist die Procedure im Bestand, wird sie aufgerufen. Sonst fehlt ein Objekt.
+[procedure.calls]
+# [procedure.calls.SP_INDEX_SCHALTEN]
+# action = "drop"
+# note = "Indizes aus- und einschalten gibt es in Teradata nicht"

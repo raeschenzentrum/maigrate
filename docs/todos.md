@@ -1,6 +1,6 @@
 # maigrate – Todos
 
-Stand: 2026-12-16. Hintergrund und Entscheide stehen in [`konzept.md`](konzept.md).
+Stand: 2026-12-17. Hintergrund und Entscheide stehen in [`konzept.md`](konzept.md).
 
 Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 
@@ -23,7 +23,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | O4 | Indizes: USI; NUSI per Schalter `create_nusi`; Filtered Index weglassen | 3 | erledigt (2026-12-16) |
 | O5 | Constraints aus `ALTER TABLE` (PK, Unique, FK als Soft-RI, CHECK, DEFAULT); CHECK mit Funktionen in Stufe 4 | 3 | erledigt (2026-12-16) |
 | O6 | Views: Regeln, LLM, Reparaturschleife, `--views-only` | 4 | erledigt (2026-12-16) |
-| O7 | Stored Procedures | 5 | offen |
+| O7 | Stored Procedures: Regeln, LLM, Reparatur mit Diagnose über `EXPLAIN`, `--procs-only`, `--procs-sample` | 5 | in Arbeit |
 | O8 | Functions | 5 | offen |
 | O9 | Trigger | 5 | offen |
 | O10 | Synonyme und Sequences | 5 | offen |
@@ -57,3 +57,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U13 | Vergleiche `BINARY_CHECKSUM(a) <> BINARY_CHECKSUM(b)` als Regel: NULL-sicher und CASESPECIFIC (LLM übersetzt sie fachlich falsch) | 4 | offen |
 | U14 | Fachliche Prüfung eingespielter LLM-Views (Teradata prüft nur Syntax) | 4 | offen |
 | U15 | `GRANT SELECT … WITH GRANT OPTION` zwischen maigrate-Datenbanken für Views | 4 | erledigt (2026-12-17) |
+| U16 | Aufrufe von Procedures, die im Export fehlen (Protokoll, Index-Verwaltung): je Aufruf entscheiden, ob er wegfällt oder die Procedure nachgeliefert wird. Heute vorläufig `drop` in einem lokalen Regel-Ordner | 5 | offen |
+| U17 | `IF`/`ELSE`/`WHILE` und `RETURN` mitten im Rumpf als Regel statt LLM | 5 | offen |
+| U18 | Unbenutzte Variablen entfernen, wenn ihre Aufrufe weggefallen sind | 5 | offen |
+| U19 | LLM-Modell: `keep_alive` hält es geladen (Standard `-1`) | – | erledigt (2026-12-17) |

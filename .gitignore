@@ -5,3 +5,4 @@ CLAUDE.local.md
 .claude/settings.local.json
 maigrate.local.toml
 crates/maigrate-core/tests/golden/*/actual/
+/rules.local/

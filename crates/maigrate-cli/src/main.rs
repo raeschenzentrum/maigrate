@@ -8,6 +8,7 @@ use maigrate_core::llm::LlmClient;
 use maigrate_core::mcp::McpExecutor;
 use maigrate_core::rules::book;
 use maigrate_core::rules::table::Status;
+use maigrate_core::td::Executor;
 use maigrate_core::{Config, deploy, report, source};
 
 #[derive(Parser)]
@@ -75,6 +76,18 @@ enum Cmd {
         /// Nur eine Stichprobe von n Views (für die Entwicklung)
         #[arg(long, value_name = "n")]
         views_sample: Option<usize>,
+        /// Nur Procedures einspielen; Datenbanken, Tabellen und Views müssen bestehen
+        #[arg(long)]
+        procs_only: bool,
+        /// Nur eine Stichprobe von n Procedures (für die Entwicklung)
+        #[arg(long, value_name = "n")]
+        procs_sample: Option<usize>,
+    },
+    /// SQL-Datei über den MCP-Server ausführen. Statements trennt eine Zeile mit `@@`.
+    /// Zum Ausprobieren von Teradata-Verhalten.
+    Sql {
+        /// Datei mit SQL
+        datei: PathBuf,
     },
 }
 
@@ -113,6 +126,27 @@ fn main() -> Result<()> {
     book::install(rb)?;
     match cli.cmd {
         Cmd::Rules { .. } => unreachable!(),
+        Cmd::Sql { datei } => {
+            let text = std::fs::read_to_string(&datei)?;
+            let mut exec = McpExecutor::connect(&cfg.mcp.url, cfg.mcp.sql_tool())?;
+            for stmt in text
+                .split("\n@@\n")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let first = stmt.lines().next().unwrap_or_default();
+                println!("--- {}", first.chars().take(100).collect::<String>());
+                match exec.exec(stmt)? {
+                    Ok(rows) => {
+                        println!("OK ({} Zeilen)", rows.len());
+                        for r in rows.iter().take(20) {
+                            println!("  {r:?}");
+                        }
+                    }
+                    Err(e) => println!("FEHLER {e}"),
+                }
+            }
+        }
         Cmd::Analyse { quelle } => {
             let tr = translate(&quelle, &cfg)?;
             print_summary(&tr);
@@ -143,6 +177,8 @@ fn main() -> Result<()> {
             dry_run,
             views_only,
             views_sample,
+            procs_only,
+            procs_sample,
         } => {
             prepare_out(&out, force)?;
             let tr = translate(&quelle, &cfg)?;
@@ -159,6 +195,8 @@ fn main() -> Result<()> {
                 dry_run,
                 views_only,
                 views_sample,
+                procs_only,
+                procs_sample,
             };
             let rep = deploy::deploy(&tr, &cfg, &mut exec, llm.as_mut(), opts)?;
             report::write_run(&rep, &out, "einspielen")?;
@@ -180,6 +218,26 @@ fn main() -> Result<()> {
                         _ => None,
                     };
                     report::write_view(&out, v, &o.sql, &o.origin, note.as_deref())?;
+                }
+            }
+            // eingespielte Fassung der Procedures ablegen
+            for o in &rep.procs {
+                if let Some(v) = tr
+                    .procs
+                    .iter()
+                    .find(|v| v.database == o.database && v.name == o.name)
+                {
+                    let note = match (&o.note, &o.error, o.ok) {
+                        (Some(n), _, _) => Some(format!("NICHT EINGESPIELT: {n}")),
+                        (None, Some(e), false) => {
+                            Some(format!("FEHLER nach {} Versuchen: {e}", o.attempts))
+                        }
+                        (None, _, true) if o.attempts > 1 => {
+                            Some(format!("eingespielt nach {} Versuchen", o.attempts))
+                        }
+                        _ => None,
+                    };
+                    report::write_proc(&out, v, &o.sql, &o.origin, note.as_deref())?;
                 }
             }
             print_run(&rep);
@@ -260,6 +318,24 @@ fn print_run(rep: &deploy::RunReport) {
             rep.llm_calls
         );
     }
+    if !rep.procs.is_empty() {
+        let ok = rep.procs.iter().filter(|v| v.ok).count();
+        let llm = rep
+            .procs
+            .iter()
+            .filter(|v| v.ok && v.origin == "llm")
+            .count();
+        let failed = rep
+            .procs
+            .iter()
+            .filter(|v| v.note.is_none() && !v.ok)
+            .count();
+        let blocked = rep.procs.iter().filter(|v| v.note.is_some()).count();
+        let secs: f64 = rep.procs.iter().map(|v| v.llm_secs).sum();
+        println!(
+            "  Procedures: {ok} eingespielt (davon {llm} über LLM), {failed} mit Fehler, {blocked} nicht gesendet; LLM-Zeit {secs:.0} s"
+        );
+    }
 }
 
 fn print_summary(tr: &maigrate_core::Translation) {
@@ -276,6 +352,16 @@ fn print_summary(tr: &maigrate_core::Translation) {
         c(Status::Warnung),
         c(Status::Manuell)
     );
+    if !tr.procs.is_empty() {
+        let c = |s| tr.procs.iter().filter(|t| t.status == s).count();
+        println!(
+            "Procedures: {} (über Regeln {}, LLM nötig {}, Objekt fehlt {})",
+            tr.procs.len(),
+            c(Status::Ok),
+            c(Status::Warnung),
+            c(Status::Manuell)
+        );
+    }
     let mut kinds = std::collections::BTreeMap::new();
     for d in &tr.deferred {
         *kinds.entry(d.kind.label()).or_insert(0) += 1;

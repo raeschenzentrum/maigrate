@@ -15,6 +15,7 @@ use crate::source::SourceFile;
 pub struct Parsed {
     pub tables: Vec<Table>,
     pub views: Vec<ViewDef>,
+    pub procs: Vec<ProcDef>,
     pub deferred: Vec<Deferred>,
     pub messages: Vec<Message>,
 }
@@ -164,6 +165,17 @@ fn parse_batch(
                     Err(e) => out.messages.push(Message::error(
                         Some(loc),
                         format!("CREATE VIEW nicht lesbar: {e}"),
+                    )),
+                }
+                p.i = p.t.len();
+                continue;
+            }
+            if module_kind(p, j) == Some(ObjectKind::Procedure) {
+                match parse_proc(p, j + 1, db.as_deref(), &loc) {
+                    Ok(v) => out.procs.push(v),
+                    Err(e) => out.messages.push(Message::error(
+                        Some(loc),
+                        format!("CREATE PROCEDURE nicht lesbar: {e}"),
                     )),
                 }
                 p.i = p.t.len();
@@ -794,6 +806,68 @@ fn parse_view(p: &mut P, j: usize, db: Option<&str>, loc: &Loc) -> Result<ViewDe
         schema: name.schema.clone().unwrap_or_else(|| "dbo".into()),
         name: name.name,
         columns,
+        body,
+        source_sql: render_tokens(&p.t[start..]),
+        loc: loc.clone(),
+    })
+}
+
+// ---------------------------------------------------------------- CREATE PROCEDURE
+
+/// Procedure: Name, Parameter-Tokens, Rumpf nach `AS` bis zum Ende des Batches.
+#[derive(Debug, Clone)]
+pub struct ProcDef {
+    pub database: String,
+    pub schema: String,
+    pub name: String,
+    /// Tokens zwischen Name und `AS`, ohne äussere Klammern.
+    pub params: Vec<Token>,
+    pub body: Vec<Token>,
+    /// Das ganze Statement als Text, ohne Kommentare (für das LLM).
+    pub source_sql: String,
+    pub loc: Loc,
+}
+
+fn parse_proc(p: &mut P, j: usize, db: Option<&str>, loc: &Loc) -> Result<ProcDef, String> {
+    let start = p.i;
+    p.i = j;
+    let name = p.name()?;
+    let database = resolve_db(&name, db)?;
+    // Parameter bis `AS` auf Tiefe 0; `WITH RECOMPILE`, `WITH EXECUTE AS …` fallen weg
+    let mut params = Vec::new();
+    let mut d = 0;
+    while !p.at_end() {
+        let t = &p.t[p.i];
+        if t.is_sym('(') {
+            d += 1;
+        } else if t.is_sym(')') {
+            d -= 1;
+        } else if d == 0 && t.is_kw("AS") {
+            break;
+        } else if d == 0 && t.is_kw("WITH") {
+            while !p.at_end() && !p.kw("AS") {
+                p.i += 1;
+            }
+            break;
+        }
+        params.push(t.clone());
+        p.i += 1;
+    }
+    if params.first().is_some_and(|t| t.is_sym('(')) && params.last().is_some_and(|t| t.is_sym(')'))
+    {
+        params.remove(0);
+        params.pop();
+    }
+    p.expect_kw("AS")?;
+    let body: Vec<Token> = p.t[p.i..].to_vec();
+    if body.is_empty() {
+        return Err("Procedure ohne Rumpf".into());
+    }
+    Ok(ProcDef {
+        database,
+        schema: name.schema.clone().unwrap_or_else(|| "dbo".into()),
+        name: name.name,
+        params,
         body,
         source_sql: render_tokens(&p.t[start..]),
         loc: loc.clone(),

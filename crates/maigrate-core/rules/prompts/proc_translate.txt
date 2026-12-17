@@ -1,0 +1,15 @@
+Translate this SQL Server stored procedure to Teradata.
+
+Original T-SQL:
+```sql
+{{source_sql}}
+```
+
+Pre-translated by rules (names are final, keep them; statements marked with "-- TODO" still need translation):
+```sql
+{{rule_sql}}
+```
+
+Still to fix: {{reasons}}
+
+{{context}}

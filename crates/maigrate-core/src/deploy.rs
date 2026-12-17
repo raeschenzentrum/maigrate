@@ -49,10 +49,13 @@ pub struct RunReport {
     pub verify: Vec<String>,
     /// Ergebnis je View.
     pub views: Vec<ViewOutcome>,
+    /// Ergebnis je Procedure.
+    pub procs: Vec<ViewOutcome>,
     /// Echte LLM-Aufrufe (ohne Cache).
     pub llm_calls: usize,
 }
 
+/// Ergebnis für eine View oder Procedure.
 #[derive(Debug, Clone, Serialize)]
 pub struct ViewOutcome {
     /// `MG_DB.VIEW`
@@ -84,6 +87,10 @@ pub struct DeployOptions {
     pub views_only: bool,
     /// Nur eine Stichprobe von so vielen Views (plus deren Abhängigkeiten).
     pub views_sample: Option<usize>,
+    /// Nur Procedures einspielen; Datenbanken, Tabellen und Views müssen bestehen.
+    pub procs_only: bool,
+    /// Nur eine Stichprobe von so vielen Procedures (plus aufgerufene Procedures).
+    pub procs_sample: Option<usize>,
 }
 
 impl RunReport {
@@ -95,12 +102,12 @@ impl RunReport {
     }
 }
 
-fn up(s: &str) -> String {
+pub(crate) fn up(s: &str) -> String {
     s.to_uppercase()
 }
 
 /// Führt ein Statement aus und hält das Ergebnis fest.
-fn run(
+pub(crate) fn run(
     exec: &mut dyn Executor,
     rep: &mut RunReport,
     object: &str,
@@ -159,7 +166,7 @@ fn databases(
 }
 
 /// Objekte in Datenbanken: Datenbank (gross) → Namen (gross).
-fn objects(
+pub(crate) fn objects(
     exec: &mut dyn Executor,
     dbs: &[String],
 ) -> Result<Result<HashMap<String, BTreeSet<String>>, TdError>> {
@@ -366,6 +373,8 @@ pub fn deploy(
         dry_run,
         views_only,
         views_sample,
+        procs_only,
+        procs_sample,
     } = opts;
     let mut rep = RunReport {
         kind: "Einspielen".into(),
@@ -393,12 +402,12 @@ pub fn deploy(
         }
     };
 
-    if views_only {
+    if views_only || procs_only {
         let mut problems = Vec::new();
         for d in &tr.databases {
             match existing.get(&up(&d.name)) {
                 None => problems.push(format!(
-                    "Datenbank {} fehlt; zuerst ohne --views-only einspielen",
+                    "Datenbank {} fehlt; zuerst ohne --views-only/--procs-only einspielen",
                     d.name
                 )),
                 Some(o) if o != &parent => {
@@ -421,6 +430,19 @@ pub fn deploy(
             .map(|t| (up(&t.database), up(&t.name)))
             .collect();
         let existing_objs = flatten(&objs);
+        if procs_only {
+            crate::deploy_proc::deploy_procs(
+                exec,
+                llm,
+                tr,
+                cfg,
+                &mut rep,
+                dry_run,
+                &existing_objs,
+                procs_sample,
+            )?;
+            return Ok(rep);
+        }
         deploy_views(
             exec,
             llm,
@@ -563,9 +585,10 @@ pub fn deploy(
         .map(|(t, _, _)| (up(&t.database), up(&t.name)))
         .collect();
     let existing_objs = flatten(&objs);
+    let mut llm = llm;
     deploy_views(
         exec,
-        llm,
+        llm.as_deref_mut(),
         tr,
         cfg,
         &mut rep,
@@ -574,6 +597,12 @@ pub fn deploy(
         &existing_objs,
         views_sample,
     )?;
+    // Procedures prüfen gegen den Stand nach Tabellen und Views
+    let now = match objects(exec, &db_names.iter().map(|d| up(d)).collect::<Vec<_>>())? {
+        Ok(m) => flatten(&m),
+        Err(_) => existing_objs,
+    };
+    crate::deploy_proc::deploy_procs(exec, llm, tr, cfg, &mut rep, dry_run, &now, procs_sample)?;
     Ok(rep)
 }
 
@@ -802,7 +831,7 @@ fn deploy_views(
     Ok(())
 }
 
-fn flatten(objs: &HashMap<String, BTreeSet<String>>) -> HashSet<(String, String)> {
+pub(crate) fn flatten(objs: &HashMap<String, BTreeSet<String>>) -> HashSet<(String, String)> {
     objs.iter()
         .flat_map(|(d, ts)| ts.iter().map(move |t| (d.clone(), t.clone())))
         .collect()

@@ -3,6 +3,7 @@
 pub mod book;
 pub mod extras;
 pub mod names;
+pub mod proc;
 pub mod table;
 pub mod types;
 pub mod view;

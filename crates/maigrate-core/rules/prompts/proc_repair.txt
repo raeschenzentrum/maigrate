@@ -1,0 +1,17 @@
+Teradata rejected this stored procedure.
+
+Error: {{error}}
+
+Procedure:
+```sql
+{{failed_sql}}
+```
+
+Original T-SQL for reference:
+```sql
+{{source_sql}}
+```
+
+{{context}}
+
+Return the corrected REPLACE PROCEDURE statement.
