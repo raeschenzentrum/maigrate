@@ -37,7 +37,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | F1 | CLI mit Backend als Bibliothek (`maigrate-core`, `maigrate-cli`); Befehle `analyse`, `translate` | 1 | erledigt (2026-12-16) |
 | F4 | Fortschritt: Ereignisse im Backend (`Progress`), Anzeige mit Restzeit in der CLI | 5 | erledigt (2026-12-17) |
 | F2 | HTTP-Service (`maigrate-server`): `deploy` als Job mit Fortschritt, Jobs nacheinander; CLI mit `--server <url>` als zweitem Weg | 7 | offen |
-| F3 | Mac-App über den HTTP-Service | 7 | offen |
+| F3 | Browser-Oberfläche und Desktop-App, beide über den HTTP-Service | 7 | offen |
 
 ## Tests, Loads und Vergleich mit dem Altsystem
 

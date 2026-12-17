@@ -25,7 +25,7 @@ maigrate besteht aus einem Backend und mehreren Frontends. Die Frontends kommen 
 |---|---|---|
 | 1 | CLI | direkt (Backend als Rust-Bibliothek) |
 | 2 | HTTP-Service | HTTP-API über dem gleichen Backend |
-| 3 | Mac-App | über den HTTP-Service |
+| 3 | Browser und Desktop-App, gleichrangig | über den HTTP-Service |
 
 Cargo-Workspace:
 
@@ -49,7 +49,7 @@ Lange Läufe (Views und Procedures mit LLM) dauern Minuten bis Stunden. Das Back
 
 - Das Backend entscheidet nicht, was angezeigt wird. Das macht das Frontend.
 - Die CLI zeigt Abschnitte bis 50 Objekte Zeile für Zeile. Grössere Abschnitte (z. B. 603 Tabellen) zeigt sie in Schritten von 10 %, Fehler immer. Dazu die geschätzte Restzeit.
-- Die Ereignisse lassen sich als JSON ausgeben. Der HTTP-Service (Stufe 7) gibt sie als Strom an die Mac-App weiter.
+- Die Ereignisse lassen sich als JSON ausgeben. Der HTTP-Service (Stufe 7) gibt sie als Strom an Browser und Desktop-App weiter.
 
 ## Ablauf
 
@@ -397,7 +397,7 @@ Die Konfiguration steht in `maigrate.toml`: Typ-Mapping, Namensregeln, Overrides
 4. Views über LLM mit Reparaturschleife.
 5. Procedures, danach Functions und Trigger.
 6. Weitere Quellen: Verzeichnis wählen, Git, MS SQL direkt.
-7. HTTP-Service, dann Mac-App. `deploy` läuft dort als Job: starten, Fortschritt abfragen, Ergebnis holen. Jobs laufen nacheinander, weil es nur einen LLM-Rechner gibt. Die CLI behält den lokalen Modus und bekommt `--server <url>` als zweiten Weg.
+7. HTTP-Service, dann Browser-Oberfläche und Desktop-App. `deploy` läuft dort als Job: starten, Fortschritt abfragen, Ergebnis holen. Jobs laufen nacheinander, weil es nur einen LLM-Rechner gibt. Die CLI behält den lokalen Modus und bekommt `--server <url>` als zweiten Weg.
 8. Datenmigration.
 9. Tests und Vergleich: Objekte testen, Loads auf Teradata ausführen, Ergebnisse mit dem MS-SQL-Altsystem vergleichen.
 10. Chat während der Migrationsläufe, über den HTTP-Service.
@@ -409,7 +409,7 @@ Die Konfiguration steht in `maigrate.toml`: Typ-Mapping, Namensregeln, Overrides
 | F1 | Quelle | Zuerst das Zip mit exportierten Skripten. Später Verzeichnis wählen, direkt aus Git, direkt aus MS SQL (Todos). |
 | F2 | Objektarten | Tabellen und Views zuerst. Alle weiteren Objektarten als Todos. |
 | F3 | DDL oder Daten | Zuerst nur DDL. Daten später. |
-| F4 | «Service» | Zuerst eine CLI, die das Backend als Bibliothek aufruft. Dann ein HTTP-Service, dann eine Mac-App. |
+| F4 | «Service» | Zuerst eine CLI, die das Backend als Bibliothek aufruft. Dann ein HTTP-Service, dann eine Mac-App. Später präzisiert: Desktop-App, gleichrangig mit dem Zugriff über den Browser. |
 | F5 | Zielumgebung | Die Teradata hinter dem bestehenden MCP-Server im Homelab. |
 | F6 | Datenbanken anlegen | maigrate legt sie an, unter der Eltern-Datenbank `MAIGRATE` (2 GB). Name aus `USE` hat Vorrang vor dem Verzeichnis, davor Präfix `MG_`. Je Datenbank 100 MB. |
 | F7 | Primary Index | PK wird UPI, sonst der erste Unique Index, sonst NOPI. Override-Datei je Tabelle. |
