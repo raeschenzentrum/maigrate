@@ -1419,6 +1419,25 @@ mod tests {
     }
 
     #[test]
+    fn str_isnumeric_isdate() {
+        let r = run(
+            "USE Db1\nGO\nCREATE VIEW dbo.V AS SELECT RIGHT(STR(t.N), 2) AS j, ISNUMERIC(t.S) AS n, ISDATE(t.S) AS d FROM dbo.T t\nGO\n",
+        );
+        assert!(r.llm.is_empty(), "{:?}", r.llm);
+        assert!(r.sql.contains("RIGHT(LPAD(TRIM(CAST(CAST(ROUND(t.N, 0) AS DECIMAL(38,0) FORMAT '-(37)9') AS VARCHAR(40))), 10), 2) AS j"), "{}", r.sql);
+        assert!(r.sql.contains("CASE WHEN TRIM(t.S) <> '' AND TRYCAST(t.S AS FLOAT) IS NOT NULL THEN 1 ELSE 0 END AS n"), "{}", r.sql);
+        assert!(
+            r.sql
+                .contains("WHEN CHARACTER_LENGTH(TRIM(t.S)) = 8 THEN SUBSTR(TRIM(t.S), 1, 4)"),
+            "{}",
+            r.sql
+        );
+        // STR mit Länge: LLM
+        let r = run("USE Db1\nGO\nCREATE VIEW dbo.V AS SELECT STR(t.N, 5) AS j FROM dbo.T t\nGO\n");
+        assert!(r.llm.iter().any(|x| x.contains("STR")), "{:?}", r.llm);
+    }
+
+    #[test]
     fn markiert_fuer_llm_und_fehlende_objekte() {
         let r = run(
             "USE Db1\nGO\nCREATE VIEW dbo.V AS SELECT TOP 5 CONVERT(varchar(30), d, 109) + 'x' AS k FROM Db9.dbo.X ORDER BY k\nGO\n",

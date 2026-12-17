@@ -290,6 +290,24 @@ args = 2
 template = "POSITION({1} IN {2})"
 args = 2
 
+# STR(x): Zahl gerundet, rechtsbündig auf 10 Zeichen. Mit Länge oder Dezimalen: LLM.
+# Abweichung: über 10 Stellen gibt MS SQL «**********», Teradata schneidet ab.
+[view.functions.STR]
+template = "LPAD(TRIM(CAST(CAST(ROUND({1}, 0) AS DECIMAL(38,0) FORMAT '-(37)9') AS VARCHAR(40))), 10)"
+args = 1
+
+# ISNUMERIC(x): 1, wenn x als Zahl lesbar ist; leer und NULL geben 0.
+# Abweichung: Geldzeichen und Tausendertrenner (z. B. «$12», «1,000») gibt MS SQL als Zahl, Teradata nicht.
+[view.functions.ISNUMERIC]
+template = "CASE WHEN TRIM({1}) <> '' AND TRYCAST({1} AS FLOAT) IS NOT NULL THEN 1 ELSE 0 END"
+args = 1
+
+# ISDATE(x): 1 für ein gültiges Datum als «YYYYMMDD» oder «YYYY-MM-DD» ab 1753 (wie DATETIME in MS SQL).
+# Abweichung: andere Schreibweisen (z. B. «31.01.2019», mit Uhrzeit) geben 0; in MS SQL hängt das von Sprache und DATEFORMAT ab.
+[view.functions.ISDATE]
+template = "CASE WHEN TRYCAST(CASE WHEN CHARACTER_LENGTH(TRIM({1})) = 8 THEN SUBSTR(TRIM({1}), 1, 4) || '-' || SUBSTR(TRIM({1}), 5, 2) || '-' || SUBSTR(TRIM({1}), 7, 2) ELSE TRIM({1}) END AS DATE) BETWEEN DATE '1753-01-01' AND DATE '9999-12-31' THEN 1 ELSE 0 END"
+args = 1
+
 # Ohne Regel, ans LLM.
 [view.functions.DATENAME]
 llm = true
@@ -297,15 +315,9 @@ llm = true
 llm = true
 [view.functions.PATINDEX]
 llm = true
-[view.functions.ISNUMERIC]
-llm = true
-[view.functions.ISDATE]
-llm = true
 [view.functions.DATEFROMPARTS]
 llm = true
 [view.functions.EOMONTH]
-llm = true
-[view.functions.STR]
 llm = true
 [view.functions.BINARY_CHECKSUM]
 llm = true

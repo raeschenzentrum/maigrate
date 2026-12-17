@@ -197,6 +197,9 @@ Häufige T-SQL-Konstrukte und ihre Übersetzung. Ein Teil geht über Regeln, der
 | `GETDATE()` | `CURRENT_TIMESTAMP` |
 | `LEFT(x, n)`, `RIGHT(x, n)` | bleiben (gibt es in Teradata, gleiches Verhalten für Text). Bei Zahlen meldet Teradata Fehler 9881, MS SQL wandelt still um |
 | `CHARINDEX(a, b)` | `POSITION(a IN b)`: 0, wenn nicht gefunden; Gross/klein nach Spaltenattribut. Abweichung: leerer Suchtext gibt 1 statt 0. Mit Startposition: LLM |
+| `STR(x)` | `LPAD(TRIM(CAST(CAST(ROUND(x, 0) AS DECIMAL(38,0) FORMAT '-(37)9') AS VARCHAR(40))), 10)`: gerundet, rechtsbündig auf 10 Zeichen. `FORMAT` verhindert den Punkt am Ende (`202001.`). Abweichung: über 10 Stellen gibt MS SQL `**********`, Teradata schneidet ab. Mit Länge oder Dezimalen: LLM |
+| `ISNUMERIC(x)` | `CASE WHEN TRIM(x) <> '' AND TRYCAST(x AS FLOAT) IS NOT NULL THEN 1 ELSE 0 END`. Leer gibt 0 wie in MS SQL (`TRYCAST('' AS FLOAT)` allein gäbe 0.0). Abweichung: Geldzeichen und Tausendertrenner (`$12`, `1,000`) zählen in MS SQL als Zahl, in Teradata nicht |
+| `ISDATE(x)` | 1 für ein gültiges Datum als `YYYYMMDD` oder `YYYY-MM-DD` ab 1753 (Bereich von `DATETIME`). `TRYCAST` kennt kein `FORMAT`, darum baut die Regel `YYYYMMDD` zu `YYYY-MM-DD` um. Abweichung: andere Schreibweisen (`31.01.2019`, mit Uhrzeit) geben 0; in MS SQL hängt das von Sprache und `DATEFORMAT` ab |
 | `LEN(x)` | `CHARACTER_LENGTH(TRIM(TRAILING FROM x))` (`LEN` ignoriert Leerzeichen am Ende) |
 | `DATEADD(teil, n, d)` | Jahr, Quartal, Monat: `ADD_MONTHS(d, 12 * (n))` usw. Woche, Tag, Stunde, Minute, Sekunde: `(d + CAST(n AS INTERVAL DAY(4)))` usw. Geht für `DATE` und `TIMESTAMP`, höchstens 9999 Einheiten |
 | `DATEDIFF(day, a, b)` | `(CAST(b AS DATE) - CAST(a AS DATE))`; andere Teile gehen ans LLM |
