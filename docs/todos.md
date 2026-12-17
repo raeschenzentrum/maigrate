@@ -36,6 +36,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 |---|---|---|---|
 | F1 | CLI mit Backend als Bibliothek (`maigrate-core`, `maigrate-cli`); Befehle `analyse`, `translate` | 1 | erledigt (2026-12-16) |
 | F4 | Fortschritt: Ereignisse im Backend (`Progress`), Anzeige mit Restzeit in der CLI | 5 | erledigt (2026-12-17) |
+| F5 | Zugangs-Token für die API (`[server] token`), Abfrage in der Oberfläche; für den Zugriff im lokalen Netz | 7 | erledigt (2026-12-17) |
 | F2 | HTTP-Service (`maigrate serve`, Crate `maigrate-server`): Läufe als Aufträge in einer Warteschlange, Fortschritt, Ergebnisse über eine JSON-API; volle Läufe nur mit Bestätigung | 7 | erledigt (2026-12-17) |
 | F4 | CLI mit `--server <url>` als zweitem Weg (Lauf am Dienst starten, Fortschritt in der Konsole) | 7 | offen |
 | F3 | Browser-Oberfläche: erledigt (2026-12-17), Läufe starten, Fortschritt, Übersicht, Objekte mit Quelle und Ziel nebeneinander, Einspielen, Objekttest, Dateien. Desktop-App: offen | 7 | teilweise |

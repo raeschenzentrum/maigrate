@@ -440,7 +440,7 @@ note = "Indizes aus- und einschalten gibt es in Teradata nicht"
 
 ## Web-Oberfläche (Stufe 7)
 
-`maigrate serve` startet den HTTP-Service mit Oberfläche im Browser, Standard `http://127.0.0.1:9030/` (`[server] bind`, `port`, `jobs_dir`). Er hört nur lokal, weil die Oberfläche Kunden-SQL zeigt. Vom Mac aus über einen SSH-Tunnel (`-L 9030:127.0.0.1:9030`). Eine Freigabe im Netz meldet der Dienst beim Start als Warnung.
+`maigrate serve` startet den HTTP-Service mit Oberfläche im Browser, Standard `http://127.0.0.1:9030/` (`[server] bind`, `port`, `jobs_dir`). Standard ist nur lokal, weil die Oberfläche Kunden-SQL zeigt. Für den Zugriff vom Mac im lokalen Netz `[server] bind = "0.0.0.0"` und ein Token `[server] token = "…"` setzen, beides nur in `maigrate.local.toml`. Mit Token verlangt jede API-Anfrage `Authorization: Bearer <token>`; die Oberfläche fragt beim ersten Mal danach und merkt es sich im Browser. Ohne Token im Netz warnt der Dienst beim Start.
 
 - **Läufe:** Übersetzen, Prüfen, Einspielen (dry-run, replace, nur Views, nur Procedures, Stichproben), Objekttest. Quelle als Pfad auf dem Server, dazu `nur`/`ohne` wie in der CLI. Ein Lauf ist ein Auftrag in einer Warteschlange; Aufträge laufen nacheinander, weil es nur einen LLM-Rechner gibt. Wartende Aufträge lassen sich abbrechen.
 - **Volle Läufe** über alle Views oder Procedures (Einspielen ohne Stichprobe, Objekttest ohne Stichprobe) lehnt der Dienst ab, ausser sie sind ausdrücklich bestätigt (Häkchen und Rückfrage in der Oberfläche).

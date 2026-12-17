@@ -3,10 +3,25 @@
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const api = async (path, opts) => {
-  const r = await fetch(path, opts);
+// Token für die API: im Browser gespeichert, bei 401 neu abgefragt
+let asking = null;
+const askToken = () => asking || (asking = new Promise((res) => {
+  const t = prompt("Zugangs-Token für mAIgrate:");
+  if (t) localStorage.setItem("token", t.trim());
+  asking = null;
+  res(!!t);
+}));
+const api = async (path, opts = {}, retry = true) => {
+  const headers = Object.assign({}, opts.headers || {});
+  const tok = localStorage.getItem("token");
+  if (tok) headers.Authorization = "Bearer " + tok;
+  const r = await fetch(path, Object.assign({}, opts, { headers }));
   const ct = r.headers.get("content-type") || "";
   const body = ct.includes("json") ? await r.json() : await r.text();
+  if (r.status === 401 && retry) {
+    localStorage.removeItem("token");
+    if (await askToken()) return api(path, opts, false);
+  }
   if (!r.ok) throw new Error(body.fehler || body || r.statusText);
   return body;
 };

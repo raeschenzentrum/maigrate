@@ -37,6 +37,8 @@ pub struct Server {
     pub port: u16,
     /// Ordner für die Läufe (je Lauf ein Unterordner mit Ergebnissen).
     pub jobs_dir: String,
+    /// Zugangs-Token für die API; leer = ohne Anmeldung. Nur in `maigrate.local.toml`.
+    pub token: String,
 }
 
 impl Default for Server {
@@ -45,6 +47,7 @@ impl Default for Server {
             bind: "127.0.0.1".into(),
             port: 9030,
             jobs_dir: "maigrate-laeufe".into(),
+            token: String::new(),
         }
     }
 }

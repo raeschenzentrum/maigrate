@@ -322,9 +322,15 @@ pub fn serve(cfg: Config) -> Result<()> {
         std::thread::spawn(move || worker(sh));
     }
     let server = Server::http(&addr).map_err(|e| anyhow::anyhow!("{addr}: {e}"))?;
-    if shared.cfg.server.bind != "127.0.0.1" && shared.cfg.server.bind != "localhost" {
+    let local = shared.cfg.server.bind == "127.0.0.1" || shared.cfg.server.bind == "localhost";
+    if !local && shared.cfg.server.token.is_empty() {
         eprintln!(
-            "Achtung: Dienst hört auf {}, nicht nur lokal. Die Oberfläche zeigt Kunden-SQL.",
+            "Achtung: Dienst hört auf {} ohne Token. Die Oberfläche zeigt Kunden-SQL; [server] token setzen.",
+            shared.cfg.server.bind
+        );
+    } else if !local {
+        println!(
+            "Dienst hört auf {}, API nur mit Token.",
             shared.cfg.server.bind
         );
     }
@@ -434,8 +440,33 @@ fn list_files(root: &Path) -> Vec<Value> {
     out
 }
 
+/// Gleich lange Zeichenfolgen ohne frühen Abbruch vergleichen.
+fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
+}
+
+/// Token aus `Authorization: Bearer …`.
+fn bearer(req: &Request) -> Option<String> {
+    req.headers()
+        .iter()
+        .find(|h| h.field.equiv("Authorization"))
+        .and_then(|h| h.value.as_str().strip_prefix("Bearer ").map(str::to_owned))
+}
+
 fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
     let (path, params) = split_url(req.url());
+    // API nur mit Token, falls einer gesetzt ist; Seite, Skript und Stil sind ohne Daten
+    let token = &sh.cfg.server.token;
+    if path.starts_with("/api/")
+        && !token.is_empty()
+        && !bearer(&req).is_some_and(|t| same(&t, token))
+    {
+        return respond_json(
+            req,
+            401,
+            &json!({"fehler": "Anmeldung nötig", "anmeldung": true}),
+        );
+    }
     let param = |k: &str| params.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone());
     let method = req.method().clone();
     let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
@@ -629,6 +660,13 @@ mod tests {
         r.voll_bestaetigt = true;
         assert!(validate(&r).is_ok());
         assert!(validate(&req("loeschen")).is_err());
+    }
+
+    #[test]
+    fn token_vergleich() {
+        assert!(same("abc", "abc"));
+        assert!(!same("abc", "abd"));
+        assert!(!same("abc", "abcd"));
     }
 
     #[test]
