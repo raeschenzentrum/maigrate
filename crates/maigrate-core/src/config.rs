@@ -39,6 +39,11 @@ pub struct Server {
     pub jobs_dir: String,
     /// Zugangs-Token für die API; leer = ohne Anmeldung. Nur in `maigrate.local.toml`.
     pub token: String,
+    /// Ordner, in denen die Oberfläche Zip-Dateien als Quelle anbietet (Unterordner bis Tiefe 3).
+    /// Hochgeladene Zips liegen unter `<jobs_dir>/quellen`.
+    pub quellen_ordner: Vec<String>,
+    /// Grösste Zip-Datei beim Hochladen, in MB.
+    pub max_upload_mb: u64,
 }
 
 impl Default for Server {
@@ -48,6 +53,8 @@ impl Default for Server {
             port: 9030,
             jobs_dir: "maigrate-laeufe".into(),
             token: String::new(),
+            quellen_ordner: Vec::new(),
+            max_upload_mb: 500,
         }
     }
 }

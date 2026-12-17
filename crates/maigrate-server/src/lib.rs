@@ -8,6 +8,7 @@
 //! Standard ist `127.0.0.1`: die Oberfläche zeigt Kunden-SQL und ist nicht für das Netz gedacht.
 
 use std::collections::VecDeque;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -453,6 +454,81 @@ fn bearer(req: &Request) -> Option<String> {
         .and_then(|h| h.value.as_str().strip_prefix("Bearer ").map(str::to_owned))
 }
 
+/// Zip-Dateien in einem Ordner, bis Tiefe 3.
+fn find_zips(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() && depth < 3 {
+            find_zips(&p, depth + 1, out);
+        } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip")) {
+            out.push(p);
+        }
+    }
+}
+
+/// Quellen für die Auswahl: hochgeladene Zips und Zips aus `[server] quellen_ordner`.
+fn quellen(sh: &Shared) -> Vec<Value> {
+    let up = sh.dir.join("quellen");
+    let mut zips = Vec::new();
+    find_zips(&up, 0, &mut zips);
+    let n_up = zips.len();
+    for d in &sh.cfg.server.quellen_ordner {
+        find_zips(Path::new(d), 0, &mut zips);
+    }
+    let mut out: Vec<Value> = zips
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let meta = std::fs::metadata(p).ok();
+            let geaendert = meta
+                .as_ref()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_secs());
+            json!({
+                "pfad": std::fs::canonicalize(p).unwrap_or(p.clone()).display().to_string(),
+                "name": p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                "bytes": meta.map(|m| m.len()).unwrap_or(0),
+                "geaendert": geaendert,
+                "hochgeladen": i < n_up,
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| b["geaendert"].as_u64().cmp(&a["geaendert"].as_u64()));
+    out
+}
+
+/// Dateiname für einen Upload: nur Buchstaben, Ziffern, `-_.`; Endung `.zip`.
+fn upload_name(n: &str) -> Option<String> {
+    let base = n.rsplit(['/', '\\']).next().unwrap_or(n);
+    let clean: String = base
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || "-_.".contains(c) { c } else { '_' })
+        .collect();
+    let clean = clean.trim_start_matches('.').to_owned();
+    (clean.to_lowercase().ends_with(".zip") && clean.len() > 4).then_some(clean)
+}
+
+/// Ordner einer Quelle mit Anzahl `.sql`-Dateien darunter (bis Tiefe 4).
+fn folders(quelle: &Path) -> Result<Vec<Value>> {
+    let src = maigrate_core::source::open(quelle)?;
+    let mut counts: std::collections::BTreeMap<String, usize> = Default::default();
+    let paths = src.paths()?;
+    for p in &paths {
+        let parts: Vec<&str> = p.split('/').collect();
+        for k in 1..parts.len().min(5) {
+            *counts.entry(parts[..k].join("/")).or_default() += 1;
+        }
+    }
+    let mut out: Vec<Value> = counts
+        .into_iter()
+        .map(|(p, n)| json!({"pfad": p, "dateien": n}))
+        .collect();
+    out.insert(0, json!({"pfad": "", "dateien": paths.len()}));
+    Ok(out)
+}
+
 fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
     let (path, params) = split_url(req.url());
     // API nur mit Token, falls einer gesetzt ist; Seite, Skript und Stil sind ohne Daten
@@ -493,6 +569,39 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
                 "laeufe": sh.dir.display().to_string(),
             });
             respond_json(req, 200, &v)
+        }
+        (Method::Get, ["api", "quellen"]) => respond_json(req, 200, &json!(quellen(sh))),
+        (Method::Post, ["api", "quellen"]) => {
+            let Some(name) = param("name").as_deref().and_then(upload_name) else {
+                return respond_json(req, 400, &json!({"fehler": "Nur .zip-Dateien"}));
+            };
+            let max = sh.cfg.server.max_upload_mb * 1024 * 1024;
+            if req.body_length().is_some_and(|n| n as u64 > max) {
+                return respond_json(req, 413, &json!({"fehler": format!("Grösser als {} MB", sh.cfg.server.max_upload_mb)}));
+            }
+            let mut body = Vec::new();
+            req.as_reader().take(max + 1).read_to_end(&mut body)?;
+            if body.len() as u64 > max {
+                return respond_json(req, 413, &json!({"fehler": format!("Grösser als {} MB", sh.cfg.server.max_upload_mb)}));
+            }
+            if !body.starts_with(b"PK") {
+                return respond_json(req, 400, &json!({"fehler": "Keine Zip-Datei"}));
+            }
+            let dir = sh.dir.join("quellen");
+            std::fs::create_dir_all(&dir)?;
+            let p = dir.join(&name);
+            std::fs::write(&p, &body)?;
+            let pfad = std::fs::canonicalize(&p).unwrap_or(p).display().to_string();
+            respond_json(req, 201, &json!({"pfad": pfad, "name": name}))
+        }
+        (Method::Get, ["api", "quellen", "ordner"]) => {
+            let Some(q) = param("quelle") else {
+                return respond_json(req, 400, &json!({"fehler": "Quelle fehlt"}));
+            };
+            match folders(Path::new(q.trim())) {
+                Ok(v) => respond_json(req, 200, &json!(v)),
+                Err(e) => respond_json(req, 400, &json!({"fehler": format!("{e:#}")})),
+            }
         }
         (Method::Get, ["api", "jobs"]) => {
             let st = sh.state.lock().unwrap();
@@ -660,6 +769,14 @@ mod tests {
         r.voll_bestaetigt = true;
         assert!(validate(&r).is_ok());
         assert!(validate(&req("loeschen")).is_err());
+    }
+
+    #[test]
+    fn upload_namen() {
+        assert_eq!(upload_name("Auszug 2026.zip").as_deref(), Some("Auszug_2026.zip"));
+        assert_eq!(upload_name("../../x.zip").as_deref(), Some("x.zip"));
+        assert_eq!(upload_name("x.sql"), None);
+        assert_eq!(upload_name(".zip"), None);
     }
 
     #[test]

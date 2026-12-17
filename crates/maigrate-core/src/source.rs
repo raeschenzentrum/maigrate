@@ -25,6 +25,10 @@ pub trait Source {
     fn files(&self) -> Result<Vec<SourceFile>>;
     /// Kurze Beschreibung für den Bericht.
     fn describe(&self) -> String;
+    /// Nur die Pfade der `.sql`-Dateien, ohne Inhalt (für Übersichten).
+    fn paths(&self) -> Result<Vec<String>> {
+        Ok(self.files()?.into_iter().map(|f| f.path).collect())
+    }
 }
 
 /// Wählt die passende Quelle für einen Pfad: Zip-Datei oder Verzeichnis.
@@ -204,6 +208,22 @@ pub struct ZipSource {
 }
 
 impl Source for ZipSource {
+    fn paths(&self) -> Result<Vec<String>> {
+        let f = fs::File::open(&self.path)
+            .with_context(|| format!("Zip öffnen: {}", self.path.display()))?;
+        let mut zip = zip::ZipArchive::new(f).context("Zip lesen")?;
+        let mut out = Vec::new();
+        for i in 0..zip.len() {
+            let e = zip.by_index_raw(i)?;
+            let n = String::from_utf8_lossy(e.name_raw()).into_owned();
+            if !e.is_dir() && is_sql(&n) {
+                out.push(n);
+            }
+        }
+        out.sort();
+        Ok(out)
+    }
+
     fn files(&self) -> Result<Vec<SourceFile>> {
         let f = fs::File::open(&self.path)
             .with_context(|| format!("Zip öffnen: {}", self.path.display()))?;
