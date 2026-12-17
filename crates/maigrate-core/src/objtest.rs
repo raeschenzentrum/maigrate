@@ -218,6 +218,7 @@ mod tests {
             missing: vec![],
             view_refs: vec![],
             table_refs: vec![],
+            func_refs: vec![],
         }
     }
 

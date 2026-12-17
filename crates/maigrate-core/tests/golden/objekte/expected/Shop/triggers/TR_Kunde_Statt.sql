@@ -1,0 +1,8 @@
+-- Quelle: Shop.dbo.TR_Kunde_Statt (Shop/Trigger/Trigger.sql:18)
+-- Trigger
+-- MANUELL: INSTEAD OF-Trigger: gibt es in Teradata nicht
+-- Quelle:
+--   CREATE TRIGGER [dbo].[TR_Kunde_Statt] ON [dbo].[Kunde]
+--   INSTEAD OF DELETE
+--   AS
+--   UPDATE [dbo].[Kunde] SET [Aktiv] = 0 WHERE [KundeId] IN(SELECT [KundeId] FROM deleted)

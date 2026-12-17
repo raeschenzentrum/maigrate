@@ -1,0 +1,5 @@
+-- Quelle: Shop.dbo.S_Netto (Shop/Sonstiges/Synonyme.sql:7)
+-- Synonym
+-- Hinweis: zeigt auf Function Shop.F_Netto; Aufrufe gehen direkt dorthin
+-- Quelle:
+--   CREATE SYNONYM [dbo].[S_Netto] FOR [dbo].[F_Netto]

@@ -492,6 +492,21 @@ fn print_summary(tr: &maigrate_core::Translation) {
             c(Status::Manuell)
         );
     }
+    if !tr.objects.is_empty() {
+        let mut m: std::collections::BTreeMap<&str, (usize, usize)> = Default::default();
+        for o in &tr.objects {
+            let e = m.entry(o.kind.label()).or_default();
+            e.0 += 1;
+            if o.status == Status::Ok {
+                e.1 += 1;
+            }
+        }
+        let k: Vec<String> = m
+            .iter()
+            .map(|(k, (n, ok))| format!("{k} {n} (über Regeln {ok})"))
+            .collect();
+        println!("Weitere Objekte: {}", k.join(", "));
+    }
     let mut kinds = std::collections::BTreeMap::new();
     for d in &tr.deferred {
         *kinds.entry(d.kind.label()).or_insert(0) += 1;

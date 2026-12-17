@@ -1,0 +1,8 @@
+-- Quelle: Shop.dbo.Kunde (Shop/Tabellen/Tabellen.sql:3)
+CREATE MULTISET TABLE Shop.Kunde
+(
+    KundeId INTEGER NOT NULL,
+    Name VARCHAR(100) CHARACTER SET UNICODE NOT CASESPECIFIC NOT NULL,
+    Aktiv BYTEINT NOT NULL CHECK (Aktiv IN (0, 1))
+)
+UNIQUE PRIMARY INDEX (KundeId);

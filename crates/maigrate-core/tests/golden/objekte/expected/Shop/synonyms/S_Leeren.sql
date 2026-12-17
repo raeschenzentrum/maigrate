@@ -1,0 +1,5 @@
+-- Quelle: Shop.dbo.S_Leeren (Shop/Sonstiges/Synonyme.sql:5)
+-- Synonym
+-- Hinweis: zeigt auf Procedure Shop.P_Leeren; Aufrufe gehen direkt dorthin
+-- Quelle:
+--   CREATE SYNONYM [dbo].[S_Leeren] FOR [dbo].[P_Leeren]

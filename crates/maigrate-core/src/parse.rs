@@ -16,6 +16,8 @@ pub struct Parsed {
     pub tables: Vec<Table>,
     pub views: Vec<ViewDef>,
     pub procs: Vec<ProcDef>,
+    /// Functions, Trigger, Synonyme, Sequences.
+    pub modules: Vec<ModuleDef>,
     pub deferred: Vec<Deferred>,
     pub messages: Vec<Message>,
 }
@@ -179,6 +181,33 @@ fn parse_batch(
                     )),
                 }
                 p.i = p.t.len();
+                continue;
+            }
+            if let Some(kind @ (ObjectKind::Function | ObjectKind::Trigger)) = module_kind(p, j) {
+                // Functions und Trigger stehen allein im Batch.
+                match parse_module(p, j + 1, kind, db.as_deref(), &loc, true) {
+                    Ok(m) => out.modules.push(m),
+                    Err(e) => out.messages.push(Message::error(
+                        Some(loc),
+                        format!("CREATE {} nicht lesbar: {e}", kind.label().to_uppercase()),
+                    )),
+                }
+                p.i = p.t.len();
+                continue;
+            }
+            if is_create
+                && let Some(kind @ (ObjectKind::Synonym | ObjectKind::Sequence)) = other_kind(p, j)
+            {
+                match parse_module(p, j + 1, kind, db.as_deref(), &loc, false) {
+                    Ok(m) => out.modules.push(m),
+                    Err(e) => {
+                        out.messages.push(Message::error(
+                            Some(loc),
+                            format!("CREATE {} nicht lesbar: {e}", kind.label().to_uppercase()),
+                        ));
+                        p.i = j + 1;
+                    }
+                }
                 continue;
             }
             if let Some(kind) = module_kind(p, j) {
@@ -829,6 +858,67 @@ fn parse_view(p: &mut P, j: usize, db: Option<&str>, loc: &Loc) -> Result<ViewDe
 }
 
 // ---------------------------------------------------------------- CREATE PROCEDURE
+
+/// Function, Trigger, Synonym oder Sequence: Name und die Tokens danach.
+/// Die Regeln je Art lesen den Rest selbst.
+#[derive(Debug, Clone)]
+pub struct ModuleDef {
+    pub kind: ObjectKind,
+    pub database: String,
+    pub schema: String,
+    pub name: String,
+    /// Tokens nach dem Namen bis zum Ende des Batches (Function, Trigger)
+    /// oder bis `;` bzw. zum nächsten Statement (Synonym, Sequence).
+    pub rest: Vec<Token>,
+    pub source_sql: String,
+    pub loc: Loc,
+}
+
+/// Statement-Anfang, der ein Synonym oder eine Sequence beendet.
+const NEXT_STMT: &[&str] = &[
+    "CREATE", "ALTER", "DROP", "IF", "EXEC", "EXECUTE", "INSERT", "UPDATE", "DELETE", "SELECT",
+    "GRANT", "PRINT", "USE", "SET", "DECLARE", "BEGIN",
+];
+
+fn parse_module(
+    p: &mut P,
+    j: usize,
+    kind: ObjectKind,
+    db: Option<&str>,
+    loc: &Loc,
+    whole_batch: bool,
+) -> Result<ModuleDef, String> {
+    let start = p.i;
+    p.i = j;
+    let name = p.name()?;
+    let database = resolve_db(&name, db)?;
+    let from = p.i;
+    let mut end = p.t.len();
+    if !whole_batch {
+        for (k, t) in p.t.iter().enumerate().skip(from) {
+            if t.is_sym(';') || (k > from && NEXT_STMT.iter().any(|w| t.is_kw(w))) {
+                end = k;
+                break;
+            }
+        }
+    }
+    let rest = p.t[from..end].to_vec();
+    let stop = if end < p.t.len() && p.t[end].is_sym(';') {
+        end + 1
+    } else {
+        end
+    };
+    p.i = stop;
+    Ok(ModuleDef {
+        kind,
+        database,
+        schema: name.schema.clone().unwrap_or_else(|| "dbo".into()),
+        name: name.name,
+        rest,
+        source_sql: render_tokens(&p.t[start..end]),
+        loc: loc.clone(),
+    })
+}
 
 /// Procedure: Name, Parameter-Tokens, Rumpf nach `AS` bis zum Ende des Batches.
 #[derive(Debug, Clone)]

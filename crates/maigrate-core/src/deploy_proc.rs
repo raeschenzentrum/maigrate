@@ -132,6 +132,18 @@ pub fn deploy_procs(
     let views: Vec<usize> = views.into_iter().collect();
     crate::deploy::view_grants(tr, &views, &mut grants);
     crate::deploy::send_grants(exec, rep, &grants, dry_run)?;
+    let mut fgrants = BTreeSet::new();
+    for &i in &order {
+        for (d, _) in &tr.procs[i].func_refs {
+            fgrants.insert((d.clone(), tr.procs[i].database.clone()));
+        }
+    }
+    for &j in &views {
+        for (d, _) in &tr.views[j].func_refs {
+            fgrants.insert((d.clone(), tr.views[j].database.clone()));
+        }
+    }
+    crate::deploy::send_func_grants(exec, rep, &fgrants, dry_run)?;
 
     let mut ok_procs: HashSet<(String, String)> = existing.clone();
     let mut tk = Tracker::start(progress, "Procedures", order.len());

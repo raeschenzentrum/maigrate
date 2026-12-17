@@ -1,0 +1,10 @@
+-- Quelle: Shop.dbo.F_Anzahl (Shop/Functions/Functions.sql:21)
+-- Function
+-- MANUELL: Function liest Tabellen: eine Teradata-SQL-UDF kann das nicht (Ersatz: View oder Join beim Aufrufer)
+-- Quelle:
+--   CREATE FUNCTION [dbo].[F_Anzahl] ()
+--   RETURNS int
+--   AS
+--   BEGIN
+--   RETURN(SELECT COUNT(*) FROM [dbo].[Kunde])
+--   END

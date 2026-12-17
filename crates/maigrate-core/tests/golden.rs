@@ -55,3 +55,8 @@ fn run_case(name: &str) {
 fn basis() {
     run_case("basis");
 }
+
+#[test]
+fn objekte() {
+    run_case("objekte");
+}

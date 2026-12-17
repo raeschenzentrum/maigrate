@@ -289,6 +289,27 @@ Alles andere markiert mAIgrate als `-- TODO` und gibt die Procedure ans LLM: `UP
 - Teradata meldet über den Treiber bei einer fehlerhaften Procedure nur Fehler 5526, ohne die Meldungen des Compilers. Auch eine fehlende Tabelle oder Procedure ergibt nur 5526. mAIgrate prüft darum nach einem 5526 jedes `INSERT`, `UPDATE`, `DELETE`, `SELECT` einzeln mit `EXPLAIN`, Variablen als `CAST(NULL AS typ)`, und jedes `CALL` im Katalog. Der erste echte Fehler geht ans LLM.
 - `maigrate deploy --procs-only` spielt nur Procedures ein. `--procs-sample n` nimmt eine Stichprobe, halb mit LLM-Bedarf, halb über Regeln, nur aus Procedures, deren Tabellen und Views schon bestehen.
 
+### Functions, Trigger, Synonyme, Sequences
+
+Geprüft auf Teradata 20.00 mit eigenen Beispielen (Golden-Fall `objekte`); der Bestand enthält keine dieser Objekte.
+
+| MS SQL | Teradata | Grund |
+|---|---|---|
+| Skalare Function mit `RETURN ausdruck` | `REPLACE FUNCTION db.f (p_x TYP) RETURNS TYP LANGUAGE SQL CONTAINS SQL [NOT] DETERMINISTIC SQL SECURITY DEFINER COLLATION INVOKER INLINE TYPE 1 RETURN ausdruck` | SQL-UDF. Der Ausdruck läuft über die View-Regeln. `NOT DETERMINISTIC`, wenn er `CURRENT_…` enthält. Default-Werte von Parametern fallen weg (Hinweis) |
+| Skalare Function mit Variablen, mehreren Statements oder `SELECT` | manuell | Eine SQL-UDF gibt genau einen Ausdruck zurück und liest keine Tabellen |
+| Table-Function ohne Parameter (`RETURNS TABLE AS RETURN (SELECT …)`) | View gleichen Namens; `FROM dbo.f()` wird `FROM db.f` | Läuft dann wie jede View (Reihenfolge, GRANTs, LLM, Objekttest) |
+| Table-Function mit Parametern, `RETURNS @t TABLE` | manuell | Teradata kennt keine Table-Functions in SQL |
+| Trigger `AFTER`/`FOR` | je Ereignis ein Trigger `REPLACE TRIGGER db.t[_I/_U/_D] AFTER … ON db.tab REFERENCING NEW TABLE AS inserted OLD TABLE AS deleted FOR EACH STATEMENT (…;)` | Teradata kennt ein Ereignis je Trigger. `inserted`/`deleted` bleiben als Namen. Im Rumpf nur `INSERT`, `UPDATE`, `DELETE` |
+| `INSTEAD OF`, DDL-Trigger, `UPDATE()`, Variablen im Rumpf, `deleted` bei INSERT | manuell | gibt es in Teradata nicht |
+| Synonym auf Tabelle oder View | View `SELECT * FROM ziel` | Teradata kennt keine Synonyme |
+| Synonym auf Procedure oder Function | kein Objekt; Aufrufe gehen direkt aufs Ziel | |
+| Synonym auf anderen Server | manuell | |
+| Sequence | manuell, mit Vorschlag (IDENTITY-Spalte oder Zähltabelle); `NEXT VALUE FOR` ist ein offener Punkt | Teradata kennt keine Sequences |
+
+Einspielen: Functions nach den Tabellen und vor den Views, aufgerufene zuerst. Vorher `GRANT CREATE FUNCTION, DROP FUNCTION, EXECUTE FUNCTION ON <db> TO <benutzer> WITH GRANT OPTION`. Wer eine Function aufruft, bekommt `GRANT EXECUTE FUNCTION ON <function-db> TO <aufrufer-db> WITH GRANT OPTION`, auch in derselben Datenbank: eine Procedure scheitert sonst beim Aufruf mit Fehler 3523 (eine View nicht). Trigger kommen zuletzt; sie brauchen kein eigenes Recht. Die Dateien liegen unter `sql/<db>/functions`, `triggers`, `synonyms`, `sequences`; ohne SQL steht dort die Quelle als Kommentar mit dem Grund.
+
+**CTEs:** Namen aus `WITH name AS (…)` sind keine Objekte im Bestand. mAIgrate meldete sie früher als fehlend; im Bestand galten dadurch 47 Views fälschlich als «Objekt fehlt».
+
 ### Namen
 
 - Teradata erlaubt Namen bis 128 Zeichen.

@@ -77,6 +77,9 @@ pub fn write_output(tr: &Translation, out: &Path) -> Result<()> {
     for p in &tr.procs {
         write_proc(out, p, &p.sql, "regel", None)?;
     }
+    for o in &tr.objects {
+        write_object(out, o)?;
+    }
 
     fs::write(out.join("bericht.json"), serde_json::to_string_pretty(tr)?)?;
     fs::write(
@@ -185,6 +188,69 @@ pub fn write_proc(
         text.push(';');
     }
     text.push('\n');
+    fs::write(&p, text).with_context(|| format!("Datei schreiben: {}", p.display()))?;
+    Ok(())
+}
+
+/// Ordner je Objektart.
+fn object_dir(k: ObjectKind) -> &'static str {
+    match k {
+        ObjectKind::Function => "functions",
+        ObjectKind::Trigger => "triggers",
+        ObjectKind::Synonym => "synonyms",
+        ObjectKind::Sequence => "sequences",
+        _ => "other",
+    }
+}
+
+/// Pfad der SQL-Datei einer Function, eines Triggers usw., relativ zum Ausgabeordner.
+pub fn object_path(o: &crate::rules::objects::TargetObject) -> String {
+    format!(
+        "sql/{}/{}/{}.sql",
+        file_name(&o.database),
+        object_dir(o.kind),
+        file_name(&o.name)
+    )
+}
+
+/// Schreibt Function, Trigger, Synonym oder Sequence mit Kopf; ohne SQL nur der Kopf
+/// und die Quelle als Kommentar.
+pub fn write_object(out: &Path, o: &crate::rules::objects::TargetObject) -> Result<()> {
+    let p = out.join(object_path(o));
+    fs::create_dir_all(p.parent().unwrap())?;
+    let mut text = format!(
+        "-- Quelle: {}.{}.{} ({})\n-- {}\n",
+        o.source_database,
+        o.source_schema,
+        o.source_name,
+        o.loc,
+        o.kind.label()
+    );
+    for m in &o.manual {
+        text.push_str(&format!("-- MANUELL: {m}\n"));
+    }
+    if !o.missing.is_empty() {
+        text.push_str(&format!(
+            "-- MANUELL: Objekt fehlt im Bestand: {}\n",
+            o.missing.join(", ")
+        ));
+    }
+    if !o.llm_reasons.is_empty() {
+        text.push_str(&format!("-- OFFEN: {}\n", o.llm_reasons.join("; ")));
+    }
+    for n in &o.notes {
+        text.push_str(&format!("-- Hinweis: {n}\n"));
+    }
+    if o.sql.is_empty() {
+        text.push_str("-- Quelle:\n");
+        for l in o.source_sql.lines() {
+            text.push_str(&format!("--   {l}\n"));
+        }
+    }
+    for s in &o.sql {
+        text.push_str(s.trim_end());
+        text.push_str(";\n");
+    }
     fs::write(&p, text).with_context(|| format!("Datei schreiben: {}", p.display()))?;
     Ok(())
 }
@@ -340,6 +406,32 @@ pub fn markdown(tr: &Translation) -> String {
             for (k, v) in &miss {
                 let _ = writeln!(s, "| {k} | {v} |");
             }
+        }
+        let _ = writeln!(s);
+    }
+
+    // Functions, Trigger, Synonyme, Sequences
+    if !tr.objects.is_empty() {
+        let _ = writeln!(s, "## Functions, Trigger, Synonyme, Sequences\n");
+        let _ = writeln!(s, "| Objekt | Art | Stand | Grund |\n|---|---|---|---|");
+        for o in &tr.objects {
+            let why: Vec<String> = o
+                .manual
+                .iter()
+                .cloned()
+                .chain(o.missing.iter().map(|m| format!("fehlt: {m}")))
+                .chain(o.llm_reasons.iter().map(|m| format!("offen: {m}")))
+                .chain(o.notes.iter().cloned())
+                .collect();
+            let _ = writeln!(
+                s,
+                "| {}.{} | {} | {} | {} |",
+                o.database,
+                o.name,
+                o.kind.label(),
+                status_label(o.status),
+                why.join("; ").replace('|', "\\|")
+            );
         }
         let _ = writeln!(s);
     }

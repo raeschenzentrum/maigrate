@@ -24,6 +24,8 @@ pub struct Target {
     pub database: String,
     pub name: String,
     pub is_view: bool,
+    /// Skalare Function (SQL-UDF); Aufrufe brauchen `EXECUTE FUNCTION`.
+    pub is_function: bool,
     /// Spalten mit Text-Typ (Quellname, gross). Bei Views leer: Typen unbekannt.
     pub text_cols: std::collections::HashSet<String>,
 }
@@ -89,6 +91,9 @@ pub struct TargetView {
     pub missing: Vec<String>,
     pub view_refs: Vec<(String, String)>,
     pub table_refs: Vec<(String, String)>,
+    /// Aufgerufene Functions im Ziel (Datenbank, Name).
+    #[serde(default)]
+    pub func_refs: Vec<(String, String)>,
 }
 
 /// Ergebnis der Regeln für eine View.
@@ -104,6 +109,8 @@ pub struct ViewRules {
     pub missing: Vec<String>,
     /// Gründe, warum das LLM übersetzen muss.
     pub llm: Vec<String>,
+    /// Functions im Ziel, die aufgerufen werden (Datenbank, Name).
+    pub func_refs: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone)]
@@ -123,6 +130,41 @@ pub(super) struct Ctx<'a> {
     pub(super) vars: HashMap<String, String>,
     /// Aliase und Tabellen der View (gross) → Objekte, für Spaltentypen bei `+`.
     pub(super) aliases: HashMap<String, Vec<Target>>,
+    /// Namen ohne Katalog-Eintrag (gross): CTEs, `inserted`/`deleted` in Triggern.
+    pub(super) local: std::collections::HashSet<String>,
+}
+
+/// Namen der CTEs: `WITH a [(…)] AS (…), b AS (…)`.
+pub(super) fn cte_names(t: &[Token]) -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    let mut i = 0;
+    while i < t.len() {
+        if !(t[i].is_kw("WITH") && t.get(i + 1).is_some_and(|x| x.is_name())) {
+            i += 1;
+            continue;
+        }
+        let mut k = i + 1;
+        while let Some(n) = t.get(k).filter(|x| x.is_name()) {
+            let mut m = k + 1;
+            if t.get(m).is_some_and(|x| x.is_sym('(')) {
+                m = matching(t, m) + 1;
+            }
+            if !(t.get(m).is_some_and(|x| x.is_kw("AS"))
+                && t.get(m + 1).is_some_and(|x| x.is_sym('(')))
+            {
+                break;
+            }
+            out.insert(n.text.to_uppercase());
+            let close = matching(t, m + 1);
+            if t.get(close + 1).is_some_and(|x| x.is_sym(',')) {
+                k = close + 2;
+                continue;
+            }
+            break;
+        }
+        i = k.max(i + 1);
+    }
+    out
 }
 
 /// Spalten einer View mit Text-Typ (gross), aus der Select-Liste der äusseren Abfrage.
@@ -140,9 +182,11 @@ pub fn view_text_cols(
         r: ViewRules::default(),
         vars: HashMap::new(),
         aliases: HashMap::new(),
+        local: Default::default(),
     };
     let toks = strip_hints(&v.body);
     ctx.aliases = aliases(&toks, &ctx);
+    ctx.local = cte_names(&toks);
     let toks = alias_eq(toks);
     let mut out = std::collections::HashSet::new();
     // äusseres SELECT (Tiefe 0; CTEs stehen in Klammern)
@@ -253,9 +297,11 @@ pub fn translate_view(
         r: ViewRules::default(),
         vars: HashMap::new(),
         aliases: HashMap::new(),
+        local: Default::default(),
     };
     let toks = strip_hints(&v.body);
     ctx.aliases = aliases(&toks, &ctx);
+    ctx.local = cte_names(&toks);
     let toks = top_and_order(toks, &mut ctx);
     let toks = alias_eq(toks);
     let out = rw(&toks, &mut ctx);
@@ -282,6 +328,8 @@ pub fn translate_view(
     ctx.r.view_refs.dedup();
     ctx.r.table_refs.sort();
     ctx.r.table_refs.dedup();
+    ctx.r.func_refs.sort();
+    ctx.r.func_refs.dedup();
     ctx.r
 }
 
@@ -582,6 +630,13 @@ pub(super) fn rw(t: &[Token], ctx: &mut Ctx) -> Vec<O> {
             i += 1;
             continue;
         }
+        // NEXT VALUE FOR sequence: Teradata kennt keine Sequences
+        if x.is_kw("NEXT")
+            && t.get(i + 1).is_some_and(|n| n.is_kw("VALUE"))
+            && t.get(i + 2).is_some_and(|n| n.is_kw("FOR"))
+        {
+            ctx.r.llm.push("NEXT VALUE FOR (Sequence)".into());
+        }
         // BINARY_CHECKSUM(a) <> BINARY_CHECKSUM(b): Vergleich statt Prüfsumme
         if let Some((text, next)) = checksum_compare(t, i, ctx) {
             out.push(o(&text, line));
@@ -679,6 +734,13 @@ pub(super) fn rw(t: &[Token], ctx: &mut Ctx) -> Vec<O> {
             });
             out.extend(name_parts(&parts, after_from, line, ctx));
             i = j + 1;
+            // `FROM dbo.f()`: Table-Function ohne Parameter, im Ziel eine View
+            if after_from
+                && t.get(i).is_some_and(|x| x.is_sym('('))
+                && t.get(i + 1).is_some_and(|x| x.is_sym(')'))
+            {
+                i += 2;
+            }
             continue;
         }
         match x.kind {
@@ -1202,6 +1264,8 @@ fn name_parts(parts: &[Option<&Token>], after_from: bool, line: u32, ctx: &mut C
         let t = ctx.cat.get(db, schema, obj)?.clone();
         if t.is_view {
             ctx.r.view_refs.push((t.database.clone(), t.name.clone()));
+        } else if t.is_function {
+            ctx.r.func_refs.push((t.database.clone(), t.name.clone()));
         } else {
             ctx.r.table_refs.push((t.database.clone(), t.name.clone()));
         }
@@ -1247,6 +1311,9 @@ fn name_parts(parts: &[Option<&Token>], after_from: bool, line: u32, ctx: &mut C
         return vec![o(&joined(parts), line)];
     }
     let a = txt(&parts[0]).unwrap_or_default();
+    if ctx.local.contains(&a.to_uppercase()) {
+        return vec![o(&joined(parts), line)];
+    }
     if after_from {
         if let Some(s) = object(ctx.db, "dbo", &a, ctx) {
             return vec![o(&s, line)];
@@ -1283,6 +1350,7 @@ mod tests {
                 database: "MG_Db1".into(),
                 name: "T".into(),
                 is_view: false,
+                is_function: false,
                 text_cols: ["S", "X"].iter().map(|x| x.to_string()).collect(),
             },
         );

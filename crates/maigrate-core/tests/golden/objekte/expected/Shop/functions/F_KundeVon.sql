@@ -1,0 +1,8 @@
+-- Quelle: Shop.dbo.F_KundeVon (Shop/Functions/Functions.sql:45)
+-- Function
+-- MANUELL: Table-Function mit Parametern: Teradata kennt keine (Ersatz: View, Filter beim Aufrufer)
+-- Quelle:
+--   CREATE FUNCTION [dbo].[F_KundeVon] (@Id int)
+--   RETURNS TABLE
+--   AS
+--   RETURN SELECT * FROM [dbo].[Kunde] WHERE [KundeId] = @Id

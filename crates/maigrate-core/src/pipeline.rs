@@ -24,6 +24,8 @@ pub struct Translation {
     pub tables: Vec<TargetTable>,
     pub views: Vec<crate::rules::view::TargetView>,
     pub procs: Vec<crate::rules::proc::TargetProc>,
+    /// Functions (SQL-UDF), Trigger, Sequences, Synonyme ohne eigene View.
+    pub objects: Vec<crate::rules::objects::TargetObject>,
     pub deferred: Vec<Deferred>,
     pub renames: Vec<Rename>,
     /// Meldungen ohne Bezug zu einer Tabelle (Parser, Duplikate).
@@ -98,6 +100,7 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
         .map(|t| (&t.database, &t.schema))
         .chain(parsed.views.iter().map(|v| (&v.database, &v.schema)))
         .chain(parsed.procs.iter().map(|v| (&v.database, &v.schema)))
+        .chain(parsed.modules.iter().map(|v| (&v.database, &v.schema)))
     {
         db_keys
             .entry((db.to_uppercase(), schema.to_uppercase()))
@@ -148,13 +151,136 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
                 database: t.database.clone(),
                 name: t.name.clone(),
                 is_view: false,
+                is_function: false,
                 text_cols: text_cols.get(&key).cloned().unwrap_or_default(),
             },
         );
     }
+    // Functions, Synonyme, Trigger, Sequences: Functions und Synonyme brauchen Katalog-
+    // Einträge, bevor Views übersetzt werden; Table-Functions ohne Parameter und Synonyme
+    // auf Tabellen oder Views werden selbst Views.
+    use crate::parse::ModuleDef;
+    use crate::rules::objects::{self as objs, FunctionShape};
+    let key3 = |d: &str, s: &str, n: &str| (d.to_uppercase(), s.to_uppercase(), n.to_uppercase());
+    let mut extra_views: Vec<crate::parse::ViewDef> = Vec::new();
+    let mut scalar_funcs: Vec<(&ModuleDef, String, String, objs::ScalarParts)> = Vec::new();
+    let mut out_objects: Vec<objs::TargetObject> = Vec::new();
+    let mut proc_synonyms: Vec<(&ModuleDef, (String, String, String))> = Vec::new();
+    let view_keys: std::collections::HashSet<(String, String, String)> = parsed
+        .views
+        .iter()
+        .map(|v| key3(&v.database, &v.schema, &v.name))
+        .collect();
+    let proc_keys: std::collections::HashSet<(String, String, String)> = parsed
+        .procs
+        .iter()
+        .map(|v| key3(&v.database, &v.schema, &v.name))
+        .collect();
+    let mut func_target: HashMap<(String, String, String), Target> = HashMap::new();
+    let mut seen_modules: std::collections::HashSet<(ObjectKind, String, String, String)> =
+        Default::default();
+    for m in &parsed.modules {
+        if !seen_modules.insert((
+            m.kind,
+            m.database.to_uppercase(),
+            m.schema.to_uppercase(),
+            m.name.to_uppercase(),
+        )) {
+            messages.push(Message::info(
+                Some(m.loc.clone()),
+                format!(
+                    "{} {}.{} doppelt definiert, erste Definition gilt",
+                    m.kind.label(),
+                    m.database,
+                    m.name
+                ),
+            ));
+            continue;
+        }
+        let db = db_target[&(m.database.to_uppercase(), m.schema.to_uppercase())].clone();
+        let (name, why) = crate::rules::names::target_name(&m.name);
+        if let Some(r) = why {
+            renames.push(Rename {
+                kind: m.kind.label(),
+                scope: format!("{}.{}", m.database, m.schema),
+                source: m.name.clone(),
+                target: name.clone(),
+                reason: r,
+            });
+        }
+        if m.kind != ObjectKind::Function {
+            continue;
+        }
+        match objs::function_shape(&m.rest) {
+            Some(FunctionShape::Scalar(parts)) => {
+                let t = Target {
+                    database: db.clone(),
+                    name: name.clone(),
+                    is_function: true,
+                    ..Default::default()
+                };
+                cat.insert(&m.database, &m.schema, &m.name, t.clone());
+                func_target.insert(key3(&m.database, &m.schema, &m.name), t);
+                scalar_funcs.push((m, db, name, parts));
+            }
+            Some(FunctionShape::InlineTable { params, select }) if params.is_empty() => {
+                extra_views.push(objs::inline_table_view(m, &select));
+            }
+            Some(FunctionShape::InlineTable { .. }) => out_objects.push(objs::manual_function(
+                m,
+                &db,
+                &name,
+                "Table-Function mit Parametern: Teradata kennt keine (Ersatz: View, Filter beim Aufrufer)",
+            )),
+            Some(FunctionShape::MultiTable) => out_objects.push(objs::manual_function(
+                m,
+                &db,
+                &name,
+                "Table-Function mit mehreren Statements (RETURNS @t TABLE): Teradata kennt keine",
+            )),
+            None => out_objects.push(objs::manual_function(m, &db, &name, "Kopf der Function nicht lesbar")),
+        }
+    }
+    for m in parsed
+        .modules
+        .iter()
+        .filter(|m| m.kind == ObjectKind::Synonym)
+    {
+        let db = db_target[&(m.database.to_uppercase(), m.schema.to_uppercase())].clone();
+        match objs::synonym_target(m) {
+            Err(e) => out_objects.push(objs::synonym_object(m, &db, None, Some(e))),
+            Ok(tg) => {
+                let k = key3(&tg.0, &tg.1, &tg.2);
+                let is_rel = cat.get(&tg.0, &tg.1, &tg.2).is_some_and(|t| !t.is_function)
+                    || view_keys.contains(&k)
+                    || extra_views
+                        .iter()
+                        .any(|v| key3(&v.database, &v.schema, &v.name) == k);
+                if is_rel {
+                    extra_views.push(objs::synonym_view(m, &tg));
+                } else if let Some(t) = func_target.get(&k).cloned() {
+                    let note = format!(
+                        "zeigt auf Function {}.{}; Aufrufe gehen direkt dorthin",
+                        t.database, t.name
+                    );
+                    cat.insert(&m.database, &m.schema, &m.name, t);
+                    out_objects.push(objs::synonym_object(m, &db, Some(note), None));
+                } else if proc_keys.contains(&k) {
+                    proc_synonyms.push((m, tg));
+                } else {
+                    out_objects.push(objs::synonym_object(
+                        m,
+                        &db,
+                        None,
+                        Some(format!("Ziel fehlt im Bestand: {}.{}.{}", tg.0, tg.1, tg.2)),
+                    ));
+                }
+            }
+        }
+    }
     let mut seen_views: HashMap<(String, String, String), Loc> = HashMap::new();
     let mut views_src = Vec::new();
-    for v in &parsed.views {
+    for v in parsed.views.iter().chain(extra_views.iter()) {
         let k = (
             v.database.to_uppercase(),
             v.schema.to_uppercase(),
@@ -240,9 +366,28 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
             missing: r.missing,
             view_refs: r.view_refs,
             table_refs: r.table_refs,
+            func_refs: r.func_refs,
         });
     }
     out_views.sort_by_key(|v| (v.database.to_uppercase(), v.name.to_uppercase()));
+
+    // Skalare Functions, Trigger, Sequences: jetzt ist der Katalog vollständig
+    for (m, db, name, parts) in &scalar_funcs {
+        out_objects.push(objs::translate_scalar_function(
+            m, db, name, parts, &cat, cfg,
+        ));
+    }
+    for m in &parsed.modules {
+        let db = db_target[&(m.database.to_uppercase(), m.schema.to_uppercase())].clone();
+        let name = crate::rules::names::target_name(&m.name).0;
+        match m.kind {
+            ObjectKind::Trigger => {
+                out_objects.push(objs::translate_trigger(m, &db, &name, &cat, cfg))
+            }
+            ObjectKind::Sequence => out_objects.push(objs::translate_sequence(m, &db, &name)),
+            _ => {}
+        }
+    }
 
     // Procedures: zuerst alle Namen, damit Aufrufe aufgelöst werden können
     use crate::rules::proc::{ProcCatalog, TargetProc, proc_target_name, translate_proc};
@@ -280,6 +425,18 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
         pcat.insert(&p.database, &p.schema, &p.name, (db.clone(), name.clone()));
         procs_src.push((p, db, name));
     }
+    // Synonyme auf Procedures: Aufrufe gehen direkt auf das Ziel
+    for (m, tg) in &proc_synonyms {
+        let db = db_target[&(m.database.to_uppercase(), m.schema.to_uppercase())].clone();
+        if let Some(t) = pcat.get(&tg.0, &tg.1, &tg.2).cloned() {
+            let note = format!(
+                "zeigt auf Procedure {}.{}; Aufrufe gehen direkt dorthin",
+                t.0, t.1
+            );
+            pcat.insert(&m.database, &m.schema, &m.name, t);
+            out_objects.push(objs::synonym_object(m, &db, Some(note), None));
+        }
+    }
     let mut out_procs: Vec<TargetProc> = Vec::new();
     for (p, db, name) in procs_src {
         let r = translate_proc(p, &db, &name, &cat, &pcat, cfg);
@@ -305,6 +462,7 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
             view_refs: r.view_refs,
             table_refs: r.table_refs,
             proc_refs: r.proc_refs,
+            func_refs: r.func_refs,
             notes: r.notes,
         });
     }
@@ -318,6 +476,10 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
         tables: out_tables,
         views: out_views,
         procs: out_procs,
+        objects: {
+            out_objects.sort_by_key(|o| (o.database.to_uppercase(), o.name.to_uppercase()));
+            out_objects
+        },
         deferred: parsed.deferred,
         renames,
         messages,

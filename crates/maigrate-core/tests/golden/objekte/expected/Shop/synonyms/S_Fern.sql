@@ -1,0 +1,5 @@
+-- Quelle: Shop.dbo.S_Fern (Shop/Sonstiges/Synonyme.sql:9)
+-- Synonym
+-- MANUELL: Synonym auf einen anderen Server (Linked Server): gibt es in Teradata nicht
+-- Quelle:
+--   CREATE SYNONYM [dbo].[S_Fern] FOR [Server2].[Shop].[dbo].[Kunde]

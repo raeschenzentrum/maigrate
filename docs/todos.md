@@ -24,9 +24,9 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | O5 | Constraints aus `ALTER TABLE` (PK, Unique, FK als Soft-RI, CHECK, DEFAULT); CHECK mit Funktionen in Stufe 4 | 3 | erledigt (2026-12-16) |
 | O6 | Views: Regeln, LLM, Reparaturschleife, `--views-only` | 4 | erledigt (2026-12-16) |
 | O7 | Stored Procedures: Regeln, LLM, Reparatur mit Diagnose über `EXPLAIN`, `--procs-only`, `--procs-sample` | 5 | in Arbeit |
-| O8 | Functions | 5 | offen |
-| O9 | Trigger | 5 | offen |
-| O10 | Synonyme und Sequences | 5 | offen |
+| O8 | Functions: skalar mit `RETURN ausdruck` als SQL-UDF, Table-Function ohne Parameter als View, Rest manuell mit Grund; GRANTs für Aufrufer. Auf Teradata mit eigenen Beispielen geprüft (Golden-Fall `objekte`) | 5 | erledigt (2026-12-17) |
+| O9 | Trigger: `AFTER`/`FOR` als Statement-Trigger je Ereignis mit `inserted`/`deleted`; `INSTEAD OF` und Sonderfälle manuell. Auf Teradata mit Daten geprüft | 5 | erledigt (2026-12-17) |
+| O10 | Synonyme: auf Tabelle/View als View, auf Procedure/Function direkt aufs Ziel. Sequences: manuell mit Vorschlag (Teradata kennt keine) | 5 | erledigt (2026-12-17) |
 | O11 | DML-Skripte (Updates, Ladeprozesse) | 5 | offen |
 | O12 | Kommentare: `COMMENT ON` aus `MS_Description`. Kopfkommentar nicht genutzt, er enthält nur Standardtext | 3 | erledigt (2026-12-16) |
 
@@ -88,3 +88,5 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U26 | `STR(x)`, `ISNUMERIC` und `ISDATE` als Regel; Abweichungen zu MS SQL im Regelwerk und im Konzept. Views mit LLM-Bedarf 6 → 3; die frei gewordene View ohne fehlende Objekte läuft ein | 4 | erledigt (2026-12-17) |
 | U27 | `DATEFROMPARTS` als Regel. Views mit LLM-Bedarf 3 → 2 (nur noch `+` bei Text); die frei gewordene View wartet auf fehlende Objekte (U9) | 4 | erledigt (2026-12-17) |
 | U28 | `+` bei Text als Regel (`\|\|`), wenn beide Seiten sicher Text sind; `CHAR(n)` als `CHR` mit Umwandlung nach UNICODE. Views mit LLM-Bedarf 2 → 0 | 4 | erledigt (2026-12-17) |
+| U29 | Dezimal-Division: Teradata behält bei `DECIMAL(5,2) / 100` nur die Nachkommastellen des Dividenden (0.077 wird 0.08), MS SQL mindestens 6. Beispiel `ROUND(10.77 / (1 + 7.7 / 100), 2)`: Teradata 9.97, MS SQL 10.00. Betrifft Views, Procedures, Functions. Regel nötig (z. B. Dividend auf mehr Nachkommastellen casten) | 4 | offen |
+| U30 | CTE-Namen (`WITH name AS (…)`) nicht als fehlende Objekte melden. Im Bestand 47 Views weniger mit «Objekt fehlt» (220 → 173) | 4 | erledigt (2026-12-17) |

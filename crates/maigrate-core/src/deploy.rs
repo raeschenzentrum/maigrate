@@ -683,6 +683,9 @@ pub fn deploy(
             .map(|t| (up(&t.database), up(&t.name)))
             .collect();
         let existing_objs = flatten(&objs);
+        if !procs_only {
+            deploy_functions(exec, tr, &mut rep, dry_run, progress)?;
+        }
         if procs_only {
             crate::deploy_proc::deploy_procs(
                 exec,
@@ -709,6 +712,7 @@ pub fn deploy(
             views_sample,
             progress,
         )?;
+        deploy_triggers(exec, tr, &mut rep, dry_run, progress)?;
         return Ok(rep);
     }
 
@@ -885,6 +889,7 @@ pub fn deploy(
         .collect();
     let existing_objs = flatten(&objs);
     let mut llm = llm;
+    deploy_functions(exec, tr, &mut rep, dry_run, progress)?;
     deploy_views(
         exec,
         llm.as_deref_mut(),
@@ -913,7 +918,163 @@ pub fn deploy(
         procs_sample,
         progress,
     )?;
+    deploy_triggers(exec, tr, &mut rep, dry_run, progress)?;
     Ok(rep)
+}
+
+/// Angemeldeter Benutzer (für GRANT an sich selbst).
+pub(crate) fn current_user(exec: &mut dyn Executor) -> Result<Result<String, String>> {
+    Ok(match exec.exec("SELECT USER AS u")? {
+        Ok(rows) => Ok(rows
+            .first()
+            .and_then(|r| r.get("u").cloned().flatten())
+            .unwrap_or_default()
+            .trim()
+            .to_owned()),
+        Err(e) => Err(format!("Benutzer lesen: {e}")),
+    })
+}
+
+/// Skalare Functions (SQL-UDF) einspielen: zuerst GRANT CREATE FUNCTION an den Benutzer,
+/// dann aufgerufene Functions vor den aufrufenden.
+fn deploy_functions(
+    exec: &mut dyn Executor,
+    tr: &Translation,
+    rep: &mut RunReport,
+    dry_run: bool,
+    progress: &mut dyn Progress,
+) -> Result<()> {
+    use crate::model::ObjectKind;
+    let funcs: Vec<&crate::rules::objects::TargetObject> = tr
+        .objects
+        .iter()
+        .filter(|o| o.kind == ObjectKind::Function && o.status == Status::Ok && !o.sql.is_empty())
+        .collect();
+    if funcs.is_empty() {
+        return Ok(());
+    }
+    let dbs: BTreeSet<String> = funcs.iter().map(|f| f.database.clone()).collect();
+    let user = if dry_run {
+        "USER".to_owned()
+    } else {
+        match current_user(exec)? {
+            Ok(u) => u,
+            Err(e) => {
+                rep.aborted = Some(e);
+                return Ok(());
+            }
+        }
+    };
+    for d in &dbs {
+        let sql = format!(
+            "GRANT CREATE FUNCTION, DROP FUNCTION, EXECUTE FUNCTION ON {} TO {} WITH GRANT OPTION",
+            ident(d),
+            ident(&user)
+        );
+        run(exec, rep, d, "GRANT CREATE FUNCTION", sql, dry_run)?;
+    }
+    // Function ruft Function in anderer Datenbank
+    let mut pairs = BTreeSet::new();
+    for f in &funcs {
+        for (d, _) in &f.func_refs {
+            pairs.insert((d.clone(), f.database.clone()));
+        }
+    }
+    send_func_grants(exec, rep, &pairs, dry_run)?;
+    // Reihenfolge: aufgerufene zuerst
+    let key = |d: &str, n: &str| (up(d), up(n));
+    let mut done: HashSet<(String, String)> = HashSet::new();
+    let mut left: Vec<&crate::rules::objects::TargetObject> = funcs.clone();
+    let mut tk = Tracker::start(progress, "Functions", funcs.len());
+    while !left.is_empty() {
+        let (ready, wait): (Vec<_>, Vec<_>) = left.into_iter().partition(|f| {
+            f.func_refs.iter().all(|(d, n)| {
+                done.contains(&key(d, n))
+                    || !funcs.iter().any(|g| key(&g.database, &g.name) == key(d, n))
+            })
+        });
+        // Zyklus: Rest in Reihenfolge senden
+        let (ready, wait) = if ready.is_empty() {
+            (wait, Vec::new())
+        } else {
+            (ready, wait)
+        };
+        for f in ready {
+            tk.begin();
+            let object = format!("{}.{}", f.database, f.name);
+            let mut ok = true;
+            for s in &f.sql {
+                ok &= run(exec, rep, &object, "REPLACE FUNCTION", s.clone(), dry_run)?;
+            }
+            tk.done(progress, &object, ok, last_error(rep));
+            done.insert(key(&f.database, &f.name));
+        }
+        left = wait;
+    }
+    Ok(())
+}
+
+/// Trigger einspielen (nach Tabellen, Views und Procedures).
+fn deploy_triggers(
+    exec: &mut dyn Executor,
+    tr: &Translation,
+    rep: &mut RunReport,
+    dry_run: bool,
+    progress: &mut dyn Progress,
+) -> Result<()> {
+    use crate::model::ObjectKind;
+    let trig: Vec<&crate::rules::objects::TargetObject> = tr
+        .objects
+        .iter()
+        .filter(|o| o.kind == ObjectKind::Trigger && o.status == Status::Ok && !o.sql.is_empty())
+        .collect();
+    if trig.is_empty() {
+        return Ok(());
+    }
+    let mut pairs = BTreeSet::new();
+    for t in &trig {
+        for (d, _) in &t.func_refs {
+            pairs.insert((d.clone(), t.database.clone()));
+        }
+    }
+    send_func_grants(exec, rep, &pairs, dry_run)?;
+    let mut tk = Tracker::start(progress, "Trigger", trig.len());
+    for t in trig {
+        tk.begin();
+        let object = format!("{}.{}", t.database, t.name);
+        let mut ok = true;
+        for s in &t.sql {
+            ok &= run(exec, rep, &object, "REPLACE TRIGGER", s.clone(), dry_run)?;
+        }
+        tk.done(progress, &object, ok, last_error(rep));
+    }
+    Ok(())
+}
+
+/// `GRANT EXECUTE FUNCTION ON <Function-Datenbank> TO <Aufrufer-Datenbank> WITH GRANT OPTION`.
+/// Auch in derselben Datenbank: eine Procedure braucht es sonst beim Aufruf (Fehler 3523).
+pub(crate) fn send_func_grants(
+    exec: &mut dyn Executor,
+    rep: &mut RunReport,
+    pairs: &BTreeSet<(String, String)>,
+    dry_run: bool,
+) -> Result<()> {
+    for (from, to) in pairs {
+        let sql = format!(
+            "GRANT EXECUTE FUNCTION ON {} TO {} WITH GRANT OPTION",
+            ident(from),
+            ident(to)
+        );
+        run(
+            exec,
+            rep,
+            &format!("{to} → {from}"),
+            "GRANT EXECUTE FUNCTION",
+            sql,
+            dry_run,
+        )?;
+    }
+    Ok(())
 }
 
 /// Teradata-Fehler, die das LLM nicht beheben kann: Objekt fehlt.
@@ -973,6 +1134,13 @@ fn deploy_views(
     let mut grants = BTreeSet::new();
     view_grants(tr, &order, &mut grants);
     send_grants(exec, rep, &grants, dry_run)?;
+    let mut fgrants = BTreeSet::new();
+    for &i in &order {
+        for (d, _) in &tr.views[i].func_refs {
+            fgrants.insert((d.clone(), tr.views[i].database.clone()));
+        }
+    }
+    send_func_grants(exec, rep, &fgrants, dry_run)?;
 
     // Views, die schon bestehen, gelten als Grundlage für abhängige Views
     let mut ok_views: HashSet<(String, String)> = existing.clone();

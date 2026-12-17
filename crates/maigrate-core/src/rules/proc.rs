@@ -64,6 +64,8 @@ pub struct TargetProc {
     pub table_refs: Vec<(String, String)>,
     /// Aufgerufene Procedures im Ziel (Datenbank, Name).
     pub proc_refs: Vec<(String, String)>,
+    /// Aufgerufene Functions im Ziel (Datenbank, Name).
+    pub func_refs: Vec<(String, String)>,
     /// Hinweise: weggefallene Aufrufe, Defaults usw.
     pub notes: Vec<String>,
 }
@@ -77,6 +79,7 @@ pub struct ProcRules {
     pub view_refs: Vec<(String, String)>,
     pub table_refs: Vec<(String, String)>,
     pub proc_refs: Vec<(String, String)>,
+    pub func_refs: Vec<(String, String)>,
     pub notes: Vec<String>,
 }
 
@@ -237,7 +240,7 @@ fn replace_procid(t: &[Token], name: &str) -> Vec<Token> {
 }
 
 /// Typ eines Parameters oder einer Variable; `None`, wenn es kein einfacher Typ ist.
-fn var_type(t: &[Token], ctx: &mut Ctx) -> Option<String> {
+pub(super) fn var_type(t: &[Token], ctx: &mut Ctx) -> Option<String> {
     let t: Vec<Token> = t.iter().filter(|x| !x.is_kw("AS")).cloned().collect();
     let first = t.first()?;
     if first.is_kw("TABLE") || first.is_kw("CURSOR") {
@@ -275,6 +278,7 @@ pub fn translate_proc(
         r: ViewRules::default(),
         vars: HashMap::new(),
         aliases: HashMap::new(),
+        local: super::view::cte_names(&p.body),
     };
     ctx.vars
         .insert("@@ROWCOUNT".into(), "ACTIVITY_COUNT".into());
@@ -419,13 +423,19 @@ pub fn translate_proc(
         view_refs: ctx.r.view_refs,
         table_refs: ctx.r.table_refs,
         proc_refs: out.proc_refs,
+        func_refs: ctx.r.func_refs,
         notes: out.notes,
     };
     for v in [&mut r.llm, &mut r.missing, &mut r.notes] {
         v.sort();
         v.dedup();
     }
-    for v in [&mut r.view_refs, &mut r.table_refs, &mut r.proc_refs] {
+    for v in [
+        &mut r.view_refs,
+        &mut r.table_refs,
+        &mut r.proc_refs,
+        &mut r.func_refs,
+    ] {
         v.sort();
         v.dedup();
     }

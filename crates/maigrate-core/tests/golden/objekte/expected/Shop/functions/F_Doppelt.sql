@@ -1,0 +1,12 @@
+-- Quelle: Shop.dbo.F_Doppelt (Shop/Functions/Functions.sql:29)
+-- Function
+-- MANUELL: Function mit Variablen oder mehreren Statements: eine Teradata-SQL-UDF gibt genau einen Ausdruck zurück
+-- Quelle:
+--   CREATE FUNCTION [dbo].[F_Doppelt] (@x int)
+--   RETURNS int
+--   AS
+--   BEGIN
+--   DECLARE @r int
+--   SET @r = @x * 2
+--   RETURN @r
+--   END
