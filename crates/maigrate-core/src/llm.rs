@@ -13,6 +13,15 @@ use serde_json::{Value, json};
 use crate::config::Llm as LlmConfig;
 use crate::rules::book::{active, fill};
 
+/// Was ein Aufruf ans LLM schickt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Inhalt {
+    /// Nur Code: Quell-SQL, Ziel-SQL, Fehlermeldungen, Objektnamen.
+    Code,
+    /// Tabelleninhalte (Zeilen, Werte, Stichproben). Nur mit `[llm] daten = true`.
+    Daten,
+}
+
 pub struct LlmClient {
     cfg: LlmConfig,
     agent: ureq::Agent,
@@ -64,7 +73,7 @@ impl LlmClient {
                 ("context", context),
             ],
         );
-        self.complete(&active().prompts.system, &user)
+        self.complete(Inhalt::Code, &active().prompts.system, &user)
     }
 
     /// Reparatur nach einem Teradata-Fehler.
@@ -84,7 +93,7 @@ impl LlmClient {
                 ("context", context),
             ],
         );
-        self.complete(&active().prompts.system, &user)
+        self.complete(Inhalt::Code, &active().prompts.system, &user)
     }
 
     /// Erste Übersetzung einer Procedure.
@@ -105,7 +114,7 @@ impl LlmClient {
                 ("context", context),
             ],
         );
-        self.complete(&active().prompts.proc_system, &user)
+        self.complete(Inhalt::Code, &active().prompts.proc_system, &user)
     }
 
     /// Reparatur einer Procedure nach einem Teradata-Fehler.
@@ -125,10 +134,23 @@ impl LlmClient {
                 ("context", context),
             ],
         );
-        self.complete(&active().prompts.proc_system, &user)
+        self.complete(Inhalt::Code, &active().prompts.proc_system, &user)
     }
 
-    fn complete(&mut self, system: &str, user: &str) -> Result<String> {
+    /// Freie Anfrage mit Inhaltsangabe, z. B. für Tests und Vergleich (T3/T4) oder den Chat.
+    /// Mit `Inhalt::Daten` nur bei `[llm] daten = true`.
+    pub fn ask(&mut self, inhalt: Inhalt, system: &str, user: &str) -> Result<String> {
+        self.complete(inhalt, system, user)
+    }
+
+    fn complete(&mut self, inhalt: Inhalt, system: &str, user: &str) -> Result<String> {
+        // Sperre vor Cache und Netz: auch eine gespeicherte Antwort zu Daten gibt es dann nicht.
+        if inhalt == Inhalt::Daten && !self.cfg.daten {
+            bail!(
+                "LLM-Aufruf mit Tabelleninhalten gesperrt ([llm] daten = false). \
+                 Freigeben nur, wenn die Daten das LLM sehen dürfen."
+            );
+        }
         let key = format!(
             "{:016x}",
             fnv1a(&format!(
@@ -260,6 +282,25 @@ fn fnv1a(s: &str) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn daten_gesperrt_ohne_freigabe() {
+        let dir = std::env::temp_dir().join("maigrate-llm-sperre");
+        let cfg = LlmConfig {
+            url: "http://127.0.0.1:9".into(),
+            model: "m".into(),
+            cache_dir: dir.display().to_string(),
+            ..Default::default()
+        };
+        let mut c = LlmClient::new(&cfg).unwrap();
+        let e = c.ask(Inhalt::Daten, "s", "u").unwrap_err().to_string();
+        assert!(e.contains("gesperrt"), "{e}");
+        assert_eq!(c.calls, 0);
+        // Mit Freigabe geht der Aufruf ans Netz (hier: nicht erreichbar)
+        let mut c = LlmClient::new(&LlmConfig { daten: true, ..cfg }).unwrap();
+        let e = c.ask(Inhalt::Daten, "s", "u").unwrap_err().to_string();
+        assert!(!e.contains("gesperrt"), "{e}");
+    }
 
     #[test]
     fn sql_aus_antwort() {

@@ -81,7 +81,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U19 | LLM-Modell: `keep_alive` hält es geladen (Standard `-1`) | – | erledigt (2026-12-17) |
 | U20 | LLM mit API-Key (`[llm] api_key`, gesendet als `Authorization: Bearer`) für Endpunkte beim Kunden | – | erledigt (2026-12-17) |
 | U21 | Stichprobe Procedures mit LLM (`--procs-sample 20`): 20 von 20 eingespielt (18 über Regeln, 2 über LLM). Dafür GRANTs für Procedures über Views, Foreign Keys als Regel (Soft-RI), weggelassene Aufrufe nach dem LLM entfernt | 5 | erledigt (2026-12-17) |
-| U22 | Betriebsart `[llm] daten = true \| false` (Standard `false`): bei `false` sperrt mAIgrate jeden LLM-Aufruf mit Tabelleninhalten (Tests, Vergleich, Chat). Muss vor T3/T4/C1 stehen | 9 | offen |
+| U22 | Betriebsart `[llm] daten = true \| false` (Standard `false`): jeder LLM-Aufruf sagt, ob er Code oder Daten schickt; bei `false` sperrt mAIgrate Aufrufe mit Daten vor Cache und Netz. Übersetzen und Reparieren schicken nur Code | 9 | erledigt (2026-12-17) |
 | U23 | Anbindung an externe LLM wie Claude: native Schnittstelle prüfen, Kontextgrösse, Kosten je Lauf messen | – | offen |
 | U24 | `LEFT` und `RIGHT` als Regel (bleiben, gibt es in Teradata). Views mit LLM-Bedarf 9 → 7; die zwei frei gewordenen Views warten auf fehlende Objekte (U9) | 4 | erledigt (2026-12-17) |
 | U25 | `CHARINDEX` mit zwei Argumenten als Regel (`POSITION(a IN b)`). Views mit LLM-Bedarf 7 → 6; die betroffene View läuft ein | 4 | erledigt (2026-12-17) |

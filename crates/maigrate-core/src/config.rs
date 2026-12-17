@@ -110,6 +110,9 @@ pub struct Llm {
     pub max_repairs: u32,
     /// Ordner für zwischengespeicherte Antworten.
     pub cache_dir: String,
+    /// Darf das LLM Tabelleninhalte sehen (Tests, Vergleich, Chat)? Standard `false`:
+    /// dann sperrt mAIgrate jeden solchen Aufruf. Code (DDL, Views, Procedures) geht immer.
+    pub daten: bool,
 }
 
 impl Default for Llm {
@@ -126,6 +129,7 @@ impl Default for Llm {
             timeout_secs: 600,
             max_repairs: 2,
             cache_dir: "target/llm-cache".into(),
+            daten: false,
         }
     }
 }
