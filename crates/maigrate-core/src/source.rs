@@ -51,6 +51,97 @@ pub fn open(path: &Path) -> Result<Box<dyn Source>> {
     }
 }
 
+/// Liest nur die Dateien, die der Filter durchlässt.
+pub struct Filtered {
+    pub inner: Box<dyn Source>,
+    pub filter: crate::config::SourceFilter,
+}
+
+impl Source for Filtered {
+    fn files(&self) -> Result<Vec<SourceFile>> {
+        let f = &self.filter;
+        let all = self.inner.files()?;
+        let n = all.len();
+        let out: Vec<SourceFile> = all.into_iter().filter(|x| keep(f, &x.path)).collect();
+        if out.is_empty() && n > 0 {
+            bail!("Filter lässt keine der {n} Dateien durch (include/exclude prüfen)");
+        }
+        Ok(out)
+    }
+
+    fn describe(&self) -> String {
+        let f = &self.filter;
+        let mut s = self.inner.describe();
+        if !f.include.is_empty() {
+            s.push_str(&format!(", nur {}", f.include.join(", ")));
+        }
+        if !f.exclude.is_empty() {
+            s.push_str(&format!(", ohne {}", f.exclude.join(", ")));
+        }
+        s
+    }
+}
+
+/// Quelle mit Filter; ohne Muster die Quelle selbst.
+pub fn open_filtered(path: &Path, filter: &crate::config::SourceFilter) -> Result<Box<dyn Source>> {
+    let inner = open(path)?;
+    if filter.include.is_empty() && filter.exclude.is_empty() {
+        return Ok(inner);
+    }
+    Ok(Box::new(Filtered {
+        inner,
+        filter: filter.clone(),
+    }))
+}
+
+/// Datei lesen? `include` leer oder ein Muster passt, und kein `exclude` passt.
+pub fn keep(f: &crate::config::SourceFilter, path: &str) -> bool {
+    (f.include.is_empty() || f.include.iter().any(|p| matches(p, path)))
+        && !f.exclude.iter().any(|p| matches(p, path))
+}
+
+/// Muster gegen Pfad, ohne Rücksicht auf Gross/klein.
+fn matches(pattern: &str, path: &str) -> bool {
+    let p = pattern
+        .trim()
+        .trim_matches('/')
+        .to_lowercase()
+        .replace('\\', "/");
+    let s = path.to_lowercase();
+    if !p.contains('*') && !p.contains('?') {
+        return s == p || s.starts_with(&format!("{p}/"));
+    }
+    // Muster passt auf den ganzen Pfad oder auf einen Ordner darüber
+    glob(p.as_bytes(), s.as_bytes())
+        || s.match_indices('/')
+            .any(|(i, _)| glob(p.as_bytes(), &s.as_bytes()[..i]))
+}
+
+fn glob(p: &[u8], s: &[u8]) -> bool {
+    match p.first() {
+        None => s.is_empty(),
+        Some(b'*') if p.get(1) == Some(&b'*') => {
+            let rest = &p[2..];
+            let rest = rest.strip_prefix(b"/").unwrap_or(rest);
+            (0..=s.len()).any(|i| glob(rest, &s[i..]))
+        }
+        Some(b'*') => {
+            let mut i = 0;
+            loop {
+                if glob(&p[1..], &s[i..]) {
+                    return true;
+                }
+                if i >= s.len() || s[i] == b'/' {
+                    return false;
+                }
+                i += 1;
+            }
+        }
+        Some(b'?') => !s.is_empty() && s[0] != b'/' && glob(&p[1..], &s[1..]),
+        Some(c) => s.first() == Some(c) && glob(&p[1..], &s[1..]),
+    }
+}
+
 fn is_sql(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".sql")
 }
@@ -175,6 +266,34 @@ pub fn decode(bytes: &[u8]) -> (String, &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn filter_muster() {
+        let f = crate::config::SourceFilter {
+            include: vec!["1-Einzelobjekte/DB1".into(), "**/proc_*.sql".into()],
+            exclude: vec!["*/DB1/Alt/*".into()],
+        };
+        assert!(keep(&f, "1-Einzelobjekte/DB1/T.sql"));
+        assert!(keep(&f, "1-einzelobjekte/db1/Sub/T.sql"));
+        assert!(!keep(&f, "1-Einzelobjekte/DB10/T.sql"));
+        assert!(keep(&f, "x/y/proc_a.sql"));
+        assert!(!keep(&f, "x/y/proc_a.txt"));
+        assert!(!keep(&f, "1-Einzelobjekte/DB1/Alt/T.sql"));
+        let g = crate::config::SourceFilter {
+            include: vec![],
+            exclude: vec!["3-Ladeprozesse".into(), "*.bak.sql".into()],
+        };
+        assert!(keep(&g, "1-Einzelobjekte/DB1/T.sql"));
+        assert!(!keep(&g, "3-Ladeprozesse/a/b.sql"));
+        assert!(!keep(&g, "x.bak.sql"));
+        assert!(keep(&g, "a/x.bak.sql"));
+        let h = crate::config::SourceFilter {
+            include: vec![],
+            exclude: vec!["**/3-Ladeprozesse".into()],
+        };
+        assert!(!keep(&h, "root/3-Ladeprozesse/a/b.sql"));
+        assert!(keep(&h, "root/1-Einzelobjekte/a/b.sql"));
+    }
 
     #[test]
     fn erkennt_encodings() {

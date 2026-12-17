@@ -9,7 +9,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | Nr | Todo | Stufe | Status |
 |---|---|---|---|
 | Q1 | Zip oder Verzeichnis mit exportierten Skripten lesen | 1 | erledigt (2026-12-16) |
-| Q2 | Verzeichnis frei wählen | 6 | offen |
+| Q2 | Teil der Quelle wählen (Auslegung: Verzeichnis lesen konnte mAIgrate schon, Q1): `--nur`/`--ohne` mit Ordnern oder Mustern (`*`, `**`, `?`), auch als `[source] include`/`exclude`; für Zip und Verzeichnis | 6 | erledigt (2026-12-17) |
 | Q3 | Direkt aus einem Git-Repository lesen (URL, Branch) | 6 | offen |
 | Q4 | Direkt aus einer MS-SQL-Datenbank lesen (Metadaten aus `sys.*`), über einen MS-SQL-MCP-Server | 6 | offen |
 

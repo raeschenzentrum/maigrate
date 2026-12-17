@@ -87,9 +87,12 @@ Der erste Testbestand ist ein Zip mit exportierten Skripten. Er liegt nur lokal 
 | Sehr häufig `tinyint`, `datetime`, `bit`. | Typ-Mapping deckt sie ab. |
 | Rund 300 Procedures. Sie leeren Tabellen, schalten Indizes aus und ein, rufen Admin-Procedures in einer anderen Datenbank auf und nutzen `sp_executesql`. | Procedures sind der grösste Brocken. Index-Schalten hat in Teradata keine Entsprechung. Dynamisches SQL ist schwer automatisch zu übersetzen. |
 
+### Teil der Quelle wählen
+
+Mit `--nur <muster>` und `--ohne <muster>` (mehrfach möglich, bei jedem Befehl) oder in der Konfiguration unter `[source] include` und `exclude` liest mAIgrate nur einen Teil der Quelle, aus Zip und Verzeichnis gleich. Ein Muster ohne `*` und `?` ist ein Ordner oder eine Datei samt allem darunter, z. B. `--nur 1-Einzelobjekte/DB1`. Mit `*` (ohne `/`), `**` (alles) und `?`; ein Muster passt auch auf einen Ordner darüber, z. B. `--ohne "**/3-Ladeprozesse"`. Gross/klein zählt nicht. `--ohne` gewinnt gegen `--nur`. Lässt der Filter nichts durch, bricht mAIgrate ab. Der Bericht nennt den Filter bei der Quelle.
+
 ### Später
 
-- Verzeichnis frei wählen.
 - Direkt aus einem Git-Repository lesen (URL, Branch).
 - Direkt aus einer MS-SQL-Datenbank lesen (Metadaten aus `sys.*`). Der Zugriff läuft wie bei Teradata über einen MCP-Server, hier einen MS-SQL-MCP-Server, nur lesend. Derselbe Zugang dient später dem Vergleich der Ergebnisse (Stufe 9).
 

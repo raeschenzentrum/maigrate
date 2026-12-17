@@ -16,6 +16,8 @@ pub struct Config {
     pub mcp: Mcp,
     pub llm: Llm,
     pub rules: RulesDir,
+    /// Welche Dateien der Quelle gelesen werden.
+    pub source: SourceFilter,
     /// Typ-Mapping, übersteuert die eingebauten Regeln.
     /// Schlüssel: MS-SQL-Typ in Kleinbuchstaben. Wert: Teradata-Typ, `{1}` und `{2}` stehen für die Argumente.
     /// Beispiel: `"varchar(max)" = "CLOB CHARACTER SET UNICODE"`, `"money" = "DECIMAL(18,2)"`.
@@ -23,6 +25,18 @@ pub struct Config {
     /// Primary Index je Tabelle, übersteuert die Regel.
     /// Schlüssel: `Datenbank.Tabelle` (Quellnamen). Wert: Spalten; leere Liste = `NO PRIMARY INDEX`.
     pub primary_index: BTreeMap<String, Vec<String>>,
+}
+
+/// Teil der Quelle wählen. Muster gelten für den Pfad in der Quelle (mit `/`), ohne
+/// Rücksicht auf Gross/klein. Ohne `*` und `?` ist ein Muster ein Ordner oder eine Datei
+/// samt allem darunter, z. B. `1-Einzelobjekte/DB1`. Mit `*` (ohne `/`), `**` (alles) und `?`.
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct SourceFilter {
+    /// Nur diese Dateien; leer = alle.
+    pub include: Vec<String>,
+    /// Diese Dateien nicht, auch wenn `include` passt.
+    pub exclude: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -23,6 +23,12 @@ struct Cli {
     /// `maigrate.toml` und danach `maigrate.local.toml` im aktuellen Ordner.
     #[arg(long, global = true)]
     config: Option<PathBuf>,
+    /// Nur diesen Teil der Quelle lesen (Ordner, Datei oder Muster mit * und **); mehrfach möglich
+    #[arg(long, global = true, value_name = "muster")]
+    nur: Vec<String>,
+    /// Diesen Teil der Quelle auslassen; mehrfach möglich
+    #[arg(long, global = true, value_name = "muster")]
+    ohne: Vec<String>,
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -122,10 +128,12 @@ enum RulesCmd {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let defaults = [Path::new("maigrate.toml"), Path::new("maigrate.local.toml")];
-    let cfg = match &cli.config {
+    let mut cfg = match &cli.config {
         Some(p) => Config::load_layered(&[p.as_path()], &defaults)?,
         None => Config::load_layered(&[], &defaults)?,
     };
+    cfg.source.include.extend(cli.nur.iter().cloned());
+    cfg.source.exclude.extend(cli.ohne.iter().cloned());
     if let Cmd::Rules {
         cmd: RulesCmd::Export { dir, force },
     } = &cli.cmd
@@ -300,7 +308,7 @@ fn main() -> Result<()> {
 }
 
 fn translate(quelle: &Path, cfg: &Config) -> Result<maigrate_core::Translation> {
-    let src = source::open(quelle)?;
+    let src = source::open_filtered(quelle, &cfg.source)?;
     maigrate_core::translate(src.as_ref(), cfg)
 }
 
