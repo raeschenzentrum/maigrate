@@ -36,8 +36,9 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 |---|---|---|---|
 | F1 | CLI mit Backend als Bibliothek (`maigrate-core`, `maigrate-cli`); Befehle `analyse`, `translate` | 1 | erledigt (2026-12-16) |
 | F4 | Fortschritt: Ereignisse im Backend (`Progress`), Anzeige mit Restzeit in der CLI | 5 | erledigt (2026-12-17) |
-| F2 | HTTP-Service (`maigrate-server`): `deploy` als Job mit Fortschritt, Jobs nacheinander; CLI mit `--server <url>` als zweitem Weg | 7 | offen |
-| F3 | Browser-Oberfläche und Desktop-App, beide über den HTTP-Service | 7 | offen |
+| F2 | HTTP-Service (`maigrate serve`, Crate `maigrate-server`): Läufe als Aufträge in einer Warteschlange, Fortschritt, Ergebnisse über eine JSON-API; volle Läufe nur mit Bestätigung | 7 | erledigt (2026-12-17) |
+| F4 | CLI mit `--server <url>` als zweitem Weg (Lauf am Dienst starten, Fortschritt in der Konsole) | 7 | offen |
+| F3 | Browser-Oberfläche: erledigt (2026-12-17), Läufe starten, Fortschritt, Übersicht, Objekte mit Quelle und Ziel nebeneinander, Einspielen, Objekttest, Dateien. Desktop-App: offen | 7 | teilweise |
 
 ## Tests, Loads und Vergleich mit dem Altsystem
 
@@ -91,3 +92,4 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U29 | Dezimal-Division: Teradata behält bei `DECIMAL(5,2) / 100` nur die Nachkommastellen des Dividenden (0.077 wird 0.08), MS SQL mindestens 6. Beispiel `ROUND(10.77 / (1 + 7.7 / 100), 2)`: Teradata 9.97, MS SQL 10.00. Betrifft Views, Procedures, Functions. Regel nötig (z. B. Dividend auf mehr Nachkommastellen casten) | 4 | offen |
 | U30 | CTE-Namen (`WITH name AS (…)`) nicht als fehlende Objekte melden. Im Bestand 47 Views weniger mit «Objekt fehlt» (220 → 173) | 4 | erledigt (2026-12-17) |
 | U31 | `UPDATE … FROM` als Regel (Teradata-Form `UPDATE a FROM t AS a, u AS b SET …`, INNER JOIN als Komma, Alias im SET weg). Procedures über Regeln 133 → 135, LLM nötig 2 → 0 | 5 | erledigt (2026-12-17) |
+| U32 | `--replace`: Trigger in mAIgrate-Datenbanken vor dem Löschen der Tabellen entfernen (sonst Fehler 5428) | 2 | erledigt (2026-12-17) |

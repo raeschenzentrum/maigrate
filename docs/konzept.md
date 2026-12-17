@@ -353,7 +353,7 @@ Der bestehende Server ist der Open-Source-Server `Teradata/teradata-mcp-server` 
 | `maigrate check <quelle> --out <ordner>` | Legt alle Tabellen samt Indizes, Constraints, Kommentaren und Foreign Keys in `MAIGRATE_CHECK` an und leert die Datenbank danach wieder. Ergebnis in `pruefung.md`. |
 | `maigrate deploy <quelle> --out <ordner> [--dry-run] [--replace]` | Legt Ziel-Datenbanken und Tabellen an, dann Indizes, Constraints und Kommentare, zuletzt Foreign Keys. Gleicht danach die Spalten mit `DBC.ColumnsV` ab. Ergebnis in `einspielen.md`. |
 
-Vor dem Senden prüft mAIgrate jedes Statement statisch (`LATIN`, `:wort`) und entfernt Kommentare. Bestehende Datenbanken unter `MAIGRATE` führen zum Abbruch, bevor etwas geändert wird. Mit `--replace` entfernt mAIgrate zuerst die Foreign Keys in diesen Datenbanken, löscht dann die Tabellen und legt sie neu an. Verweist ein Foreign Key aus einer fremden Datenbank auf eine mAIgrate-Datenbank, bricht mAIgrate ab. Tabellen mit Status `manuell` werden nie gesendet.
+Vor dem Senden prüft mAIgrate jedes Statement statisch (`LATIN`, `:wort`) und entfernt Kommentare. Bestehende Datenbanken unter `MAIGRATE` führen zum Abbruch, bevor etwas geändert wird. Mit `--replace` entfernt mAIgrate zuerst die Foreign Keys und die Trigger in diesen Datenbanken (eine Tabelle mit Trigger lässt sich nicht löschen, Fehler 5428), löscht dann die Tabellen und legt sie neu an. Verweist ein Foreign Key aus einer fremden Datenbank auf eine mAIgrate-Datenbank, bricht mAIgrate ab. Tabellen mit Status `manuell` werden nie gesendet.
 
 ## Anbindung lokales LLM
 
@@ -437,6 +437,18 @@ var_prefix = "v_"
 action = "drop"
 note = "Indizes aus- und einschalten gibt es in Teradata nicht"
 ```
+
+## Web-Oberfläche (Stufe 7)
+
+`maigrate serve` startet den HTTP-Service mit Oberfläche im Browser, Standard `http://127.0.0.1:9030/` (`[server] bind`, `port`, `jobs_dir`). Er hört nur lokal, weil die Oberfläche Kunden-SQL zeigt. Vom Mac aus über einen SSH-Tunnel (`-L 9030:127.0.0.1:9030`). Eine Freigabe im Netz meldet der Dienst beim Start als Warnung.
+
+- **Läufe:** Übersetzen, Prüfen, Einspielen (dry-run, replace, nur Views, nur Procedures, Stichproben), Objekttest. Quelle als Pfad auf dem Server, dazu `nur`/`ohne` wie in der CLI. Ein Lauf ist ein Auftrag in einer Warteschlange; Aufträge laufen nacheinander, weil es nur einen LLM-Rechner gibt. Wartende Aufträge lassen sich abbrechen.
+- **Volle Läufe** über alle Views oder Procedures (Einspielen ohne Stichprobe, Objekttest ohne Stichprobe) lehnt der Dienst ab, ausser sie sind ausdrücklich bestätigt (Häkchen und Rückfrage in der Oberfläche).
+- **Ablage:** je Lauf ein Ordner unter `jobs_dir` mit `job.json` (Auftrag, Stand, Fortschritt) und `ergebnis/` (dieselben Dateien wie bei der CLI). Nach einem Neustart sind frühere Läufe wieder da; was lief oder wartete, gilt als abgebrochen.
+- **Ansicht je Lauf:** Fortschritt (Abschnitte mit Balken, Meldungen wie in der Konsole), Übersicht (Zahlen und Bericht), Objekte (Tabellen, Views, Procedures, Functions, Trigger, Synonyme, Sequences, Skripte mit Filter nach Art, Stand und Text; je Objekt Gründe, MS-SQL-Quelle und Teradata-SQL nebeneinander, bei Einspiel-Läufen die eingespielte Fassung), Einspielen/Prüfung (Statements und Objekte, die nicht ok sind), Objekttest, Dateien.
+- **Links:** `#lauf=4&tab=objekte&objekt=MG_DB.V_NAME` öffnet einen Lauf, einen Tab und ein Objekt direkt.
+- **API** (JSON): `GET /api/info`, `GET|POST /api/jobs`, `GET /api/jobs/<id>?from=n` (Stand und neue Ereignisse), `DELETE /api/jobs/<id>` (wartenden Auftrag abbrechen), `GET /api/jobs/<id>/dateien`, `GET /api/jobs/<id>/datei?pfad=…` (nur innerhalb des Ergebnisordners).
+- **Technik:** Crate `maigrate-server` mit `tiny_http` (synchron, wie der Rest). HTML, CSS und JavaScript stecken im Binary, ohne eigenen Frontend-Build. Die Abläufe teilen sich CLI und Dienst über `maigrate_core::runner`.
 
 ## Module in `maigrate-core`
 

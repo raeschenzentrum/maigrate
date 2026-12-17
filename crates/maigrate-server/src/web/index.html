@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mAIgrate</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header>
+  <div class="brand">m<b>AI</b>grate</div>
+  <div id="info" class="info"></div>
+</header>
+<div class="layout">
+  <aside>
+    <section class="card">
+      <h2>Neuer Lauf</h2>
+      <form id="form">
+        <label>Quelle <small>(Zip oder Verzeichnis auf dem Server)</small>
+          <input id="quelle" type="text" required placeholder="/pfad/zur/quelle.zip" autocomplete="off">
+        </label>
+        <div class="row2">
+          <label>Nur <small>(ein Muster je Zeile)</small><textarea id="nur" rows="2"></textarea></label>
+          <label>Ohne<textarea id="ohne" rows="2"></textarea></label>
+        </div>
+        <fieldset class="kinds">
+          <label><input type="radio" name="kind" value="translate" checked> Übersetzen</label>
+          <label><input type="radio" name="kind" value="check"> Prüfen</label>
+          <label><input type="radio" name="kind" value="deploy"> Einspielen</label>
+          <label><input type="radio" name="kind" value="test"> Objekttest</label>
+        </fieldset>
+        <div id="opt-deploy" class="opts" hidden>
+          <label><input type="checkbox" id="dry_run"> nur planen (dry-run)</label>
+          <label><input type="checkbox" id="replace"> Tabellen ersetzen (replace)</label>
+          <label><input type="checkbox" id="views_only"> nur Views</label>
+          <label><input type="checkbox" id="procs_only"> nur Procedures</label>
+          <div class="row2">
+            <label>Stichprobe Views<input type="number" id="views_sample" min="1" value="20"></label>
+            <label>Stichprobe Procedures<input type="number" id="procs_sample" min="1" value="20"></label>
+          </div>
+        </div>
+        <div id="opt-test" class="opts" hidden>
+          <label>Stichprobe Views<input type="number" id="sample" min="1" value="30"></label>
+        </div>
+        <div id="opt-full" class="opts warn" hidden>
+          <label><input type="checkbox" id="voll"> Voller Lauf über alle Views bzw. Procedures: ich bestätige</label>
+          <small>Leeres Feld bei «Stichprobe» heisst: alle.</small>
+        </div>
+        <button type="submit">Starten</button>
+        <div id="form-msg" class="msg"></div>
+      </form>
+    </section>
+    <section class="card">
+      <h2>Läufe</h2>
+      <ul id="jobs" class="jobs"></ul>
+    </section>
+  </aside>
+  <main id="main">
+    <div class="empty">Lauf links starten oder auswählen.</div>
+  </main>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

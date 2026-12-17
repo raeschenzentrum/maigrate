@@ -80,7 +80,8 @@ pub struct ViewOutcome {
 }
 
 /// Optionen für [`deploy`].
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct DeployOptions {
     pub replace: bool,
     pub dry_run: bool,
@@ -763,6 +764,25 @@ pub fn deploy(
             }
         }
     }
+    // Trigger auf Tabellen in maigrate-Datenbanken: vor dem Ersetzen entfernen (sonst 5428)
+    let mut drop_trg: Vec<(String, String)> = Vec::new();
+    if replace && !ours_valid.is_empty() {
+        let list: Vec<String> = ours_valid.iter().map(|n| lit(n)).collect();
+        let sql = format!(
+            "SELECT TRIM(DatabaseName) AS db, TRIM(TriggerName) AS tr FROM DBC.TriggersV \
+             WHERE SubjectTableDataBaseName IN ({})",
+            list.join(", ")
+        );
+        match exec.exec(&sql)? {
+            Err(e) => conflicts.push(format!("Trigger lesen: {e}")),
+            Ok(rows) => {
+                for r in rows {
+                    let g = |k: &str| r.get(k).cloned().flatten().unwrap_or_default();
+                    drop_trg.push((g("db"), g("tr")));
+                }
+            }
+        }
+    }
     if !conflicts.is_empty() {
         rep.aborted = Some(conflicts.join("\n"));
         return Ok(rep);
@@ -781,6 +801,18 @@ pub fn deploy(
             &mut rep,
             &format!("{cdb}.{ct}"),
             "DROP FOREIGN KEY",
+            sql,
+            dry_run,
+        )?;
+    }
+
+    for (d, t) in &drop_trg {
+        let sql = format!("DROP TRIGGER {}.{}", ident(d), ident(t));
+        run(
+            exec,
+            &mut rep,
+            &format!("{d}.{t}"),
+            "DROP TRIGGER",
             sql,
             dry_run,
         )?;

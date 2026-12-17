@@ -18,6 +18,8 @@ pub struct Config {
     pub rules: RulesDir,
     /// Welche Dateien der Quelle gelesen werden.
     pub source: SourceFilter,
+    /// HTTP-Service und Web-Oberfläche (`maigrate serve`).
+    pub server: Server,
     /// Typ-Mapping, übersteuert die eingebauten Regeln.
     /// Schlüssel: MS-SQL-Typ in Kleinbuchstaben. Wert: Teradata-Typ, `{1}` und `{2}` stehen für die Argumente.
     /// Beispiel: `"varchar(max)" = "CLOB CHARACTER SET UNICODE"`, `"money" = "DECIMAL(18,2)"`.
@@ -25,6 +27,26 @@ pub struct Config {
     /// Primary Index je Tabelle, übersteuert die Regel.
     /// Schlüssel: `Datenbank.Tabelle` (Quellnamen). Wert: Spalten; leere Liste = `NO PRIMARY INDEX`.
     pub primary_index: BTreeMap<String, Vec<String>>,
+}
+
+/// HTTP-Service. Standard nur `127.0.0.1`: die Oberfläche zeigt Kunden-SQL.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Server {
+    pub bind: String,
+    pub port: u16,
+    /// Ordner für die Läufe (je Lauf ein Unterordner mit Ergebnissen).
+    pub jobs_dir: String,
+}
+
+impl Default for Server {
+    fn default() -> Self {
+        Self {
+            bind: "127.0.0.1".into(),
+            port: 9030,
+            jobs_dir: "maigrate-laeufe".into(),
+        }
+    }
 }
 
 /// Teil der Quelle wählen. Muster gelten für den Pfad in der Quelle (mit `/`), ohne

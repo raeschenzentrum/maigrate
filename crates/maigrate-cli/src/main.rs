@@ -4,13 +4,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
-use maigrate_core::llm::LlmClient;
 use maigrate_core::mcp::McpExecutor;
 use maigrate_core::progress::{Event, Progress};
 use maigrate_core::rules::book;
 use maigrate_core::rules::table::Status;
 use maigrate_core::td::Executor;
-use maigrate_core::{Config, deploy, report, source};
+use maigrate_core::{Config, deploy, runner};
 
 #[derive(Parser)]
 #[command(
@@ -104,6 +103,12 @@ enum Cmd {
         #[arg(long)]
         alle: bool,
     },
+    /// Web-Oberfläche starten (Standard http://127.0.0.1:9030/, siehe `[server]`)
+    Serve {
+        /// Port statt `[server] port`
+        #[arg(long)]
+        port: Option<u16>,
+    },
     /// SQL-Datei über den MCP-Server ausführen. Statements trennt eine Zeile mit `@@`.
     /// Zum Ausprobieren von Teradata-Verhalten.
     Sql {
@@ -179,10 +184,7 @@ fn main() -> Result<()> {
             if sample.is_none() && !alle {
                 bail!("--sample n oder --alle angeben");
             }
-            let tr = translate(&quelle, &cfg)?;
-            let mut exec = McpExecutor::connect(&cfg.mcp.url, cfg.mcp.sql_tool())?;
-            let rep = maigrate_core::objtest::test_views(&tr, &mut exec, sample)?;
-            maigrate_core::objtest::write(&rep, &out)?;
+            let (_, rep) = runner::run_test(&quelle, &cfg, &out, sample)?;
             println!(
                 "Views: {} im Bestand, {} auf Teradata, {} gelesen, {} Fehler",
                 rep.views_total,
@@ -197,25 +199,31 @@ fn main() -> Result<()> {
             }
             println!("\nAusgabe: {}", out.join("objekttest.md").display());
         }
+        Cmd::Serve { port } => {
+            if let Some(p) = port {
+                cfg.server.port = p;
+            }
+            maigrate_server::serve(cfg)?;
+        }
         Cmd::Analyse { quelle } => {
             let tr = translate(&quelle, &cfg)?;
             print_summary(&tr);
         }
         Cmd::Translate { quelle, out, force } => {
             prepare_out(&out, force)?;
-            let tr = translate(&quelle, &cfg)?;
-            report::write_output(&tr, &out)?;
+            let tr = runner::run_translate(&quelle, &cfg, &out)?;
             print_summary(&tr);
             println!("\nAusgabe: {}", out.display());
         }
         Cmd::Check { quelle, out, force } => {
             prepare_out(&out, force)?;
-            let tr = translate(&quelle, &cfg)?;
-            report::write_output(&tr, &out)?;
-            print_summary(&tr);
-            let mut exec = McpExecutor::connect(&cfg.mcp.url, cfg.mcp.sql_tool())?;
-            let rep = deploy::check(&tr, &cfg, &mut exec, &mut Konsole::default())?;
-            report::write_run(&rep, &out, "pruefung")?;
+            let (_, rep) = runner::run_check(
+                &quelle,
+                &cfg,
+                &out,
+                &mut |tr| print_summary(tr),
+                &mut Konsole::default(),
+            )?;
             print_run(&rep);
             println!("\nAusgabe: {}", out.display());
         }
@@ -231,15 +239,6 @@ fn main() -> Result<()> {
             procs_sample,
         } => {
             prepare_out(&out, force)?;
-            let tr = translate(&quelle, &cfg)?;
-            report::write_output(&tr, &out)?;
-            print_summary(&tr);
-            let mut exec = McpExecutor::connect(&cfg.mcp.url, cfg.mcp.sql_tool())?;
-            let mut llm = if cfg.llm.url.is_empty() {
-                None
-            } else {
-                Some(LlmClient::new(&cfg.llm)?)
-            };
             let opts = deploy::DeployOptions {
                 replace,
                 dry_run,
@@ -248,55 +247,14 @@ fn main() -> Result<()> {
                 procs_only,
                 procs_sample,
             };
-            let rep = deploy::deploy(
-                &tr,
+            let (_, rep) = runner::run_deploy(
+                &quelle,
                 &cfg,
-                &mut exec,
-                llm.as_mut(),
+                &out,
                 opts,
+                &mut |tr| print_summary(tr),
                 &mut Konsole::default(),
             )?;
-            report::write_run(&rep, &out, "einspielen")?;
-            // eingespielte Fassung der Views ablegen
-            for o in &rep.views {
-                if let Some(v) = tr
-                    .views
-                    .iter()
-                    .find(|v| v.database == o.database && v.name == o.name)
-                {
-                    let note = match (&o.note, &o.error, o.ok) {
-                        (Some(n), _, _) => Some(format!("NICHT EINGESPIELT: {n}")),
-                        (None, Some(e), false) => {
-                            Some(format!("FEHLER nach {} Versuchen: {e}", o.attempts))
-                        }
-                        (None, _, true) if o.attempts > 1 => {
-                            Some(format!("eingespielt nach {} Versuchen", o.attempts))
-                        }
-                        _ => None,
-                    };
-                    report::write_view(&out, v, &o.sql, &o.origin, note.as_deref())?;
-                }
-            }
-            // eingespielte Fassung der Procedures ablegen
-            for o in &rep.procs {
-                if let Some(v) = tr
-                    .procs
-                    .iter()
-                    .find(|v| v.database == o.database && v.name == o.name)
-                {
-                    let note = match (&o.note, &o.error, o.ok) {
-                        (Some(n), _, _) => Some(format!("NICHT EINGESPIELT: {n}")),
-                        (None, Some(e), false) => {
-                            Some(format!("FEHLER nach {} Versuchen: {e}", o.attempts))
-                        }
-                        (None, _, true) if o.attempts > 1 => {
-                            Some(format!("eingespielt nach {} Versuchen", o.attempts))
-                        }
-                        _ => None,
-                    };
-                    report::write_proc(&out, v, &o.sql, &o.origin, note.as_deref())?;
-                }
-            }
             print_run(&rep);
             println!("\nAusgabe: {}", out.display());
             if rep.aborted.is_some() {
@@ -308,8 +266,7 @@ fn main() -> Result<()> {
 }
 
 fn translate(quelle: &Path, cfg: &Config) -> Result<maigrate_core::Translation> {
-    let src = source::open_filtered(quelle, &cfg.source)?;
-    maigrate_core::translate(src.as_ref(), cfg)
+    runner::translate(quelle, cfg)
 }
 
 fn prepare_out(out: &Path, force: bool) -> Result<()> {

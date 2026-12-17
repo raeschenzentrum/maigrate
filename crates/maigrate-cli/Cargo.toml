@@ -13,3 +13,4 @@ path = "src/main.rs"
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
 maigrate-core = { version = "0.1.0", path = "../maigrate-core" }
+maigrate-server = { version = "0.1.0", path = "../maigrate-server" }

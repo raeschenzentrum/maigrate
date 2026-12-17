@@ -6,3 +6,4 @@ CLAUDE.local.md
 maigrate.local.toml
 crates/maigrate-core/tests/golden/*/actual/
 /rules.local/
+/maigrate-laeufe/

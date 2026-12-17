@@ -1,0 +1,642 @@
+//! HTTP-Service und Web-Oberfläche (Stufe 7).
+//!
+//! Läufe (übersetzen, prüfen, einspielen, testen) gehen als Auftrag in eine Warteschlange
+//! und laufen nacheinander: es gibt nur einen LLM-Rechner. Jeder Lauf schreibt in einen
+//! eigenen Ordner unter `[server] jobs_dir`. Die Oberfläche fragt den Fortschritt ab und
+//! liest Bericht und Dateien über die API.
+//!
+//! Standard ist `127.0.0.1`: die Oberfläche zeigt Kunden-SQL und ist nicht für das Netz gedacht.
+
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context, Result, bail};
+use maigrate_core::Config;
+use maigrate_core::deploy::DeployOptions;
+use maigrate_core::progress::{Event, Progress};
+use maigrate_core::runner;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tiny_http::{Header, Method, Request, Response, Server};
+
+/// Auftrag, wie ihn die Oberfläche schickt.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JobRequest {
+    /// `translate`, `check`, `deploy` oder `test`.
+    pub kind: String,
+    /// Zip-Datei oder Verzeichnis auf dem Server.
+    pub quelle: String,
+    #[serde(default)]
+    pub nur: Vec<String>,
+    #[serde(default)]
+    pub ohne: Vec<String>,
+    #[serde(default)]
+    pub deploy: DeployOptions,
+    /// Stichprobe für `test`.
+    #[serde(default)]
+    pub sample: Option<usize>,
+    /// Voller Lauf über alle Views bzw. Procedures ausdrücklich bestätigt.
+    #[serde(default)]
+    pub voll_bestaetigt: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Job {
+    pub id: u64,
+    pub request: JobRequest,
+    /// `wartet`, `läuft`, `fertig`, `Fehler`, `abgebrochen`
+    pub status: String,
+    pub erstellt: u64,
+    pub gestartet: Option<u64>,
+    pub beendet: Option<u64>,
+    pub fehler: Option<String>,
+    /// Kurzübersicht für die Liste (Zahlen aus Übersetzung und Lauf).
+    pub zusammenfassung: Option<Value>,
+    /// Fortschrittsereignisse (wie in der Konsole).
+    pub events: Vec<Value>,
+}
+
+struct State {
+    jobs: Vec<Job>,
+    queue: VecDeque<u64>,
+    next_id: u64,
+}
+
+struct Shared {
+    state: Mutex<State>,
+    wake: Condvar,
+    cfg: Config,
+    dir: PathBuf,
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Prüft einen Auftrag. Volle Läufe über alle Views oder Procedures brauchen die Bestätigung.
+pub fn validate(r: &JobRequest) -> Result<(), String> {
+    if r.quelle.trim().is_empty() {
+        return Err("Quelle fehlt".into());
+    }
+    let full = match r.kind.as_str() {
+        "translate" | "check" => false,
+        "deploy" => {
+            let d = &r.deploy;
+            !d.dry_run
+                && ((!d.procs_only && d.views_sample.is_none())
+                    || (!d.views_only && d.procs_sample.is_none()))
+        }
+        "test" => r.sample.is_none(),
+        k => return Err(format!("Befehl {k} unbekannt")),
+    };
+    if full && !r.voll_bestaetigt {
+        return Err(
+            "Voller Lauf über alle Views bzw. Procedures: Stichprobe angeben oder ausdrücklich bestätigen"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+impl Shared {
+    fn job_dir(&self, id: u64) -> PathBuf {
+        self.dir.join(format!("{id:05}"))
+    }
+
+    fn save(&self, job: &Job) {
+        let d = self.job_dir(job.id);
+        let _ = std::fs::create_dir_all(&d);
+        if let Ok(s) = serde_json::to_string_pretty(job) {
+            let _ = std::fs::write(d.join("job.json"), s);
+        }
+    }
+
+    fn with_job<T>(&self, id: u64, f: impl FnOnce(&mut Job) -> T) -> Option<T> {
+        let mut st = self.state.lock().unwrap();
+        st.jobs.iter_mut().find(|j| j.id == id).map(f)
+    }
+}
+
+/// Fortschritt eines Laufs: Ereignisse an den Auftrag hängen.
+struct JobProgress {
+    shared: Arc<Shared>,
+    id: u64,
+}
+
+impl Progress for JobProgress {
+    fn event(&mut self, e: &Event) {
+        if let Ok(v) = serde_json::to_value(e) {
+            self.shared.with_job(self.id, |j| j.events.push(v));
+        }
+    }
+}
+
+fn info_event(text: &str) -> Value {
+    json!({"event": "info", "text": text})
+}
+
+fn summary_of(tr: &maigrate_core::Translation) -> Value {
+    use maigrate_core::rules::table::Status;
+    let c = |s: Status, it: &mut dyn Iterator<Item = Status>| it.filter(|x| *x == s).count();
+    let bs: Vec<_> = tr.scripts.iter().flat_map(|s| &s.batches).collect();
+    json!({
+        "dateien": tr.files,
+        "datenbanken": tr.databases.len(),
+        "tabellen": tr.tables.len(),
+        "views": {
+            "gesamt": tr.views.len(),
+            "regel": c(Status::Ok, &mut tr.views.iter().map(|v| v.status)),
+            "llm": c(Status::Warnung, &mut tr.views.iter().map(|v| v.status)),
+            "fehlt": c(Status::Manuell, &mut tr.views.iter().map(|v| v.status)),
+        },
+        "procedures": {
+            "gesamt": tr.procs.len(),
+            "regel": c(Status::Ok, &mut tr.procs.iter().map(|v| v.status)),
+            "llm": c(Status::Warnung, &mut tr.procs.iter().map(|v| v.status)),
+            "fehlt": c(Status::Manuell, &mut tr.procs.iter().map(|v| v.status)),
+        },
+        "objekte": tr.objects.len(),
+        "skripte": {
+            "gesamt": tr.scripts.len(),
+            "batches": bs.len(),
+            "regel": bs.iter().filter(|b| b.llm_reasons.is_empty() && b.missing.is_empty()).count(),
+        },
+    })
+}
+
+fn run_job(shared: &Arc<Shared>, id: u64) {
+    let Some(req) = shared.with_job(id, |j| {
+        j.status = "läuft".into();
+        j.gestartet = Some(now());
+        j.request.clone()
+    }) else {
+        return;
+    };
+    let out = shared.job_dir(id).join("ergebnis");
+    let _ = std::fs::remove_dir_all(&out);
+    let mut cfg = shared.cfg.clone();
+    cfg.source.include.extend(req.nur.iter().cloned());
+    cfg.source.exclude.extend(req.ohne.iter().cloned());
+    let quelle = PathBuf::from(req.quelle.trim());
+    let mut progress = JobProgress {
+        shared: shared.clone(),
+        id,
+    };
+    let sh = shared.clone();
+    let mut on_tr = |tr: &maigrate_core::Translation| {
+        let s = summary_of(tr);
+        sh.with_job(id, |j| {
+            j.zusammenfassung = Some(json!({"übersetzung": s}));
+            j.events.push(info_event("Übersetzung fertig"));
+        });
+    };
+    let result: Result<Value> = (|| match req.kind.as_str() {
+        "translate" => {
+            let tr = runner::run_translate(&quelle, &cfg, &out)?;
+            on_tr(&tr);
+            Ok(json!({}))
+        }
+        "check" => {
+            let (_, rep) = runner::run_check(&quelle, &cfg, &out, &mut on_tr, &mut progress)?;
+            Ok(
+                json!({"lauf": {"ok": rep.count(true), "fehler": rep.count(false), "abgebrochen": rep.aborted}}),
+            )
+        }
+        "deploy" => {
+            let (_, rep) =
+                runner::run_deploy(&quelle, &cfg, &out, req.deploy, &mut on_tr, &mut progress)?;
+            Ok(json!({"lauf": {
+                "ok": rep.count(true), "fehler": rep.count(false), "abgebrochen": rep.aborted,
+                "views": rep.views.len(), "views_ok": rep.views.iter().filter(|v| v.ok).count(),
+                "procs": rep.procs.len(), "procs_ok": rep.procs.iter().filter(|v| v.ok).count(),
+                "llm_aufrufe": rep.llm_calls,
+            }}))
+        }
+        "test" => {
+            std::fs::create_dir_all(&out)?;
+            let (tr, rep) = runner::run_test(&quelle, &cfg, &out, req.sample)?;
+            on_tr(&tr);
+            Ok(json!({"test": {
+                "views": rep.views_total, "vorhanden": rep.views_deployed,
+                "gelesen": rep.tested.len(), "fehler": rep.failed(),
+            }}))
+        }
+        k => bail!("Befehl {k} unbekannt"),
+    })();
+    let job = shared.with_job(id, |j| {
+        j.beendet = Some(now());
+        match result {
+            Ok(v) => {
+                j.status = "fertig".into();
+                let mut z = j.zusammenfassung.take().unwrap_or_else(|| json!({}));
+                if let (Some(a), Some(b)) = (z.as_object_mut(), v.as_object()) {
+                    a.extend(b.clone());
+                }
+                j.zusammenfassung = Some(z);
+            }
+            Err(e) => {
+                j.status = "Fehler".into();
+                j.fehler = Some(format!("{e:#}"));
+            }
+        }
+        j.clone()
+    });
+    if let Some(j) = job {
+        shared.save(&j);
+    }
+}
+
+fn worker(shared: Arc<Shared>) {
+    loop {
+        let id = {
+            let mut st = shared.state.lock().unwrap();
+            loop {
+                if let Some(id) = st.queue.pop_front() {
+                    break id;
+                }
+                st = shared.wake.wait(st).unwrap();
+            }
+        };
+        // Panik in einem Lauf darf den Dienst nicht beenden
+        let sh = shared.clone();
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_job(&sh, id)));
+        if r.is_err() {
+            let j = shared.with_job(id, |j| {
+                j.status = "Fehler".into();
+                j.fehler = Some("interner Fehler (Panik), siehe Konsole".into());
+                j.beendet = Some(now());
+                j.clone()
+            });
+            if let Some(j) = j {
+                shared.save(&j);
+            }
+        }
+    }
+}
+
+/// Liest frühere Läufe aus dem Ordner. Was beim Beenden lief oder wartete, gilt als abgebrochen.
+fn load_jobs(dir: &Path) -> Vec<Job> {
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for e in rd.flatten() {
+        let p = e.path().join("job.json");
+        if let Ok(s) = std::fs::read_to_string(&p)
+            && let Ok(mut j) = serde_json::from_str::<Job>(&s)
+        {
+            if j.status == "läuft" || j.status == "wartet" {
+                j.status = "abgebrochen".into();
+            }
+            out.push(j);
+        }
+    }
+    out.sort_by_key(|j| j.id);
+    out
+}
+
+/// Startet den Dienst und blockiert.
+pub fn serve(cfg: Config) -> Result<()> {
+    let addr = format!("{}:{}", cfg.server.bind, cfg.server.port);
+    let dir = PathBuf::from(&cfg.server.jobs_dir);
+    std::fs::create_dir_all(&dir).with_context(|| format!("Ordner {}", dir.display()))?;
+    let jobs = load_jobs(&dir);
+    let next_id = jobs.iter().map(|j| j.id).max().unwrap_or(0) + 1;
+    let shared = Arc::new(Shared {
+        state: Mutex::new(State {
+            jobs,
+            queue: VecDeque::new(),
+            next_id,
+        }),
+        wake: Condvar::new(),
+        cfg,
+        dir,
+    });
+    {
+        let sh = shared.clone();
+        std::thread::spawn(move || worker(sh));
+    }
+    let server = Server::http(&addr).map_err(|e| anyhow::anyhow!("{addr}: {e}"))?;
+    if shared.cfg.server.bind != "127.0.0.1" && shared.cfg.server.bind != "localhost" {
+        eprintln!(
+            "Achtung: Dienst hört auf {}, nicht nur lokal. Die Oberfläche zeigt Kunden-SQL.",
+            shared.cfg.server.bind
+        );
+    }
+    println!("mAIgrate-Oberfläche: http://{addr}/");
+    for req in server.incoming_requests() {
+        let sh = shared.clone();
+        // Anfragen kurz halten; Läufe macht der Worker
+        if let Err(e) = handle(&sh, req) {
+            eprintln!("Anfrage: {e:#}");
+        }
+    }
+    Ok(())
+}
+
+fn header(k: &str, v: &str) -> Header {
+    Header::from_bytes(k.as_bytes(), v.as_bytes()).unwrap()
+}
+
+fn respond_json(req: Request, code: u16, v: &Value) -> Result<()> {
+    let body = serde_json::to_vec(v)?;
+    req.respond(
+        Response::from_data(body)
+            .with_status_code(code)
+            .with_header(header("Content-Type", "application/json; charset=utf-8"))
+            .with_header(header("Cache-Control", "no-store")),
+    )?;
+    Ok(())
+}
+
+fn respond_text(req: Request, code: u16, ctype: &str, body: Vec<u8>) -> Result<()> {
+    req.respond(
+        Response::from_data(body)
+            .with_status_code(code)
+            .with_header(header("Content-Type", ctype)),
+    )?;
+    Ok(())
+}
+
+const INDEX: &str = include_str!("web/index.html");
+const APP_JS: &str = include_str!("web/app.js");
+const APP_CSS: &str = include_str!("web/app.css");
+
+/// Pfad und Query trennen; Query-Parameter dekodieren.
+fn split_url(url: &str) -> (String, Vec<(String, String)>) {
+    let (p, q) = url.split_once('?').unwrap_or((url, ""));
+    let params = q
+        .split('&')
+        .filter(|s| !s.is_empty())
+        .map(|kv| {
+            let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
+            (decode(k), decode(v))
+        })
+        .collect();
+    (p.to_owned(), params)
+}
+
+fn decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'+' => out.push(b' '),
+            b'%' if i + 2 < b.len() => {
+                if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                    out.push(v);
+                    i += 2;
+                }
+            }
+            c => out.push(c),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Relativer Pfad im Ergebnisordner, ohne `..` und ohne absoluten Anfang.
+fn safe_rel(p: &str) -> Option<PathBuf> {
+    let p = Path::new(p);
+    if p.is_absolute()
+        || p.components()
+            .any(|c| !matches!(c, std::path::Component::Normal(_)))
+    {
+        return None;
+    }
+    Some(p.to_path_buf())
+}
+
+fn list_files(root: &Path) -> Vec<Value> {
+    let mut out = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if let Ok(rel) = p.strip_prefix(root) {
+                let size = e.metadata().map(|m| m.len()).unwrap_or(0);
+                out.push(json!({"pfad": rel.to_string_lossy().replace('\\', "/"), "bytes": size}));
+            }
+        }
+    }
+    out.sort_by(|a, b| a["pfad"].as_str().cmp(&b["pfad"].as_str()));
+    out
+}
+
+fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
+    let (path, params) = split_url(req.url());
+    let param = |k: &str| params.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone());
+    let method = req.method().clone();
+    let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
+    match (&method, parts.as_slice()) {
+        (Method::Get, [""]) => respond_text(req, 200, "text/html; charset=utf-8", INDEX.into()),
+        (Method::Get, ["app.js"]) => respond_text(
+            req,
+            200,
+            "application/javascript; charset=utf-8",
+            APP_JS.into(),
+        ),
+        (Method::Get, ["app.css"]) => {
+            respond_text(req, 200, "text/css; charset=utf-8", APP_CSS.into())
+        }
+        (Method::Get, ["api", "info"]) => {
+            let c = &sh.cfg;
+            let v = json!({
+                "mcp": c.mcp.url,
+                "llm": if c.llm.url.is_empty() { Value::Null } else { json!(c.llm.model) },
+                "llm_daten": c.llm.daten,
+                "praefix": c.target.database_prefix,
+                "eltern": c.target.parent_database,
+                "parallel": c.mcp.parallel,
+                "laeufe": sh.dir.display().to_string(),
+            });
+            respond_json(req, 200, &v)
+        }
+        (Method::Get, ["api", "jobs"]) => {
+            let st = sh.state.lock().unwrap();
+            let list: Vec<Value> = st
+                .jobs
+                .iter()
+                .rev()
+                .map(|j| {
+                    json!({"id": j.id, "request": j.request, "status": j.status, "erstellt": j.erstellt,
+                       "gestartet": j.gestartet, "beendet": j.beendet, "fehler": j.fehler,
+                       "zusammenfassung": j.zusammenfassung,
+                       "position": st.queue.iter().position(|q| *q == j.id)})
+                })
+                .collect();
+            drop(st);
+            respond_json(req, 200, &json!(list))
+        }
+        (Method::Post, ["api", "jobs"]) => {
+            let mut body = String::new();
+            req.as_reader().read_to_string(&mut body)?;
+            let r: JobRequest = match serde_json::from_str(&body) {
+                Ok(r) => r,
+                Err(e) => {
+                    return respond_json(
+                        req,
+                        400,
+                        &json!({"fehler": format!("Auftrag nicht lesbar: {e}")}),
+                    );
+                }
+            };
+            if let Err(e) = validate(&r) {
+                return respond_json(req, 400, &json!({"fehler": e}));
+            }
+            if !Path::new(r.quelle.trim()).exists() {
+                return respond_json(
+                    req,
+                    400,
+                    &json!({"fehler": format!("Quelle nicht gefunden: {}", r.quelle)}),
+                );
+            }
+            let id = {
+                let mut st = sh.state.lock().unwrap();
+                let id = st.next_id;
+                st.next_id += 1;
+                let job = Job {
+                    id,
+                    request: r,
+                    status: "wartet".into(),
+                    erstellt: now(),
+                    gestartet: None,
+                    beendet: None,
+                    fehler: None,
+                    zusammenfassung: None,
+                    events: Vec::new(),
+                };
+                sh.save(&job);
+                st.jobs.push(job);
+                st.queue.push_back(id);
+                id
+            };
+            sh.wake.notify_one();
+            respond_json(req, 201, &json!({"id": id}))
+        }
+        (Method::Get, ["api", "jobs", id]) => {
+            let id: u64 = id.parse().unwrap_or(0);
+            let from: usize = param("from").and_then(|f| f.parse().ok()).unwrap_or(0);
+            let v = sh.with_job(id, |j| {
+                let ev: Vec<Value> = j.events.iter().skip(from).cloned().collect();
+                json!({"id": j.id, "request": j.request, "status": j.status, "erstellt": j.erstellt,
+                       "gestartet": j.gestartet, "beendet": j.beendet, "fehler": j.fehler,
+                       "zusammenfassung": j.zusammenfassung, "events": ev, "events_total": j.events.len()})
+            });
+            match v {
+                Some(v) => respond_json(req, 200, &v),
+                None => respond_json(req, 404, &json!({"fehler": "Lauf nicht gefunden"})),
+            }
+        }
+        (Method::Delete, ["api", "jobs", id]) => {
+            let id: u64 = id.parse().unwrap_or(0);
+            let removed = {
+                let mut st = sh.state.lock().unwrap();
+                let before = st.queue.len();
+                st.queue.retain(|q| *q != id);
+                let was_queued = st.queue.len() < before;
+                if was_queued && let Some(j) = st.jobs.iter_mut().find(|j| j.id == id) {
+                    j.status = "abgebrochen".into();
+                    j.beendet = Some(now());
+                }
+                was_queued
+            };
+            if removed {
+                if let Some(j) = sh.with_job(id, |j| j.clone()) {
+                    sh.save(&j);
+                }
+                respond_json(req, 200, &json!({"ok": true}))
+            } else {
+                respond_json(
+                    req,
+                    409,
+                    &json!({"fehler": "Nur wartende Läufe lassen sich abbrechen"}),
+                )
+            }
+        }
+        (Method::Get, ["api", "jobs", id, "dateien"]) => {
+            let id: u64 = id.parse().unwrap_or(0);
+            let files = list_files(&sh.job_dir(id).join("ergebnis"));
+            respond_json(req, 200, &json!(files))
+        }
+        (Method::Get, ["api", "jobs", id, "datei"]) => {
+            let id: u64 = id.parse().unwrap_or(0);
+            let Some(rel) = param("pfad").as_deref().and_then(safe_rel) else {
+                return respond_json(req, 400, &json!({"fehler": "Pfad ungültig"}));
+            };
+            let p = sh.job_dir(id).join("ergebnis").join(rel);
+            match std::fs::read(&p) {
+                Ok(b) => {
+                    let ct = if p.extension().is_some_and(|e| e == "json") {
+                        "application/json; charset=utf-8"
+                    } else {
+                        "text/plain; charset=utf-8"
+                    };
+                    respond_text(req, 200, ct, b)
+                }
+                Err(_) => respond_json(req, 404, &json!({"fehler": "Datei nicht gefunden"})),
+            }
+        }
+        _ => respond_json(req, 404, &json!({"fehler": "nicht gefunden"})),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn req(kind: &str) -> JobRequest {
+        JobRequest {
+            kind: kind.into(),
+            quelle: "x.zip".into(),
+            nur: vec![],
+            ohne: vec![],
+            deploy: DeployOptions::default(),
+            sample: None,
+            voll_bestaetigt: false,
+        }
+    }
+
+    #[test]
+    fn volle_laeufe_brauchen_bestaetigung() {
+        assert!(validate(&req("translate")).is_ok());
+        assert!(validate(&req("check")).is_ok());
+        assert!(validate(&req("deploy")).is_err());
+        assert!(validate(&req("test")).is_err());
+        let mut r = req("deploy");
+        r.deploy.views_sample = Some(5);
+        r.deploy.procs_sample = Some(5);
+        assert!(validate(&r).is_ok());
+        let mut r = req("deploy");
+        r.deploy.views_only = true;
+        r.deploy.views_sample = Some(5);
+        assert!(validate(&r).is_ok());
+        let mut r = req("deploy");
+        r.deploy.dry_run = true;
+        assert!(validate(&r).is_ok());
+        let mut r = req("test");
+        r.voll_bestaetigt = true;
+        assert!(validate(&r).is_ok());
+        assert!(validate(&req("loeschen")).is_err());
+    }
+
+    #[test]
+    fn pfade_im_ergebnisordner() {
+        assert!(safe_rel("sql/db/views/v.sql").is_some());
+        assert!(safe_rel("../x").is_none());
+        assert!(safe_rel("/etc/passwd").is_none());
+        assert!(safe_rel("a/../../b").is_none());
+        assert_eq!(decode("a%2Fb+c"), "a/b c");
+    }
+}
