@@ -12,6 +12,7 @@ pub mod lineage;
 pub mod lint;
 pub mod llm;
 pub mod mcp;
+pub mod missing;
 pub mod model;
 pub mod objtest;
 pub mod parse;

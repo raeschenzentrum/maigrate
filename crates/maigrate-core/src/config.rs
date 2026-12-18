@@ -69,6 +69,9 @@ pub struct SourceFilter {
     pub include: Vec<String>,
     /// Diese Dateien nicht, auch wenn `include` passt.
     pub exclude: Vec<String>,
+    /// Nachlieferung (U9): weitere Zips oder Ordner mit Objekten, die im Export fehlen.
+    /// Ihre Dateien kommen unter `zusatz/<name>/…` dazu; `include`/`exclude` gelten nicht.
+    pub zusatz: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -738,6 +738,26 @@ pub(super) fn rw(t: &[Token], ctx: &mut Ctx) -> Vec<O> {
                 let u = p.text.to_uppercase();
                 u == "FROM" || u == "JOIN" || u == "APPLY"
             });
+            // U9: fehlende Function mit Ersatz-Ausdruck (`[missing.…] sql`)
+            if let Some(tpl) = missing_sql(&parts, ctx)
+                && t.get(j + 1).is_some_and(|x| x.is_sym('('))
+            {
+                let close = matching(t, j + 1);
+                let inner = &t[j + 2..close.max(j + 2)];
+                let args = if inner.is_empty() {
+                    vec![]
+                } else {
+                    split_args(inner)
+                };
+                let mut s = tpl;
+                for (k, a) in args.iter().enumerate().rev() {
+                    let v = render(&rw(a, ctx));
+                    s = s.replace(&format!("{{{}}}", k + 1), &format!("({v})"));
+                }
+                out.push(o(&s, line));
+                i = close + 1;
+                continue;
+            }
             out.extend(name_parts(&parts, after_from, line, ctx));
             i = j + 1;
             // `FROM dbo.f()`: Table-Function ohne Parameter, im Ziel eine View
@@ -1489,11 +1509,47 @@ fn is_plain_keyword(x: &Token) -> bool {
     .any(|k| x.is_kw(k))
 }
 
+/// Ersatz-Ausdruck für eine fehlende Function, falls das Objekt nicht im Katalog ist.
+fn missing_sql(parts: &[Option<&Token>], ctx: &Ctx) -> Option<String> {
+    let txt = |p: &Option<&Token>| p.map(name_of);
+    let n = parts.len();
+    let (db, sch, obj) = match n {
+        0 => return None,
+        1 => (ctx.db.to_owned(), "dbo".to_owned(), txt(&parts[0])?),
+        2 => (ctx.db.to_owned(), txt(&parts[0])?, txt(&parts[1])?),
+        _ => (
+            txt(&parts[n - 3]).unwrap_or_else(|| ctx.db.to_owned()),
+            txt(&parts[n - 2]).unwrap_or_else(|| "dbo".into()),
+            txt(&parts[n - 1])?,
+        ),
+    };
+    if ctx.cat.get(&db, &sch, &obj).is_some() {
+        return None;
+    }
+    super::book::active()
+        .missing_rule(&db, &sch, &obj)?
+        .sql
+        .clone()
+}
+
 fn name_parts(parts: &[Option<&Token>], after_from: bool, line: u32, ctx: &mut Ctx) -> Vec<O> {
     let txt = |p: &Option<&Token>| p.map(name_of);
     let n = parts.len();
     let object = |db: &str, schema: &str, obj: &str, ctx: &mut Ctx| -> Option<String> {
-        let t = ctx.cat.get(db, schema, obj)?.clone();
+        let t = match ctx.cat.get(db, schema, obj) {
+            Some(t) => t.clone(),
+            // U9: Ersatz aus den Regeln (`[missing.…] target`)
+            None => {
+                let r = super::book::active().missing_rule(db, schema, obj)?;
+                let tg: Vec<&str> = r.target.as_deref()?.split('.').collect();
+                let (d, s, o) = match tg.as_slice() {
+                    [d, s, o] => (*d, *s, *o),
+                    [s, o] => (db, *s, *o),
+                    _ => return None,
+                };
+                ctx.cat.get(d, s, o)?.clone()
+            }
+        };
         if t.is_view {
             ctx.r.view_refs.push((t.database.clone(), t.name.clone()));
         } else if t.is_function {

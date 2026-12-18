@@ -86,16 +86,58 @@ impl Source for Filtered {
     }
 }
 
-/// Quelle mit Filter; ohne Muster die Quelle selbst.
+/// Quelle mit Filter; ohne Muster die Quelle selbst. Dazu die Nachlieferung (`zusatz`).
 pub fn open_filtered(path: &Path, filter: &crate::config::SourceFilter) -> Result<Box<dyn Source>> {
     let inner = open(path)?;
-    if filter.include.is_empty() && filter.exclude.is_empty() {
-        return Ok(inner);
+    let main: Box<dyn Source> = if filter.include.is_empty() && filter.exclude.is_empty() {
+        inner
+    } else {
+        Box::new(Filtered {
+            inner,
+            filter: filter.clone(),
+        })
+    };
+    if filter.zusatz.is_empty() {
+        return Ok(main);
     }
-    Ok(Box::new(Filtered {
-        inner,
-        filter: filter.clone(),
-    }))
+    let mut extra = Vec::new();
+    for z in &filter.zusatz {
+        let p = Path::new(z);
+        let name = p
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "zusatz".into());
+        extra.push((name, open(p).with_context(|| format!("Nachlieferung {z}"))?));
+    }
+    Ok(Box::new(WithExtra { main, extra }))
+}
+
+/// Quelle mit Nachlieferung: Dateien der Zusätze unter `zusatz/<name>/`.
+pub struct WithExtra {
+    pub main: Box<dyn Source>,
+    pub extra: Vec<(String, Box<dyn Source>)>,
+}
+
+impl Source for WithExtra {
+    fn files(&self) -> Result<Vec<SourceFile>> {
+        let mut out = self.main.files()?;
+        for (name, s) in &self.extra {
+            out.extend(s.files()?.into_iter().map(|mut f| {
+                f.path = format!("zusatz/{name}/{}", f.path);
+                f
+            }));
+        }
+        Ok(out)
+    }
+
+    fn describe(&self) -> String {
+        let names: Vec<String> = self.extra.iter().map(|(_, s)| s.describe()).collect();
+        format!(
+            "{}, Nachlieferung: {}",
+            self.main.describe(),
+            names.join(", ")
+        )
+    }
 }
 
 /// Datei lesen? `include` leer oder ein Muster passt, und kein `exclude` passt.
@@ -296,6 +338,7 @@ mod tests {
         let f = crate::config::SourceFilter {
             include: vec!["1-Einzelobjekte/DB1".into(), "**/proc_*.sql".into()],
             exclude: vec!["*/DB1/Alt/*".into()],
+            ..Default::default()
         };
         assert!(keep(&f, "1-Einzelobjekte/DB1/T.sql"));
         assert!(keep(&f, "1-einzelobjekte/db1/Sub/T.sql"));
@@ -306,6 +349,7 @@ mod tests {
         let g = crate::config::SourceFilter {
             include: vec![],
             exclude: vec!["3-Ladeprozesse".into(), "*.bak.sql".into()],
+            ..Default::default()
         };
         assert!(keep(&g, "1-Einzelobjekte/DB1/T.sql"));
         assert!(!keep(&g, "3-Ladeprozesse/a/b.sql"));
@@ -314,6 +358,7 @@ mod tests {
         let h = crate::config::SourceFilter {
             include: vec![],
             exclude: vec!["**/3-Ladeprozesse".into()],
+            ..Default::default()
         };
         assert!(!keep(&h, "root/3-Ladeprozesse/a/b.sql"));
         assert!(keep(&h, "root/1-Einzelobjekte/a/b.sql"));
@@ -324,6 +369,7 @@ mod tests {
                 "root/1-Einzelobjekte/*".into(),
                 "root/1-Einzelobjekte/DB2".into(),
             ],
+            ..Default::default()
         };
         assert!(!keep(&d, "root/1-Einzelobjekte/liesmich.sql"));
         assert!(keep(&d, "root/1-Einzelobjekte/DB1/T.sql"));

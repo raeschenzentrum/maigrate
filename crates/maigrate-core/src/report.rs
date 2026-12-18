@@ -90,6 +90,16 @@ pub fn write_output(tr: &Translation, out: &Path) -> Result<()> {
         serde_json::to_string_pretty(&tr.renames)?,
     )?;
     fs::write(out.join("bericht.md"), markdown(tr))?;
+    // U9/U16: fehlende Objekte nach Wirkung
+    let miss = crate::missing::analyse(tr);
+    fs::write(
+        out.join("fehlende_objekte.md"),
+        crate::missing::markdown(&miss),
+    )?;
+    fs::write(
+        out.join("fehlende_objekte.json"),
+        serde_json::to_string_pretty(&miss)?,
+    )?;
     Ok(())
 }
 

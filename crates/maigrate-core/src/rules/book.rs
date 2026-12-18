@@ -66,6 +66,22 @@ pub struct RuleFile {
     pub names: NameRules,
     pub view: ViewRuleFile,
     pub procedure: ProcRuleFile,
+    /// Ersatz für Objekte, die im Export fehlen (U9). Schlüssel `DB.schema.NAME` oder `NAME`.
+    #[serde(default)]
+    pub missing: BTreeMap<String, MissingRule>,
+}
+
+/// Ersatz für ein fehlendes Objekt: ein anderes Objekt aus dem Bestand (`target`) oder,
+/// für eine Function, ein Ausdruck statt des Aufrufs (`sql`, Argumente `{1}`, `{2}` …).
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct MissingRule {
+    /// `DB.schema.NAME` eines Objekts aus dem Bestand.
+    pub target: Option<String>,
+    /// Teradata-Ausdruck statt des Function-Aufrufs.
+    pub sql: Option<String>,
+    /// Begründung, für den Bericht.
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -288,6 +304,16 @@ impl RuleBook {
             }
         }
         None
+    }
+
+    /// Ersatz-Regel für ein fehlendes Objekt: zuerst `DB.schema.NAME`, dann `NAME`.
+    pub fn missing_rule(&self, db: &str, schema: &str, name: &str) -> Option<&MissingRule> {
+        let full = format!("{db}.{schema}.{name}");
+        let m = &self.file.missing;
+        m.iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(&full))
+            .or_else(|| m.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)))
+            .map(|(_, v)| v)
     }
 
     pub fn call_rule(&self, name: &str) -> Option<&CallRule> {

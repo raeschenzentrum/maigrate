@@ -28,6 +28,10 @@ struct Cli {
     /// Diesen Teil der Quelle auslassen; mehrfach möglich
     #[arg(long, global = true, value_name = "muster")]
     ohne: Vec<String>,
+    /// Nachlieferung: Zip oder Ordner mit Objekten, die im Export fehlen (Functions,
+    /// Tabellen, Views, Procedures); mehrfach möglich
+    #[arg(long, global = true, value_name = "pfad")]
+    zusatz: Vec<String>,
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -145,6 +149,7 @@ fn main() -> Result<()> {
     };
     cfg.source.include.extend(cli.nur.iter().cloned());
     cfg.source.exclude.extend(cli.ohne.iter().cloned());
+    cfg.source.zusatz.extend(cli.zusatz.iter().cloned());
     if let Cmd::Rules {
         cmd: RulesCmd::Export { dir, force },
     } = &cli.cmd

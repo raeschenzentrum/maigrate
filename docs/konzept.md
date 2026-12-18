@@ -267,6 +267,24 @@ Alles andere markiert mAIgrate als `-- TODO` und gibt die Procedure ans LLM: `UP
 
 **Aufrufe anderer Procedures.** Fehlt eine aufgerufene Procedure im Bestand, wird die Procedure nicht gesendet. Mit `[procedure.calls.<name>] action = "drop"` fällt ein Aufruf weg, mit Hinweis im Bericht. Beispiel: Index aus- und einschalten gibt es in Teradata nicht. Solche Regeln für einen bestimmten Bestand gehören in einen lokalen Regel-Ordner, nicht ins Repo. Das LLM sieht die Quelle und baut weggefallene Aufrufe sonst wieder ein. Darum stehen die Entscheide der Regeln im Prompt, und mAIgrate entfernt nach jeder LLM-Antwort alle `CALL` auf Procedures mit `action = "drop"`.
 
+**Fehlende Objekte (U9, U16).** Fehlt ein Objekt im Export (Function, Tabelle, View, Procedure), bleiben alle Objekte liegen, die es brauchen, auch über andere Views. Jede Übersetzung schreibt darum `fehlende_objekte.md` und `.json`: je fehlendem Objekt die Art, ob seine Datenbank im Export ist, wie viele Objekte es direkt und gesamt braucht und wie viele frei würden, wenn nur dieses Objekt kommt. Die Liste ist nach dieser Wirkung geordnet. So sieht man, welche Nachlieferung am meisten bringt. Je Objekt gibt es drei Wege:
+
+| Weg | Wie | Wann |
+|---|---|---|
+| Nachliefern | Skripte aus dem Altsystem exportieren und als Zusatz angeben: `--zusatz <zip-oder-ordner>` (mehrfach) oder `[source] zusatz = ["…"]`. Die Dateien kommen unter `zusatz/<name>/…` zur Quelle, `--nur`/`--ohne` gelten für sie nicht. mAIgrate übersetzt sie wie den Rest | Das Objekt gibt es im Altsystem, es fehlt nur im Export |
+| Ersetzen | Lokale Regel `[missing."DB.dbo.NAME"]` (oder nur `"NAME"` für alle Datenbanken) mit `target = "DB.dbo.ANDERES"` für ein anderes Objekt aus dem Bestand oder, für eine Function, `sql = "Ausdruck"` statt des Aufrufs; Argumente als `{1}`, `{2}`, `note` für die Begründung | Es gibt einen Ersatz, oder die Function ist trivial (z. B. ein fester Default-Wert) |
+| Weglassen | `[procedure.calls.NAME] action = "drop"` mit `note` (nur Aufrufe von Procedures) | Die Aufgabe entfällt in Teradata (z. B. Indizes schalten) |
+
+Beispiel für einen Ersatz:
+
+```toml
+[missing."F_DEFAULT_CD"]
+sql = "CAST(-1 AS SMALLINT)"
+note = "liefert im Altsystem immer -1"
+```
+
+Welchen Weg ein Objekt nimmt, entscheidet ein Mensch. Die Regeln dazu gehören in den lokalen Regel-Ordner, nicht ins Repo.
+
 **Aufräumen.** Fallen Aufrufe weg, bleiben Reste stehen. Ein Beispiel: Das Fehlerprotokoll ist weggefallen. Übrig bleiben `IF v_ERROR_ID <> 0 THEN LEAVE main; ELSEIF v_ROW_ANZ = 0 THEN LEAVE main; END IF;` direkt vor `END main;` und vier Variablen, die nur noch gesetzt werden. mAIgrate räumt das fertige SQL nach den Regeln und nach jeder LLM-Antwort auf, bis nichts mehr wegfällt:
 
 - Ein `IF`, dessen Zweige nur `LEAVE` auf den umgebenden Block machen, direkt vor dessen `END`, fällt weg. Es hat keine Wirkung.
