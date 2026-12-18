@@ -108,6 +108,7 @@ fn ctx<'a>(db: &'a str, cat: &'a Catalog, cfg: &'a Config) -> Ctx<'a> {
         cat,
         cfg,
         r: ViewRules::default(),
+        dec_vars: Default::default(),
         vars: HashMap::new(),
         aliases: HashMap::new(),
         local: Default::default(),
@@ -227,6 +228,13 @@ pub fn translate_scalar_function(
             };
             let var = ident(&format!("{prefix}{}", &n.text[1..]));
             c.vars.insert(n.text.to_uppercase(), var.clone());
+            if a[1..]
+                .iter()
+                .find(|x| !x.is_kw("AS"))
+                .is_some_and(|x| super::view::is_dec_type(&x.text))
+            {
+                c.dec_vars.insert(n.text.to_uppercase());
+            }
             let end = a
                 .iter()
                 .position(|x| x.is_sym('=') || x.is_kw("READONLY"))

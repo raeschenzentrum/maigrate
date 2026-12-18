@@ -28,6 +28,8 @@ pub struct Target {
     pub is_function: bool,
     /// Spalten mit Text-Typ (Quellname, gross). Bei Views leer: Typen unbekannt.
     pub text_cols: std::collections::HashSet<String>,
+    /// Spalten mit Typ DECIMAL, NUMERIC oder MONEY (Quellname, gross), für `/` (U29).
+    pub dec_cols: std::collections::HashSet<String>,
 }
 
 impl Catalog {
@@ -132,6 +134,8 @@ pub(super) struct Ctx<'a> {
     pub(super) aliases: HashMap<String, Vec<Target>>,
     /// Namen ohne Katalog-Eintrag (gross): CTEs, `inserted`/`deleted` in Triggern.
     pub(super) local: std::collections::HashSet<String>,
+    /// Variablen und Parameter mit Typ DECIMAL, NUMERIC oder MONEY (`@NAME` gross), für `/`.
+    pub(super) dec_vars: std::collections::HashSet<String>,
 }
 
 /// Namen der CTEs: `WITH a [(…)] AS (…), b AS (…)`.
@@ -180,6 +184,7 @@ pub fn view_text_cols(
         cat,
         cfg,
         r: ViewRules::default(),
+        dec_vars: Default::default(),
         vars: HashMap::new(),
         aliases: HashMap::new(),
         local: Default::default(),
@@ -295,6 +300,7 @@ pub fn translate_view(
         cat,
         cfg,
         r: ViewRules::default(),
+        dec_vars: Default::default(),
         vars: HashMap::new(),
         aliases: HashMap::new(),
         local: Default::default(),
@@ -765,6 +771,17 @@ pub(super) fn rw(t: &[Token], ctx: &mut Ctx) -> Vec<O> {
                     out.push(o("+", line));
                 }
             }
+            TokKind::Sym if x.text == "/" => {
+                // U29: MS SQL rechnet bei DECIMAL mit mindestens 6 Nachkommastellen,
+                // Teradata nur mit denen der Operanden (7.7 / 100 = 0.1). Der Dividend
+                // bekommt darum `* 1.000000`; das ändert den Wert nicht, nur die Stellen.
+                let l = i > 0 && left_is_dec(t, i - 1, ctx);
+                let r = right_is_dec(t, i + 1, ctx);
+                if l || r {
+                    out.push(o("* 1.000000", line));
+                }
+                out.push(o("/", line));
+            }
             TokKind::Sym if matches!(x.text.as_str(), "<" | ">" | "!" | "=") => {
                 // `<>`, `>=`, `!=` wieder zusammenfügen
                 if let Some(p) = out.last_mut()
@@ -1129,6 +1146,221 @@ fn left_is_text(t: &[Token], k: usize, ctx: &Ctx) -> bool {
     false
 }
 
+/// Typname ist DECIMAL, NUMERIC oder MONEY (MS SQL).
+pub fn is_dec_type(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "decimal" | "numeric" | "dec" | "money" | "smallmoney"
+    )
+}
+
+/// Spalte (letzter Teil) hat Typ DECIMAL; wie `column_is_text`.
+fn column_is_dec(parts: &[&Token], ctx: &Ctx) -> bool {
+    let Some(c) = parts.last() else {
+        return false;
+    };
+    if parts.len() == 1 && ctx.dec_vars.contains(&c.text.to_uppercase()) {
+        return true;
+    }
+    let c = c.text.to_uppercase();
+    if parts.len() >= 2 {
+        let a = parts[parts.len() - 2].text.to_uppercase();
+        return ctx
+            .aliases
+            .get(&a)
+            .is_some_and(|ts| ts.iter().any(|t| t.dec_cols.contains(&c)));
+    }
+    ctx.aliases
+        .values()
+        .flatten()
+        .any(|t| t.dec_cols.contains(&c))
+}
+
+/// Ausdruck (ganz) hat Typ DECIMAL: ein Operand auf oberster Ebene ist DECIMAL.
+/// Ganzzahl mit DECIMAL ergibt in MS SQL DECIMAL.
+fn expr_is_dec(e: &[Token], ctx: &Ctx) -> bool {
+    let mut d = 0;
+    let mut case = 0;
+    for (k, x) in e.iter().enumerate() {
+        if x.is_sym('(') {
+            d += 1;
+        } else if x.is_sym(')') {
+            d -= 1;
+        } else if x.is_kw("CASE") {
+            case += 1;
+        } else if x.is_kw("END") {
+            case -= 1;
+        }
+        let start = k == 0
+            || (d == 0
+                && case == 0
+                && e[k - 1].kind == TokKind::Sym
+                && matches!(e[k - 1].text.as_str(), "+" | "-" | "*" | "/" | "%"));
+        if start && right_is_dec(e, k, ctx) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Funktion liefert DECIMAL.
+fn function_is_dec(f: &Token, inner: &[Token], ctx: &Ctx) -> bool {
+    let u = f.text.to_uppercase();
+    let is_dec = |x: Option<&Token>| x.is_some_and(|x| is_dec_type(&x.text));
+    let a = split_args(inner);
+    match u.as_str() {
+        "CAST" | "TRY_CAST" => {
+            let mut d = 0;
+            let mut as_pos = None;
+            for (k, y) in inner.iter().enumerate() {
+                if y.is_sym('(') {
+                    d += 1;
+                } else if y.is_sym(')') {
+                    d -= 1;
+                } else if d == 0 && y.is_kw("AS") {
+                    as_pos = Some(k);
+                }
+            }
+            as_pos.is_some_and(|k| is_dec(inner.get(k + 1)))
+        }
+        "CONVERT" | "TRY_CONVERT" => is_dec(inner.first()),
+        // Typ des (ersten) Arguments
+        "ROUND" | "ABS" | "FLOOR" | "CEILING" | "SUM" | "MIN" | "MAX" | "SIGN" => a
+            .first()
+            .is_some_and(|x| !x.is_empty() && expr_is_dec(x, ctx)),
+        "ISNULL" | "COALESCE" | "NULLIF" => a.iter().any(|x| !x.is_empty() && expr_is_dec(x, ctx)),
+        "IIF" => a
+            .iter()
+            .skip(1)
+            .any(|x| !x.is_empty() && expr_is_dec(x, ctx)),
+        _ => false,
+    }
+}
+
+/// Operand rechts von `/` (ab Position k) hat Typ DECIMAL.
+fn right_is_dec(t: &[Token], k: usize, ctx: &Ctx) -> bool {
+    let Some(x) = t.get(k) else {
+        return false;
+    };
+    // Vorzeichen überspringen
+    if x.is_sym('-') || x.is_sym('+') {
+        return right_is_dec(t, k + 1, ctx);
+    }
+    if x.kind == TokKind::Num {
+        return x.text.contains('.') && !x.text.to_ascii_lowercase().contains('e');
+    }
+    if x.is_kw("CASE") {
+        let mut d = 0;
+        for j in k..t.len() {
+            if t[j].is_kw("CASE") {
+                d += 1;
+            } else if t[j].is_kw("END") {
+                d -= 1;
+                if d == 0 {
+                    break;
+                }
+            } else if d == 1 && (t[j].is_kw("THEN") || t[j].is_kw("ELSE")) {
+                // Zweig bis zum nächsten WHEN/ELSE/END derselben Tiefe
+                let mut e = j + 1;
+                let mut dd = 0;
+                while e < t.len() {
+                    if t[e].is_kw("CASE") {
+                        dd += 1;
+                    } else if t[e].is_kw("END") {
+                        if dd == 0 {
+                            break;
+                        }
+                        dd -= 1;
+                    } else if dd == 0 && (t[e].is_kw("WHEN") || t[e].is_kw("ELSE")) {
+                        break;
+                    }
+                    e += 1;
+                }
+                if expr_is_dec(&t[j + 1..e], ctx) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    if x.is_sym('(') {
+        let close = matching(t, k);
+        let inner = &t[k + 1..close.max(k + 1)];
+        return !inner.is_empty() && expr_is_dec(inner, ctx);
+    }
+    if x.kind == TokKind::Word && t.get(k + 1).is_some_and(|n| n.is_sym('(')) {
+        let close = matching(t, k + 1);
+        return function_is_dec(x, &t[k + 2..close.max(k + 2)], ctx);
+    }
+    if x.is_name() || x.text.starts_with('@') {
+        let mut parts = vec![x];
+        let mut j = k;
+        while t.get(j + 1).is_some_and(|d| d.is_sym('.'))
+            && t.get(j + 2).is_some_and(|n| n.is_name())
+        {
+            parts.push(&t[j + 2]);
+            j += 2;
+        }
+        return column_is_dec(&parts, ctx);
+    }
+    false
+}
+
+/// Operand links von `/` (endet an Position k) hat Typ DECIMAL.
+fn left_is_dec(t: &[Token], k: usize, ctx: &Ctx) -> bool {
+    let x = &t[k];
+    if x.kind == TokKind::Num {
+        return right_is_dec(t, k, ctx);
+    }
+    if x.is_kw("END") {
+        let mut d = 0;
+        for j in (0..=k).rev() {
+            if t[j].is_kw("END") {
+                d += 1;
+            } else if t[j].is_kw("CASE") {
+                d -= 1;
+                if d == 0 {
+                    return right_is_dec(t, j, ctx);
+                }
+            }
+        }
+        return false;
+    }
+    if x.is_sym(')') {
+        let mut d = 0;
+        let mut open = None;
+        for j in (0..=k).rev() {
+            if t[j].is_sym(')') {
+                d += 1;
+            } else if t[j].is_sym('(') {
+                d -= 1;
+                if d == 0 {
+                    open = Some(j);
+                    break;
+                }
+            }
+        }
+        let Some(o) = open else {
+            return false;
+        };
+        let inner = &t[o + 1..k];
+        if o > 0 && t[o - 1].kind == TokKind::Word && !is_keyword_paren(&t[o - 1]) {
+            return function_is_dec(&t[o - 1], inner, ctx);
+        }
+        return !inner.is_empty() && expr_is_dec(inner, ctx);
+    }
+    if x.is_name() || x.text.starts_with('@') {
+        let mut parts = vec![x];
+        let mut j = k;
+        while j >= 2 && t[j - 1].is_sym('.') && t[j - 2].is_name() {
+            parts.insert(0, &t[j - 2]);
+            j -= 2;
+        }
+        return column_is_dec(&parts, ctx);
+    }
+    false
+}
+
 enum Applied {
     Template(String),
     Rename(String),
@@ -1352,6 +1584,7 @@ mod tests {
                 is_view: false,
                 is_function: false,
                 text_cols: ["S", "X"].iter().map(|x| x.to_string()).collect(),
+                dec_cols: ["N"].iter().map(|x| x.to_string()).collect(),
             },
         );
         c.insert(
@@ -1386,6 +1619,23 @@ mod tests {
             "REPLACE VIEW MG_Db1.V AS SELECT r.A AS X, r.Date_, COALESCE(r.B, 0) AS B FROM MG_Db1.T AS r JOIN MG_Db2.V2 v ON v.A = r.A WHERE r.C <> 1"
         );
         assert_eq!(r.view_refs, vec![("MG_Db2".to_string(), "V2".to_string())]);
+    }
+
+    #[test]
+    fn dezimal_division() {
+        // U29: DECIMAL-Literal, DECIMAL-Spalte, CAST nach DECIMAL; Ganzzahlen bleiben
+        let r = run(
+            "USE Db1\nGO\nCREATE VIEW dbo.V AS SELECT ROUND(10.77 / (1 + 7.7 / 100), 2) AS a, \
+             t.N / 3 AS b, CAST(t.K AS decimal(10,0)) / 2 AS c, t.K / 2 AS d, t.S / t.K AS e, \
+             (CASE WHEN t.K = 1 THEN 0.5 ELSE 1 END) / t.K AS f FROM dbo.T t\nGO\n",
+        );
+        assert!(r.llm.is_empty(), "{:?}", r.llm);
+        assert_eq!(
+            r.sql,
+            "REPLACE VIEW MG_Db1.V AS SELECT ROUND(10.77 * 1.000000 / (1 + 7.7 * 1.000000 / 100), 2) AS a, \
+             t.N * 1.000000 / 3 AS b, CAST(t.K AS DECIMAL(10,0)) * 1.000000 / 2 AS c, t.K / 2 AS d, t.S / t.K AS e, \
+             (CASE WHEN t.K = 1 THEN 0.5 ELSE 1 END) * 1.000000 / t.K AS f FROM MG_Db1.T t"
+        );
     }
 
     #[test]

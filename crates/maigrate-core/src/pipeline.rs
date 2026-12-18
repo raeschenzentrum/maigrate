@@ -166,6 +166,18 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
                 .collect()
         });
     }
+    // Spalten mit Typ DECIMAL je Quelltabelle, für `/` (U29)
+    let mut dec_cols: HashMap<(String, String, String), std::collections::HashSet<String>> =
+        HashMap::new();
+    for t in &parsed.tables {
+        dec_cols.entry(t.key()).or_insert_with(|| {
+            t.columns
+                .iter()
+                .filter(|c| crate::rules::view::is_dec_type(&c.data_type.name))
+                .map(|c| c.name.to_uppercase())
+                .collect()
+        });
+    }
     for t in &out_tables {
         let key = (
             t.source_database.to_uppercase(),
@@ -182,6 +194,7 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
                 is_view: false,
                 is_function: false,
                 text_cols: text_cols.get(&key).cloned().unwrap_or_default(),
+                dec_cols: dec_cols.get(&key).cloned().unwrap_or_default(),
             },
         );
     }

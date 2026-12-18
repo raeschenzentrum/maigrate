@@ -284,6 +284,7 @@ pub fn translate_proc(
         cat,
         cfg,
         r: ViewRules::default(),
+        dec_vars: Default::default(),
         vars: HashMap::new(),
         aliases: HashMap::new(),
         local: super::view::cte_names(&p.body),
@@ -310,6 +311,13 @@ pub fn translate_proc(
             };
             let var = ident(&format!("{}{}", rules.param_prefix, &n.text[1..]));
             ctx.vars.insert(n.text.to_uppercase(), var.clone());
+            if a[1..]
+                .iter()
+                .find(|x| !x.is_kw("AS"))
+                .is_some_and(|x| super::view::is_dec_type(&x.text))
+            {
+                ctx.dec_vars.insert(n.text.to_uppercase());
+            }
             let end = a
                 .iter()
                 .position(|x| {
@@ -357,6 +365,13 @@ pub fn translate_proc(
                 if let Some(n) = d.first().filter(|x| x.text.starts_with('@')) {
                     let var = ident(&format!("{}{}", rules.var_prefix, &n.text[1..]));
                     ctx.vars.insert(n.text.to_uppercase(), var);
+                    if d[1..]
+                        .iter()
+                        .find(|x| !x.is_kw("AS"))
+                        .is_some_and(|x| super::view::is_dec_type(&x.text))
+                    {
+                        ctx.dec_vars.insert(n.text.to_uppercase());
+                    }
                 }
             }
         }
@@ -1385,6 +1400,25 @@ mod tests {
     use crate::parse::parse_files;
     use crate::rules::view::Target;
     use crate::source::SourceFile;
+
+    #[test]
+    fn dezimal_division_mit_variablen() {
+        let r = run(
+            "USE Db1\nGO\nCREATE PROCEDURE dbo.P (@Satz decimal(5,2), @n int)\nAS\n\
+             DECLARE @Betrag money, @k int\n\
+             SET @Betrag = 10.77\n\
+             SET @k = @n / 2\n\
+             UPDATE dbo.T SET A = @Betrag / (1 + @Satz / 100), B = @k WHERE A > 0\nGO\n",
+        );
+        assert!(r.llm.is_empty(), "{:?}", r.llm);
+        assert!(r.sql.contains("v_k = p_n / 2;"), "{}", r.sql);
+        assert!(
+            r.sql
+                .contains("A = v_Betrag * 1.000000 / (1 + p_Satz * 1.000000 / 100)"),
+            "{}",
+            r.sql
+        );
+    }
 
     #[test]
     fn update_from_als_regel() {
