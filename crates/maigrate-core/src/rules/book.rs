@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::RwLock;
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
@@ -398,18 +398,78 @@ pub fn fill(template: &str, values: &[(&str, &str)]) -> String {
     s
 }
 
-static ACTIVE: OnceLock<RuleBook> = OnceLock::new();
+// Das aktive Regelwerk. Neu laden (C2: Entscheid aus dem Chat) ersetzt den Verweis; die
+// alte Fassung bleibt im Speicher, weil laufende Übersetzungen sie noch lesen können.
+// Das kostet je Neuladen einige KB und kommt selten vor.
+static ACTIVE: RwLock<Option<&'static RuleBook>> = RwLock::new(None);
 
-/// Setzt das Regelwerk für den Lauf. Nur einmal möglich; danach gilt es überall.
+/// Setzt das Regelwerk. Ein zweiter Aufruf ersetzt es (für neue Übersetzungen).
 pub fn install(r: RuleBook) -> Result<()> {
-    ACTIVE
-        .set(r)
-        .map_err(|_| anyhow::anyhow!("Regelwerk ist schon gesetzt"))
+    *ACTIVE.write().unwrap() = Some(Box::leak(Box::new(r)));
+    Ok(())
 }
 
 /// Das aktive Regelwerk; ohne `install` die eingebaute Fassung.
 pub fn active() -> &'static RuleBook {
-    ACTIVE.get_or_init(RuleBook::builtin)
+    if let Some(r) = *ACTIVE.read().unwrap() {
+        return r;
+    }
+    let mut w = ACTIVE.write().unwrap();
+    w.get_or_insert_with(|| Box::leak(Box::new(RuleBook::builtin())))
+}
+
+/// Setzt oder ersetzt einen Abschnitt in `<dir>/rules.toml` (C2), z. B.
+/// `[procedure.calls.NAME]` mit `body` = Zeilen `schluessel = wert`. Kommentare und alles
+/// andere in der Datei bleiben. Davor kommt `comment` als Kommentarzeile. Ist die Datei
+/// danach ungültig, bleibt die alte Fassung. Lädt das Regelwerk neu.
+pub fn set_rule_block(dir: &Path, header: &str, body: &str, comment: &str) -> Result<()> {
+    std::fs::create_dir_all(dir).with_context(|| format!("Regel-Ordner {}", dir.display()))?;
+    let p = dir.join("rules.toml");
+    let old = std::fs::read_to_string(&p).unwrap_or_default();
+    let head = format!("[{header}]");
+    let lines: Vec<&str> = old.lines().collect();
+    let start = lines
+        .iter()
+        .position(|l| l.trim().eq_ignore_ascii_case(&head));
+    let block = format!(
+        "# {}\n{head}\n{}\n",
+        comment.replace('\n', " "),
+        body.trim_end()
+    );
+    let new = match start {
+        Some(s) => {
+            // Ende: nächste Kopfzeile; Kommentare direkt davor gehören zum nächsten Abschnitt
+            let mut e = lines[s + 1..]
+                .iter()
+                .position(|l| l.trim_start().starts_with('['))
+                .map(|k| s + 1 + k)
+                .unwrap_or(lines.len());
+            while e > s + 1
+                && (lines[e - 1].trim().starts_with('#') || lines[e - 1].trim().is_empty())
+            {
+                e -= 1;
+            }
+            let mut out: Vec<String> = lines[..s].iter().map(|l| l.to_string()).collect();
+            out.push(block.trim_end().to_owned());
+            out.extend(lines[e..].iter().map(|l| l.to_string()));
+            out.join("\n") + "\n"
+        }
+        None => {
+            let mut s = old.clone();
+            if !s.is_empty() && !s.ends_with("\n\n") {
+                s.push_str(if s.ends_with('\n') { "\n" } else { "\n\n" });
+            }
+            s + &block
+        }
+    };
+    std::fs::write(&p, &new).with_context(|| format!("{} schreiben", p.display()))?;
+    match RuleBook::load(Some(dir)) {
+        Ok(rb) => install(rb),
+        Err(e) => {
+            let _ = std::fs::write(&p, &old);
+            Err(e.context("Regel nicht übernommen, Datei unverändert"))
+        }
+    }
 }
 
 /// Schreibt die eingebaute Fassung in einen Ordner.
@@ -431,6 +491,44 @@ pub fn export(dir: &Path, force: bool) -> Result<Vec<PathBuf>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn regel_block_setzen() {
+        let d = std::env::temp_dir().join(format!("maigrate-regeln-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(
+            d.join("rules.toml"),
+            "# Kopf bleibt\n[procedure.calls.ZZ_A]\naction = \"drop\"\nnote = \"vorläufig\"\n\n# zu B\n[procedure.calls.ZZ_B]\naction = \"drop\"\n",
+        )
+        .unwrap();
+        set_rule_block(
+            &d,
+            "procedure.calls.ZZ_A",
+            "action = \"call\"\n",
+            "Entscheid",
+        )
+        .unwrap();
+        set_rule_block(&d, "missing.\"ZZ_F\"", "sql = \"0\"\n", "Ersatz").unwrap();
+        let t = std::fs::read_to_string(d.join("rules.toml")).unwrap();
+        assert!(
+            t.starts_with(
+                "# Kopf bleibt\n# Entscheid\n[procedure.calls.ZZ_A]\naction = \"call\"\n"
+            ),
+            "{t}"
+        );
+        assert!(t.contains("# zu B\n[procedure.calls.ZZ_B]"), "{t}");
+        assert!(!t.contains("vorläufig"), "{t}");
+        assert!(
+            t.ends_with("# Ersatz\n[missing.\"ZZ_F\"]\nsql = \"0\"\n"),
+            "{t}"
+        );
+        assert_eq!(active().call_rule("ZZ_A").unwrap().action, "call");
+        // ungültig: Datei bleibt
+        assert!(set_rule_block(&d, "procedure.calls.ZZ_C", "falsch = 1\n", "x").is_err());
+        assert_eq!(std::fs::read_to_string(d.join("rules.toml")).unwrap(), t);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     use super::*;
 
     #[test]

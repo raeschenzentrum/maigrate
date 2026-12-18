@@ -5,6 +5,9 @@ Check only whether both return the same result: same columns in the same order, 
 (joins, join types, filters, grouping, UNION vs UNION ALL, DISTINCT), same values
 (calculations, rounding, NULL handling, string and date logic). Ignore names of databases,
 formatting, and syntax that only differs between the two systems.
+`* 1.000000` before a division is intentional and correct: SQL Server divides DECIMAL values
+with at least 6 decimal places, Teradata only with the scale of the operands. Do not report it.
+Check column types from the code before you call a division an integer division.
 
 Answer in this form, without code and without explanation:
 - If they are equivalent: one line `GLEICH`

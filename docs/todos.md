@@ -64,8 +64,8 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 
 | Nr | Todo | Stufe | Status |
 |---|---|---|---|
-| C1 | Chat während der Migrationsläufe: Fortschritt fragen, Rückfragen von mAIgrate beantworten (z. B. Aufruf weglassen oder nachliefern), Objekte gezielt neu übersetzen. Über den HTTP-Service (F2) | 10 | offen |
-| C2 | Entscheide aus dem Chat in die lokalen Regeln übernehmen (z. B. `[procedure.calls]`), damit der nächste Lauf sie kennt | 10 | offen |
+| C1 | Chat während der Migrationsläufe: Fortschritt fragen, Rückfragen von mAIgrate beantworten (z. B. Aufruf weglassen oder nachliefern), Objekte gezielt neu übersetzen. Über den HTTP-Service (F2). Umgesetzt (2026-12-18): Tab «Chat» je Lauf mit Rückfragen von mAIgrate (vorläufig weggelassene Aufrufe, fehlende Procedures/Functions/Tabellen nach Wirkung, LLM-Befunde, Fehler) und freien Fragen (`status` direkt, sonst LLM mit Laufstand; Vorschläge als Knopf). «Neu übersetzen» startet einen gezielten Lauf nur für die gewählten Objekte, mit Hinweis fürs LLM und ohne Cache. Geprüft: Fragen am Testbestand, gezieltes Neu-Übersetzen einer eigenen Test-View auf Teradata | 10 | erledigt (2026-12-18) |
+| C2 | Entscheide aus dem Chat in die lokalen Regeln übernehmen (z. B. `[procedure.calls]`), damit der nächste Lauf sie kennt. Umgesetzt (2026-12-18): `[procedure.calls.…]` und `[missing.…]` in `<rules dir>/rules.toml`, Kommentare bleiben, Kommentar mit Lauf/Datum/Benutzer, Prüfung vor dem Speichern, Neuladen ohne Neustart (nächster Lauf: 469 → 467 fehlende Objekte) | 10 | erledigt (2026-12-18) |
 
 ## Übriges
 

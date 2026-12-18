@@ -111,6 +111,36 @@ pub(crate) fn up(s: &str) -> String {
     s.to_uppercase()
 }
 
+/// Gezielter Lauf (C1): Ist das Objekt `DB.NAME` gewählt?
+pub(crate) fn gezielt_hat(cfg: &Config, db: &str, name: &str) -> bool {
+    let k = format!("{}.{}", up(db), up(name));
+    cfg.gezielt.objekte.iter().any(|o| up(o) == k)
+}
+
+/// Gründe fürs LLM und Kontext, ergänzt um den Wunsch aus dem Chat (C1).
+pub(crate) fn gezielt_llm(
+    cfg: &Config,
+    db: &str,
+    name: &str,
+    reasons: &[String],
+    context: String,
+) -> (Vec<String>, String) {
+    let mut r = reasons.to_vec();
+    let mut c = context;
+    if gezielt_hat(cfg, db, name) {
+        if cfg.gezielt.llm_erzwingen && r.is_empty() {
+            r.push("neu übersetzen auf Wunsch des Benutzers".into());
+        }
+        if !cfg.gezielt.hinweis.trim().is_empty() {
+            c.push_str(&format!(
+                "\n\nNote from the user (follow it): {}\n",
+                cfg.gezielt.hinweis.trim()
+            ));
+        }
+    }
+    (r, c)
+}
+
 /// Führt ein Statement aus und hält das Ergebnis fest.
 pub(crate) fn run(
     exec: &mut dyn Executor,
@@ -658,7 +688,7 @@ pub fn deploy(
     tr: &Translation,
     cfg: &Config,
     exec: &mut dyn Executor,
-    llm: Option<&mut LlmClient>,
+    mut llm: Option<&mut LlmClient>,
     opts: DeployOptions,
     progress: &mut dyn Progress,
 ) -> Result<RunReport> {
@@ -696,7 +726,8 @@ pub fn deploy(
         }
     };
 
-    if views_only || procs_only {
+    let gezielt = !cfg.gezielt.objekte.is_empty();
+    if views_only || procs_only || gezielt {
         let mut problems = Vec::new();
         for d in &tr.databases {
             match existing.get(&up(&d.name)) {
@@ -724,6 +755,33 @@ pub fn deploy(
             .map(|t| (up(&t.database), up(&t.name)))
             .collect();
         let existing_objs = flatten(&objs);
+        if gezielt {
+            // C1: nur die gewählten Views und Procedures neu
+            deploy_views(
+                exec,
+                llm.as_deref_mut(),
+                tr,
+                cfg,
+                &mut rep,
+                dry_run,
+                &tables_ok,
+                &existing_objs,
+                None,
+                progress,
+            )?;
+            crate::deploy_proc::deploy_procs(
+                exec,
+                llm,
+                tr,
+                cfg,
+                &mut rep,
+                dry_run,
+                &existing_objs,
+                None,
+                progress,
+            )?;
+            return Ok(rep);
+        }
         if !procs_only {
             deploy_functions(exec, tr, &mut rep, dry_run, progress)?;
         }
@@ -1199,8 +1257,15 @@ fn deploy_views(
         Some(n) => sample_views(tr, n),
         None => (0..tr.views.len()).collect(),
     };
-    for i in starts {
-        visit(i, tr, &pos, &mut state, &mut order);
+    if cfg.gezielt.objekte.is_empty() {
+        for i in starts {
+            visit(i, tr, &pos, &mut state, &mut order);
+        }
+    } else {
+        // Gezielt: nur die gewählten Views, ihre Grundlagen bestehen schon
+        order = (0..tr.views.len())
+            .filter(|&i| gezielt_hat(cfg, &tr.views[i].database, &tr.views[i].name))
+            .collect();
     }
 
     let mut grants = BTreeSet::new();
@@ -1258,8 +1323,14 @@ fn deploy_views(
                 out.note = Some(b);
                 break 'item out;
             }
-            let context = view_context(tr, v);
-            if !v.llm_reasons.is_empty() {
+            let (reasons, context) = gezielt_llm(
+                cfg,
+                &v.database,
+                &v.name,
+                &v.llm_reasons,
+                view_context(tr, v),
+            );
+            if !reasons.is_empty() {
                 if dry_run {
                     out.note = Some(format!("LLM nötig: {}", v.llm_reasons.join("; ")));
                     break 'item out;
@@ -1273,7 +1344,7 @@ fn deploy_views(
                 };
                 let t0 = std::time::Instant::now();
                 tk.working(progress, &object, "LLM übersetzt");
-                let res = l.translate_view(&v.source_sql, &v.sql, &v.llm_reasons, &context);
+                let res = l.translate_view(&v.source_sql, &v.sql, &reasons, &context);
                 out.llm_secs += t0.elapsed().as_secs_f64();
                 out.llm_requests += 1;
                 match res {

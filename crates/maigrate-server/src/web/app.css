@@ -247,3 +247,28 @@ table.ov th.b-test { color: var(--orange); border-bottom-color: var(--orange); }
 /* U14: LLM-Fassung fachlich prüfen */
 .pill.rev { background: var(--accent-soft); color: var(--accent); }
 .box-info ul { margin: 6px 0 0 18px; padding: 0; }
+
+/* C1/C2: Chat zum Lauf */
+.chat { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 18px; align-items: start; }
+@media (max-width: 900px) { .chat { grid-template-columns: 1fr; } }
+.chat .q { border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+.chat .q-fehler { border-left-color: var(--bad); }
+.chat .q-pruefen { border-left-color: var(--violet); }
+.chat .q-fehlt { border-left-color: var(--warn); }
+.chat .q p { margin: 4px 0 6px; }
+.chat .qopts { display: flex; flex-direction: column; gap: 6px; }
+.chat .qopt { display: flex; gap: 6px; }
+.chat .qopt input { flex: 1; min-width: 0; }
+.chat .cmsgs { max-height: 55vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 4px 2px; }
+.chat .cmsg { border-radius: 10px; padding: 8px 10px; max-width: 92%; }
+.chat .m-benutzer { align-self: flex-end; background: var(--accent-soft); }
+.chat .m-maigrate { align-self: flex-start; background: var(--grey-soft); }
+.chat .m-entscheid { align-self: center; background: var(--ok-soft); font-size: .92em; }
+.chat .cmsg .who { font-weight: 600; font-size: .85em; margin-bottom: 2px; }
+.chat .cmsg .txt { white-space: pre-wrap; }
+.chat .cmsg .act { display: block; margin-top: 6px; }
+.chat form { display: flex; gap: 6px; margin-top: 8px; }
+.chat form input { flex: 1; }
+.chat > div { min-width: 0; }
+.chat .q b, .chat .q p, .chat .cmsg .txt { overflow-wrap: anywhere; }
+.chat .qs { max-height: 75vh; overflow: auto; padding-right: 4px; }

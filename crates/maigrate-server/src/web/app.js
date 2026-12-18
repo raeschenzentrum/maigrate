@@ -12,6 +12,15 @@ const TEXT = {
       filtered: "Teradata kennt keine Filtered Indexes, der Index fehlt deshalb. Die Tabelle funktioniert. Bei einem Unique-Index prüft Teradata die Eindeutigkeit nicht; das muss der Ladeprozess sicherstellen." },
     rev_t: "Fachlich prüfen", rev_help: "Teradata prüft nur Syntax und Namen. mAIgrate hat die LLM-Fassung mit der Regel-Fassung verglichen (Spalten, Objekte, Literale, Joins, Filter, UNION) und das LLM ein zweites Mal gefragt. Ein Befund heisst: von Hand prüfen, nicht: falsch.",
     rev_ok: "fachlich ohne Befund", rev_pill: "prüfen",
+    chat_q: "Rückfragen von mAIgrate", chat_q_help: "Entscheide zu Regeln speichert mAIgrate in den lokalen Regeln (rules.toml); der nächste Lauf kennt sie. Neu übersetzen startet einen eigenen Lauf nur für das Objekt.",
+    chat_q_none: "Keine offenen Rückfragen.", chat_t: "Fragen an mAIgrate", chat_empty: "Noch keine Nachrichten. Beispiele: «status», «Warum ist MG_DB.V nicht eingespielt?», «Übersetze MG_DB.V neu, mit LEFT JOIN statt INNER JOIN».",
+    chat_ph: "Frage oder Auftrag …", chat_send: "Senden", chat_think: "mAIgrate denkt …", chat_do: "Ausführen",
+    chat_help: "Das LLM sieht Status, Objektnamen und Fehlermeldungen, keine Tabelleninhalte. Vorschläge laufen erst auf Klick.",
+    chat_nollm: "Kein LLM konfiguriert: nur «status» und die Rückfragen gehen.",
+    chat_in: { note: "Begründung (optional)", sql: "Ersatz-Ausdruck", target: "Ersatz-Objekt", hinweis: "Hinweis fürs LLM (optional)" },
+    chat_need: "Bitte zuerst das Feld ausfüllen.", chat_who: { benutzer: "Du", maigrate: "mAIgrate", entscheid: "Entscheid" },
+    chat_open: "Lauf öffnen", gezielt: "gezielt",
+    act: { neu_uebersetzen: "neu übersetzen", regel_call: "Regel Aufruf", regel_missing: "Regel fehlendes Objekt" },
     live_t: "Jetzt", live_idle: "Wartet auf das nächste Objekt …", done_t: "Fertige Objekte", newest: "neueste zuerst",
     click_obj: "Objekt anklicken: Gründe, MS SQL und Teradata nebeneinander.", no_obj: "Für dieses Objekt gibt es noch keinen Code im Bericht.",
     lineage: "Reihenfolge der Datenbanken (Lineage, Quelle vor Ziel)", phase_c: "Abschnitt", st_err: "Fehler",
@@ -58,7 +67,7 @@ const TEXT = {
     welcome: ["Links eine Quelle wählen oder eine Zip-Datei hochladen.", "Optional Ordner abwählen, die nicht dazugehören.",
       "«Übersetzen» starten. Der Bericht zeigt, was über Regeln geht, was das LLM braucht und welche Objekte fehlen.",
       "Danach «Einspielen» mit einer Stichprobe und den «Objekttest»."],
-    tabs: { gesamt: "Gesamtansicht", objekte: "Objekte", lauf: "Statements", objekttest: "Objekttest", bericht: "Bericht", fortschritt: "Fortschritt", dateien: "Dateien" },
+    tabs: { gesamt: "Gesamtansicht", objekte: "Objekte", chat: "Chat", lauf: "Statements", objekttest: "Objekttest", bericht: "Bericht", fortschritt: "Fortschritt", dateien: "Dateien" },
     created: "erstellt", duration: "Dauer", cancel: "abbrechen",
     status: { wartet: "wartet", "läuft": "läuft", fertig: "fertig", Fehler: "Fehler", abgebrochen: "abgebrochen" },
     waiting: "wartet auf frühere Läufe", no_phases: "Übersetzen meldet nur das Ende.", messages: "Meldungen",
@@ -100,6 +109,15 @@ const TEXT = {
       filtered: "Teradata has no filtered indexes, so the index is left out. The table works. For a unique index Teradata does not check uniqueness; the load process has to ensure it." },
     rev_t: "Check the logic", rev_help: "Teradata only checks syntax and names. mAIgrate compared the LLM version with the rule version (columns, objects, literals, joins, filters, UNION) and asked the LLM a second time. A finding means: check by hand, not: wrong.",
     rev_ok: "no findings", rev_pill: "check",
+    chat_q: "Questions from mAIgrate", chat_q_help: "Rule decisions are saved in the local rules (rules.toml); the next run knows them. Translate again starts a separate run for that object only.",
+    chat_q_none: "No open questions.", chat_t: "Ask mAIgrate", chat_empty: "No messages yet. Examples: «status», «Why was MG_DB.V not deployed?», «Translate MG_DB.V again, with LEFT JOIN instead of INNER JOIN».",
+    chat_ph: "Question or task …", chat_send: "Send", chat_think: "mAIgrate is thinking …", chat_do: "Run",
+    chat_help: "The LLM sees status, object names and error messages, no table contents. Proposals only run when you click.",
+    chat_nollm: "No LLM configured: only «status» and the questions work.",
+    chat_in: { note: "Reason (optional)", sql: "Replacement expression", target: "Replacement object", hinweis: "Note for the LLM (optional)" },
+    chat_need: "Please fill in the field first.", chat_who: { benutzer: "You", maigrate: "mAIgrate", entscheid: "Decision" },
+    chat_open: "Open run", gezielt: "targeted",
+    act: { neu_uebersetzen: "translate again", regel_call: "rule for call", regel_missing: "rule for missing object" },
     live_t: "Now", live_idle: "Waiting for the next object …", done_t: "Finished objects", newest: "newest first",
     click_obj: "Click an object: reasons, MS SQL and Teradata side by side.", no_obj: "The report has no code for this object yet.",
     lineage: "Database order (lineage, source before target)", phase_c: "Section", st_err: "error",
@@ -146,7 +164,7 @@ const TEXT = {
     welcome: ["Choose a source on the left or upload a zip file.", "Optionally untick folders that do not belong.",
       "Start “Translate”. The report shows what works by rules, what needs the LLM and which objects are missing.",
       "Then “Deploy” with a sample and the “Object test”."],
-    tabs: { gesamt: "Overview", objekte: "Objects", lauf: "Statements", objekttest: "Object test", bericht: "Report", fortschritt: "Progress", dateien: "Files" },
+    tabs: { gesamt: "Overview", objekte: "Objects", chat: "Chat", lauf: "Statements", objekttest: "Object test", bericht: "Report", fortschritt: "Progress", dateien: "Files" },
     created: "created", duration: "duration", cancel: "cancel",
     status: { wartet: "waiting", "läuft": "running", fertig: "done", Fehler: "error", abgebrochen: "cancelled" },
     waiting: "waiting for earlier runs", no_phases: "Translate only reports the end.", messages: "Messages",
@@ -567,7 +585,7 @@ function renderJobs() {
 
 // ---------------------------------------------------------------- Ein Lauf
 
-const TABS = ["gesamt", "objekte", "lauf", "objekttest", "bericht", "fortschritt", "dateien"];
+const TABS = ["gesamt", "objekte", "chat", "lauf", "objekttest", "bericht", "fortschritt", "dateien"];
 const tabsFor = (j) => TABS.filter((k) => (k !== "lauf" || ["deploy", "check"].includes(j.request.kind)) && (k !== "objekttest" || j.request.kind === "test"));
 
 async function openJob(id, tab) {
@@ -618,6 +636,7 @@ function renderHead() {
     if (d.procs_sample) opts.push(`${t.sample_p} ${d.procs_sample}`);
   }
   if (r.kind === "test" && r.sample) opts.push(`${t.sample} ${r.sample}`);
+  if (r.objekte && r.objekte.length) opts.push(`${t.gezielt}: ${r.objekte.join(", ")}${r.hinweis ? ` («${r.hinweis}»)` : ""}`);
   $("#jobhead").className = "jobhead k-" + groupOf(j);
   $("#jobhead").innerHTML = `<h2 style="margin-bottom:4px">#${j.id} ${t["k_" + r.kind]} <span class="badge s-${esc(j.status)}">${esc(t.status[j.status] || j.status)}</span></h2>
     <div class="muted">${esc(r.quelle)}${opts.length ? " · " + esc(opts.join(" · ")) : ""}</div>
@@ -633,7 +652,7 @@ function showTab(k) {
   history.replaceState(null, "", `#lauf=${current.id}&tab=${k}`);
   $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === k));
   ({ gesamt: renderOverall, objekte: renderObjects, lauf: renderRun, objekttest: renderTest, bericht: renderReport,
-     fortschritt: renderProgress, dateien: renderFiles })[k]();
+     fortschritt: renderProgress, dateien: renderFiles, chat: renderChat })[k]();
 }
 
 // Fortschritt: Abschnitte mit Balken, aktuelles Objekt, fertige Objekte (anklickbar), Meldungen
@@ -682,6 +701,65 @@ function renderProgress() {
   const l = $("#prog .log"); if (l) l.scrollTop = l.scrollHeight;
   const sc2 = $("#prog .scroll"); if (sc2) sc2.scrollTop = top;
   $$("#prog [data-o]").forEach((x) => x.onclick = () => showObject(x.dataset.o));
+}
+
+// Chat zum Lauf (C1, C2): Rückfragen mit Antworten, freie Fragen, Vorschläge als Knöpfe
+const actLabel = (a) => {
+  const t = T();
+  if (a.art === "neu_uebersetzen") return `${t.act.neu_uebersetzen}: ${(a.objekte || []).join(", ")}${a.hinweis ? ` («${a.hinweis}»)` : ""}`;
+  if (a.art === "regel_call") return `${t.act.regel_call} ${a.name}: ${a.action}${a.note ? ` (${a.note})` : ""}`;
+  if (a.art === "regel_missing") return `${t.act.regel_missing} ${a.name}: ${a.sql || a.target || a.note || ""}`;
+  return a.art;
+};
+
+async function renderChat(thinking) {
+  const t = T(), el = $("#tab");
+  if (!el.querySelector(".chat")) el.innerHTML = `<p class="muted">${t.loading}</p>`;
+  let d;
+  try { d = await api(`/api/jobs/${current.id}/chat`); } catch (e) { el.innerHTML = `<p class="bad">${esc(e.message)}</p>`; return; }
+  if (current.tab !== "chat") return;
+  const qs = d.fragen.map((q, i) => `<div class="q q-${esc(q.art)}"><b>${esc(q.titel)}</b><p>${esc(q.text)}</p><div class="qopts">
+      ${q.optionen.map((o, k) => `<div class="qopt">${o.eingabe ? `<input data-in="${i}-${k}" placeholder="${esc(o.eingabe_label || t.chat_in[o.eingabe] || "")}">` : ""}
+        <button type="button" data-q="${i}" data-o="${k}">${esc(o.label)}</button></div>`).join("")}</div></div>`).join("");
+  const msgs = d.verlauf.map((m, i) => `<div class="cmsg m-${esc(m.rolle)}"><div class="who">${esc(m.rolle === "benutzer" && m.name ? m.name : t.chat_who[m.rolle] || m.rolle)} <small class="muted">${zeit(m.zeit)}</small></div>
+      <div class="txt">${esc(m.text)}</div>
+      ${(m.aktionen || []).map((a, k) => `<button type="button" class="act" data-m="${i}" data-a="${k}">${t.chat_do}: ${esc(actLabel(a))}</button>`).join("")}
+      ${m.lauf ? `<button type="button" class="link" data-lauf="${m.lauf}">${t.chat_open} #${m.lauf}</button>` : ""}</div>`).join("");
+  el.innerHTML = `<div class="chat"><div class="qs"><h3>${t.chat_q} <small class="muted">${d.fragen.length}</small></h3><div class="help">${t.chat_q_help}</div>
+      ${qs || `<p class="muted">${t.chat_q_none}</p>`}</div>
+    <div class="conv"><h3>${t.chat_t}</h3><div class="msgs">${msgs || `<p class="muted">${esc(t.chat_empty)}</p>`}${thinking ? `<div class="cmsg m-maigrate"><span class="pulse"></span> ${t.chat_think}</div>` : ""}</div>
+      <form id="chatf"><input id="chatin" placeholder="${t.chat_ph}" autocomplete="off" ${thinking ? "disabled" : ""}><button ${thinking ? "disabled" : ""}>${t.chat_send}</button></form>
+      <div class="help">${d.llm ? t.chat_help : t.chat_nollm}</div><p id="chatmsg"></p></div></div>`;
+  const box = $(".chat .msgs"); if (box) box.scrollTop = box.scrollHeight;
+  const run = async (aktion, frage) => {
+    try {
+      const r = await api(`/api/jobs/${current.id}/chat/aktion`, { method: "POST", body: JSON.stringify({ aktion, frage }) });
+      if (r.lauf) loadJobs();
+      renderChat();
+    } catch (e) { $("#chatmsg").innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+  };
+  $$(".chat [data-q]").forEach((b) => b.onclick = () => {
+    const q = d.fragen[Number(b.dataset.q)], o = q.optionen[Number(b.dataset.o)];
+    const a = Object.assign({}, o.aktion);
+    if (o.eingabe) {
+      const v = $(`.chat [data-in="${b.dataset.q}-${b.dataset.o}"]`).value.trim();
+      if (!v && (o.eingabe === "sql" || o.eingabe === "target")) { $("#chatmsg").innerHTML = `<span class="bad">${t.chat_need}</span>`; return; }
+      if (v) a[o.eingabe] = v;
+    }
+    run(a, q.id);
+  });
+  $$(".chat .act").forEach((b) => b.onclick = () => run(d.verlauf[Number(b.dataset.m)].aktionen[Number(b.dataset.a)], null));
+  $$(".chat [data-lauf]").forEach((b) => b.onclick = () => { location.hash = `#lauf=${b.dataset.lauf}`; go("ergebnisse", Number(b.dataset.lauf)); });
+  $("#chatf").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const text = $("#chatin").value.trim();
+    if (!text) return;
+    renderChat(true);
+    try { await api(`/api/jobs/${current.id}/chat`, { method: "POST", body: JSON.stringify({ text }) }); }
+    catch (e) { /* Fehler steht im Verlauf oder unten */ }
+    if (current.tab === "chat") renderChat();
+  };
+  if (!thinking) { const i = $("#chatin"); if (i) i.focus(); }
 }
 
 // Objekt aus dem Fortschritt («MG_DB.NAME») im Bericht suchen und Quelle/Ziel zeigen

@@ -70,8 +70,15 @@ pub fn deploy_procs(
         Some(n) => sample_procs(tr, n, existing),
         None => (0..tr.procs.len()).collect(),
     };
-    for i in starts {
-        visit(i, tr, &pos, &mut state, &mut order);
+    if cfg.gezielt.objekte.is_empty() {
+        for i in starts {
+            visit(i, tr, &pos, &mut state, &mut order);
+        }
+    } else {
+        // Gezielt (C1): nur die gewählten Procedures; aufgerufene bestehen schon
+        order = (0..tr.procs.len())
+            .filter(|&i| crate::deploy::gezielt_hat(cfg, &tr.procs[i].database, &tr.procs[i].name))
+            .collect();
     }
 
     // Recht zum Anlegen: Der Ersteller einer Datenbank hat CREATE PROCEDURE nicht von selbst.
@@ -190,8 +197,14 @@ pub fn deploy_procs(
                 out.note = Some(b);
                 break 'item out;
             }
-            let context = proc_context(tr, v);
-            if !v.llm_reasons.is_empty() {
+            let (reasons, context) = crate::deploy::gezielt_llm(
+                cfg,
+                &v.database,
+                &v.name,
+                &v.llm_reasons,
+                proc_context(tr, v),
+            );
+            if !reasons.is_empty() {
                 if dry_run {
                     out.note = Some(format!("LLM nötig: {}", v.llm_reasons.join("; ")));
                     break 'item out;
@@ -205,7 +218,7 @@ pub fn deploy_procs(
                 };
                 let t0 = std::time::Instant::now();
                 tk.working(progress, &object, "LLM übersetzt");
-                let res = l.translate_proc(&v.source_sql, &v.sql, &v.llm_reasons, &context);
+                let res = l.translate_proc(&v.source_sql, &v.sql, &reasons, &context);
                 out.llm_secs += t0.elapsed().as_secs_f64();
                 out.llm_requests += 1;
                 match res {

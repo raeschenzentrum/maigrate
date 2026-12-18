@@ -27,6 +27,20 @@ pub struct Config {
     /// Primary Index je Tabelle, übersteuert die Regel.
     /// Schlüssel: `Datenbank.Tabelle` (Quellnamen). Wert: Spalten; leere Liste = `NO PRIMARY INDEX`.
     pub primary_index: BTreeMap<String, Vec<String>>,
+    /// Gezielter Lauf (C1, aus dem Chat), nicht aus der Datei.
+    #[serde(skip)]
+    pub gezielt: Gezielt,
+}
+
+/// Gezielter Lauf: nur bestimmte Views und Procedures neu einspielen (C1).
+#[derive(Debug, Clone, Default)]
+pub struct Gezielt {
+    /// Zielnamen `DB.NAME`; leer = kein gezielter Lauf.
+    pub objekte: Vec<String>,
+    /// Hinweis des Benutzers fürs LLM.
+    pub hinweis: String,
+    /// Auch Objekte, die über Regeln gehen, vom LLM übersetzen lassen.
+    pub llm_erzwingen: bool,
 }
 
 /// HTTP-Service. Standard nur `127.0.0.1`: die Oberfläche zeigt Kunden-SQL.
@@ -178,6 +192,9 @@ pub struct Llm {
     /// LLM-Fassungen von Views und Procedures nach dem Einspielen ein zweites Mal ans LLM
     /// geben: Ist sie fachlich gleich wie die Quelle? (U14). Nur Code. Standard `true`.
     pub review: bool,
+    /// Gespeicherte Antworten nicht lesen (neu übersetzen auf Wunsch). Nicht aus der Datei.
+    #[serde(skip)]
+    pub fresh: bool,
 }
 
 impl Default for Llm {
@@ -196,6 +213,7 @@ impl Default for Llm {
             cache_dir: "target/llm-cache".into(),
             daten: false,
             review: true,
+            fresh: false,
         }
     }
 }

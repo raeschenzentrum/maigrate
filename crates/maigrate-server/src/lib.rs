@@ -8,6 +8,7 @@
 //! Standard ist `127.0.0.1`: die Oberfläche zeigt Kunden-SQL und ist nicht für das Netz gedacht.
 
 pub mod auth;
+mod chat;
 
 use std::collections::VecDeque;
 use std::io::Read as _;
@@ -43,6 +44,15 @@ pub struct JobRequest {
     /// Voller Lauf über alle Views bzw. Procedures ausdrücklich bestätigt.
     #[serde(default)]
     pub voll_bestaetigt: bool,
+    /// Gezielt (C1, aus dem Chat): nur diese Views und Procedures (`DB.NAME`) neu einspielen.
+    #[serde(default)]
+    pub objekte: Vec<String>,
+    /// Hinweis fürs LLM beim gezielten Lauf.
+    #[serde(default)]
+    pub hinweis: String,
+    /// Beim gezielten Lauf das LLM auch für Objekte nehmen, die über Regeln gehen.
+    #[serde(default)]
+    pub llm_erzwingen: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -89,6 +99,7 @@ pub fn validate(r: &JobRequest) -> Result<(), String> {
     }
     let full = match r.kind.as_str() {
         "translate" | "check" => false,
+        "deploy" if !r.objekte.is_empty() => false,
         "deploy" => {
             let d = &r.deploy;
             !d.dry_run
@@ -187,6 +198,13 @@ fn run_job(shared: &Arc<Shared>, id: u64) {
     let mut cfg = shared.cfg.clone();
     cfg.source.include.extend(req.nur.iter().cloned());
     cfg.source.exclude.extend(req.ohne.iter().cloned());
+    cfg.gezielt = maigrate_core::config::Gezielt {
+        objekte: req.objekte.clone(),
+        hinweis: req.hinweis.clone(),
+        llm_erzwingen: req.llm_erzwingen,
+    };
+    // Neu übersetzen heisst: nicht die gespeicherte Antwort des LLM nehmen
+    cfg.llm.fresh = !req.objekte.is_empty();
     let quelle = PathBuf::from(req.quelle.trim());
     let mut progress = JobProgress {
         shared: shared.clone(),
@@ -260,6 +278,36 @@ fn run_job(shared: &Arc<Shared>, id: u64) {
     if let Some(j) = job {
         shared.save(&j);
     }
+}
+
+/// Neuen Auftrag prüfen und in die Warteschlange stellen.
+fn enqueue(sh: &Arc<Shared>, r: JobRequest) -> Result<u64, String> {
+    validate(&r)?;
+    if !Path::new(r.quelle.trim()).exists() {
+        return Err(format!("Quelle nicht gefunden: {}", r.quelle));
+    }
+    let id = {
+        let mut st = sh.state.lock().unwrap();
+        let id = st.next_id;
+        st.next_id += 1;
+        let job = Job {
+            id,
+            request: r,
+            status: "wartet".into(),
+            erstellt: now(),
+            gestartet: None,
+            beendet: None,
+            fehler: None,
+            zusammenfassung: None,
+            events: Vec::new(),
+        };
+        sh.save(&job);
+        st.jobs.push(job);
+        st.queue.push_back(id);
+        id
+    };
+    sh.wake.notify_one();
+    Ok(id)
 }
 
 fn worker(shared: Arc<Shared>) {
@@ -748,38 +796,10 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
                     );
                 }
             };
-            if let Err(e) = validate(&r) {
-                return respond_json(req, 400, &json!({"fehler": e}));
+            match enqueue(sh, r) {
+                Ok(id) => respond_json(req, 201, &json!({"id": id})),
+                Err(e) => respond_json(req, 400, &json!({"fehler": e})),
             }
-            if !Path::new(r.quelle.trim()).exists() {
-                return respond_json(
-                    req,
-                    400,
-                    &json!({"fehler": format!("Quelle nicht gefunden: {}", r.quelle)}),
-                );
-            }
-            let id = {
-                let mut st = sh.state.lock().unwrap();
-                let id = st.next_id;
-                st.next_id += 1;
-                let job = Job {
-                    id,
-                    request: r,
-                    status: "wartet".into(),
-                    erstellt: now(),
-                    gestartet: None,
-                    beendet: None,
-                    fehler: None,
-                    zusammenfassung: None,
-                    events: Vec::new(),
-                };
-                sh.save(&job);
-                st.jobs.push(job);
-                st.queue.push_back(id);
-                id
-            };
-            sh.wake.notify_one();
-            respond_json(req, 201, &json!({"id": id}))
         }
         (Method::Get, ["api", "jobs", id]) => {
             let id: u64 = id.parse().unwrap_or(0);
@@ -819,6 +839,50 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
                     409,
                     &json!({"fehler": "Nur wartende Läufe lassen sich abbrechen"}),
                 )
+            }
+        }
+        // Chat zum Lauf (C1, C2)
+        (Method::Get, ["api", "jobs", id, "chat"]) => {
+            let id: u64 = id.parse().unwrap_or(0);
+            let Some(job) = sh.with_job(id, |j| j.clone()) else {
+                return respond_json(req, 404, &json!({"fehler": "Lauf nicht gefunden"}));
+            };
+            let v = json!({"fragen": chat::fragen(sh, &job), "verlauf": chat::verlauf(sh, id),
+                           "llm": !sh.cfg.llm.url.is_empty()});
+            respond_json(req, 200, &v)
+        }
+        (Method::Post, ["api", "jobs", id, "chat"]) => {
+            let id: u64 = id.parse().unwrap_or(0);
+            let mut body = String::new();
+            req.as_reader().read_to_string(&mut body)?;
+            let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+            let text = v["text"].as_str().unwrap_or_default().trim().to_owned();
+            if text.is_empty() || text.len() > 4000 {
+                return respond_json(req, 400, &json!({"fehler": "Text fehlt oder ist zu lang"}));
+            }
+            let Some(job) = sh.with_job(id, |j| j.clone()) else {
+                return respond_json(req, 404, &json!({"fehler": "Lauf nicht gefunden"}));
+            };
+            let a = chat::ask(sh, &job, &text, user.as_deref().unwrap_or(""));
+            respond_json(req, 200, &a)
+        }
+        (Method::Post, ["api", "jobs", id, "chat", "aktion"]) => {
+            let id: u64 = id.parse().unwrap_or(0);
+            let mut body = String::new();
+            req.as_reader().read_to_string(&mut body)?;
+            let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+            let Some(job) = sh.with_job(id, |j| j.clone()) else {
+                return respond_json(req, 404, &json!({"fehler": "Lauf nicht gefunden"}));
+            };
+            match chat::act(
+                sh,
+                &job,
+                &v["aktion"],
+                v["frage"].as_str(),
+                user.as_deref().unwrap_or(""),
+            ) {
+                Ok(r) => respond_json(req, 200, &r),
+                Err(e) => respond_json(req, 400, &json!({"fehler": format!("{e:#}")})),
             }
         }
         (Method::Get, ["api", "jobs", id, "dateien"]) => {
@@ -861,6 +925,9 @@ mod tests {
             deploy: DeployOptions::default(),
             sample: None,
             voll_bestaetigt: false,
+            objekte: vec![],
+            hinweis: String::new(),
+            llm_erzwingen: false,
         }
     }
 
@@ -885,6 +952,10 @@ mod tests {
         r.voll_bestaetigt = true;
         assert!(validate(&r).is_ok());
         assert!(validate(&req("loeschen")).is_err());
+        // Gezielt aus dem Chat: kein voller Lauf
+        let mut r = req("deploy");
+        r.objekte = vec!["MG_A.V".into()];
+        assert!(validate(&r).is_ok());
     }
 
     #[test]

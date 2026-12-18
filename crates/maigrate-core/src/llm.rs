@@ -147,6 +147,11 @@ impl LlmClient {
         self.complete_raw(Inhalt::Code, "You review SQL translations.", &user, false)
     }
 
+    /// Chat zu einem Lauf (C1): Antwort als Text. Nur Code (Status, Namen, Fehler).
+    pub fn chat(&mut self, system: &str, user: &str) -> Result<String> {
+        self.complete_raw(Inhalt::Code, system, user, false)
+    }
+
     /// Freie Anfrage mit Inhaltsangabe, z. B. für Tests und Vergleich (T3/T4) oder den Chat.
     /// Mit `Inhalt::Daten` nur bei `[llm] daten = true`.
     pub fn ask(&mut self, inhalt: Inhalt, system: &str, user: &str) -> Result<String> {
@@ -180,7 +185,9 @@ impl LlmClient {
             ))
         );
         let file = self.cache.join(format!("{key}.txt"));
-        if let Ok(hit) = std::fs::read_to_string(&file) {
+        if !self.cfg.fresh
+            && let Ok(hit) = std::fs::read_to_string(&file)
+        {
             return Ok(hit);
         }
         let text = match self.cfg.api.as_str() {
