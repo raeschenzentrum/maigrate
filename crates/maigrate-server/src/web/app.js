@@ -15,6 +15,14 @@ const TEXT = {
     nl_status: { offen: "offen", angefragt: "angefragt", geliefert: "geliefert", verworfen: "verworfen" },
     nl_erfasst: "Erfasst", nl_geaendert: "geändert", nl_up: "nach oben", nl_down: "nach unten", nl_top: "ganz nach oben",
     chat_erk: "Erklären lassen (LLM)",
+    cv_t: "Code", cv_show: "Code zeigen", cv_stelle: "Stelle {i} von {n}", cv_obj: "in {m} Objekten", cv_alle: "alle {n} Stellen →",
+    cv_modes: { heute: "Heute", weglassen: "Weglassen", nachliefern: "Nachliefern", ersetzen: "Ersetzen" }, cv_vorschau: "Vorschau:",
+    cv_ms: "MS SQL (alt)", cv_td: "Teradata (neu)", cv_lade: "Code wird gesucht …", cv_none: "Zu dieser Rückfrage gibt es keine Stelle im Code.",
+    cv_ungefaehr: "Die Teradata-Stelle ist ungefähr: gesucht über die Anweisungen davor.", cv_nicht: "Die Stelle ist in Teradata nicht zu finden.",
+    cv_leer: "Kein Teradata-Code: das Objekt ist nicht übersetzt.", cv_offen: "-- hier fehlt der Aufruf (Entscheid offen): ", cv_entf: "-- entfällt: ",
+    cv_ersatz_leer: "‹Ersatz im Feld der Rückfrage eingeben›", cv_leg: { rot: "entfällt", gruen: "neu", gelb: "betroffen, offen", grau: "Umgebung" },
+    cv_back: "← zurück zum Chat", cv_alle_db: "alle Datenbanken", cv_filter: "Objekt filtern …", cv_more: "weitere {n} zeigen",
+    cv_entscheid: "Entscheid", cv_erledigt: "Diese Rückfrage ist schon entschieden.", cv_kopf: "Alle Stellen: {name}", cv_anzahl: "{n} Stellen in {m} Objekten.",
     tbl_note: "Die Tabelle wird so angelegt. Das ist nicht ideal, aber kein Fehler und kein Abbruch.",
     why: { nopi: "NO PRIMARY INDEX ist Regel 3 für den Primary Index: kein Primary Key und kein Unique Index in der Quelle. Teradata verteilt die Zeilen dann ohne Schlüssel auf die AMPs. Laden geht schnell, Joins und Zugriffe über einen Schlüssel brauchen mehr Arbeit. Besser: einen fachlichen Schlüssel in maigrate.local.toml unter [primary_index] vorgeben, z. B. \"DB.TABELLE\" = [\"SPALTE\"].",
       filtered: "Teradata kennt keine Filtered Indexes, der Index fehlt deshalb. Die Tabelle funktioniert. Bei einem Unique-Index prüft Teradata die Eindeutigkeit nicht; das muss der Ladeprozess sicherstellen." },
@@ -120,6 +128,14 @@ const TEXT = {
     nl_status: { offen: "open", angefragt: "requested", geliefert: "delivered", verworfen: "discarded" },
     nl_erfasst: "Added", nl_geaendert: "changed", nl_up: "up", nl_down: "down", nl_top: "to the top",
     chat_erk: "Explain (LLM)",
+    cv_t: "Code", cv_show: "Show code", cv_stelle: "Site {i} of {n}", cv_obj: "in {m} objects", cv_alle: "all {n} sites →",
+    cv_modes: { heute: "Today", weglassen: "Drop", nachliefern: "Deliver", ersetzen: "Replace" }, cv_vorschau: "Preview:",
+    cv_ms: "MS SQL (old)", cv_td: "Teradata (new)", cv_lade: "Searching code …", cv_none: "This question has no site in the code.",
+    cv_ungefaehr: "The Teradata site is approximate: found via the statements before it.", cv_nicht: "The site cannot be found in Teradata.",
+    cv_leer: "No Teradata code: the object is not translated.", cv_offen: "-- call missing here (decision open): ", cv_entf: "-- dropped: ",
+    cv_ersatz_leer: "‹enter the replacement in the question›", cv_leg: { rot: "dropped", gruen: "new", gelb: "affected, open", grau: "context" },
+    cv_back: "← back to chat", cv_alle_db: "all databases", cv_filter: "Filter objects …", cv_more: "show {n} more",
+    cv_entscheid: "Decision", cv_erledigt: "This question is already decided.", cv_kopf: "All sites: {name}", cv_anzahl: "{n} sites in {m} objects.",
     tbl_note: "The table is created like this. Not ideal, but no error and no abort.",
     why: { nopi: "NO PRIMARY INDEX is rule 3 for the primary index: no primary key and no unique index in the source. Teradata then spreads the rows over the AMPs without a key. Loading is fast; joins and key lookups need more work. Better: set a business key in maigrate.local.toml under [primary_index], e.g. \"DB.TABLE\" = [\"COLUMN\"].",
       filtered: "Teradata has no filtered indexes, so the index is left out. The table works. For a unique index Teradata does not check uniqueness; the load process has to ensure it." },
@@ -286,6 +302,7 @@ function shell() {
   document.documentElement.lang = lang;
   if (view === "einstellungen") return renderSettings();
   if (view === "nachlieferung") return renderNachlieferung();
+  if (view === "stellen") return renderStellen();
   if (view === "start") {
     if (current && current.timer) clearTimeout(current.timer);
     history.replaceState(null, "", "#");
@@ -736,7 +753,9 @@ async function renderChat(thinking) {
   let d;
   try { d = await api(`/api/jobs/${current.id}/chat`); } catch (e) { el.innerHTML = `<p class="bad">${esc(e.message)}</p>`; return; }
   if (current.tab !== "chat") return;
-  const qs = d.fragen.map((q, i) => `<div class="q q-${esc(q.art)}"><b>${esc(q.titel)}</b><p class="qtext">${esc(q.text)}</p><div class="qopts">
+  if (!d.fragen.some((q) => q.id === chatCode.sel)) { const f = d.fragen.find(hatCode); chatCode.sel = f ? f.id : null; chatCode.pos = 0; chatCode.mode = "heute"; }
+  const qs = d.fragen.map((q, i) => q.id !== chatCode.sel ? `<div class="q q-${esc(q.art)} zu" data-sel="${i}"><b>${esc(q.titel)}</b>${hatCode(q) ? ` <small class="muted">· ${t.cv_show}</small>` : ""}</div>`
+    : `<div class="q q-${esc(q.art)} sel"><b>${esc(q.titel)}</b><p class="qtext">${esc(q.text)}</p><div class="qopts">
       ${d.llm && q.erklaeren ? `<div class="qopt"><button type="button" class="btn2" data-erk="${i}">${t.chat_erk}</button></div>` : ""}
       ${q.optionen.map((o, k) => `<div class="qopt">${o.eingabe ? `<input data-in="${i}-${k}" placeholder="${esc(o.eingabe_label || t.chat_in[o.eingabe] || "")}">` : ""}
         <button type="button" data-q="${i}" data-o="${k}">${esc(o.label)}</button></div>`).join("")}</div></div>`).join("");
@@ -744,12 +763,22 @@ async function renderChat(thinking) {
       <div class="txt">${esc(m.text)}</div>
       ${(m.aktionen || []).map((a, k) => `<button type="button" class="act" data-m="${i}" data-a="${k}">${t.chat_do}: ${esc(actLabel(a))}</button>`).join("")}
       ${m.lauf ? `<button type="button" class="link" data-lauf="${m.lauf}">${t.chat_open} #${m.lauf}</button>` : ""}</div>`).join("");
-  el.innerHTML = `<div class="chat"><div class="qs"><h3>${t.chat_q} <small class="muted">${d.fragen.length}</small></h3><div class="help">${t.chat_q_help}</div>
+  const selQ = d.fragen.find((q) => q.id === chatCode.sel && hatCode(q));
+  el.innerHTML = `<div class="chat ${selQ ? "mit-code" : ""}"><div class="qs"><h3>${t.chat_q} <small class="muted">${d.fragen.length}</small></h3><div class="help">${t.chat_q_help}</div>
       ${qs || `<p class="muted">${t.chat_q_none}</p>`}</div>
+    ${selQ ? `<div class="code"></div>` : ""}
     <div class="conv"><h3>${t.chat_t}</h3><div class="msgs">${msgs || `<p class="muted">${esc(t.chat_empty)}</p>`}${thinking ? `<div class="cmsg m-maigrate"><span class="pulse"></span> ${t.chat_think}</div>` : ""}</div>
       <form id="chatf"><input id="chatin" placeholder="${t.chat_ph}" autocomplete="off" ${thinking ? "disabled" : ""}><button ${thinking ? "disabled" : ""}>${t.chat_send}</button></form>
       <div class="help">${d.llm ? t.chat_help : t.chat_nollm}</div><p id="chatmsg"></p></div></div>`;
   const box = $(".chat .msgs"); if (box) box.scrollTop = box.scrollHeight;
+  $$(".chat [data-sel]").forEach((b) => b.onclick = () => { chatCode.sel = d.fragen[Number(b.dataset.sel)].id; chatCode.pos = 0; chatCode.mode = "heute"; renderChat(); });
+  if (selQ) {
+    const qi = d.fragen.indexOf(selQ);
+    const ersatzVon = () => { const k = selQ.optionen.findIndex((o) => o.eingabe === "sql" || o.eingabe === "target"); const i = k < 0 ? null : $(`.chat [data-in="${qi}-${k}"]`); return i ? i.value.trim() : ""; };
+    codeSpalte(selQ, ersatzVon).then((draw) => {
+      $$(`.chat [data-in^="${qi}-"]`).forEach((i) => i.oninput = () => { if (draw && chatCode.mode === "ersetzen") draw(); });
+    });
+  }
   const run = async (aktion, frage) => {
     try {
       const r = await api(`/api/jobs/${current.id}/chat/aktion`, { method: "POST", body: JSON.stringify({ aktion, frage }) });
@@ -786,6 +815,160 @@ async function renderChat(thinking) {
     if (current.tab === "chat") renderChat();
   };
   if (!thinking) { const i = $("#chatin"); if (i) i.focus(); }
+}
+
+// Code zu Rückfragen (U9, U16): MS SQL neben Teradata, farbig, mit Vorschau je Antwort.
+// B: dritte Spalte im Chat (eine Stelle, ‹ › blättert). C: eigene Ansicht mit allen Stellen.
+const stCache = {};
+const chatCode = { sel: null, pos: 0, mode: "heute" };
+const hatCode = (q) => q.art === "aufruf" || q.art === "fehlt";
+const fmt = (s, o) => s.replace(/\{(\w+)\}/g, (m, k) => (k in o ? o[k] : m));
+
+async function stellenLaden(job, q) {
+  const k = `${job}|${q.art}|${q.name}`;
+  if (!stCache[k]) stCache[k] = api(`/api/jobs/${job}/stellen?art=${encodeURIComponent(q.art)}&name=${encodeURIComponent(q.name)}`).catch((e) => { delete stCache[k]; throw e; });
+  return stCache[k];
+}
+
+// Aufruf einer Function durch den Ersatz-Ausdruck ersetzen ({1}, {2} = Argumente)
+function ersetzeFunc(line, name, expr) {
+  const m = new RegExp(`([\\w$#]+\\.)*${name.replace(/[$#]/g, "\\$&")}\\s*\\(`, "i").exec(line);
+  if (!m) return null;
+  let i = m.index + m[0].length, depth = 1, q = false, cur = "", args = [];
+  for (; i < line.length && depth > 0; i++) {
+    const c = line[i];
+    if (c === "'") q = !q;
+    if (!q && c === "(") depth++;
+    if (!q && c === ")") { depth--; if (depth === 0) break; }
+    if (!q && depth === 1 && c === ",") { args.push(cur.trim()); cur = ""; continue; }
+    cur += c;
+  }
+  if (cur.trim()) args.push(cur.trim());
+  const neu = expr.replace(/\{(\d+)\}/g, (x, k) => args[k - 1] ?? x);
+  return line.slice(0, m.index) + neu + line.slice(i + 1);
+}
+function ersetzeObj(line, name, ziel) {
+  const re = new RegExp(`([\\w$#]+\\.)*${name.replace(/[$#]/g, "\\$&")}\\b`, "i");
+  return re.test(line) ? line.replace(re, ziel) : null;
+}
+
+const MODES = (q) => q.art === "aufruf" ? ["heute", "weglassen", "nachliefern"] : ["heute", "ersetzen", "nachliefern"];
+
+// Zwei Spalten: Quelle und Ziel einer Stelle. mode: heute | weglassen | nachliefern | ersetzen
+function diffHtml(st, q, mode, ersatz) {
+  const t = T(), short = (q.name || "").split(".").pop();
+  const row = (n, text, cls) => `<tr class="${cls || ""}"><td class="ln">${n}</td><td class="lc">${esc(text) || " "}</td></tr>`;
+  const qm = st.quelle.mark, srcCls = mode === "weglassen" ? "c-rot" : "c-gelb";
+  const src = st.quelle.zeilen.map((l, i) => row(st.quelle.start + i, l, i >= qm[0] && i <= qm[1] ? srcCls : "")).join("");
+  const stmt = st.quelle.zeilen.slice(qm[0], qm[1] + 1).map((x) => x.trim()).join(" ");
+  const z = st.ziel, rows = [];
+  let hinweis = "";
+  const func = q.objektart === "Function";
+  z.zeilen.forEach((l, i) => {
+    const n = z.start + i;
+    if (z.mark && i >= z.mark[0] && i <= z.mark[1]) {
+      if (mode === "heute") rows.push(row(n, l, "c-gelb"));
+      else if (mode === "weglassen") rows.push(row(n, l, "c-rot c-weg"));
+      else if (mode === "nachliefern") rows.push(row(n, l, "c-gruen"));
+      else {
+        const neu = ersatz ? (func ? ersetzeFunc(l, short, ersatz) : ersetzeObj(l, short, ersatz)) : null;
+        rows.push(row(n, l, "c-rot c-weg"));
+        rows.push(row("", neu ?? (ersatz ? l : t.cv_ersatz_leer), "c-gruen"));
+      }
+    } else rows.push(row(n, l, ""));
+    if (z.anker === i) {
+      if (mode === "heute") rows.push(row("", t.cv_offen + stmt, "c-gelb c-virt"));
+      else if (mode === "weglassen") rows.push(row("", t.cv_entf + stmt, "c-rot c-weg c-virt"));
+      else if (mode === "nachliefern" && st.call) rows.push(row("", "  " + st.call, "c-gruen"));
+    }
+  });
+  if (!z.zeilen.length) hinweis = t.cv_leer;
+  else if (!st.genau && z.anker == null) hinweis = t.cv_nicht;
+  else if (!st.genau) hinweis = t.cv_ungefaehr;
+  return `<div class="diff"><div class="dside"><div class="dh">${t.cv_ms} <small class="muted">${esc(st.objekt)} · ${esc(st.typ)}</small></div>
+      <div class="dcode"><table class="code-t">${src}</table></div></div>
+    <div class="dside"><div class="dh">${t.cv_td}</div><div class="dcode"><table class="code-t">${rows.join("")}</table></div>
+      ${hinweis ? `<div class="help">${hinweis}</div>` : ""}</div></div>`;
+}
+
+const legende = () => { const l = T().cv_leg; return `<span class="leg"><i class="c-rot"></i>${l.rot} <i class="c-gruen"></i>${l.gruen} <i class="c-gelb"></i>${l.gelb} <i class="c-grau"></i>${l.grau}</span>`; };
+const modeBtns = (q, mode) => `<span class="modes">${T().cv_vorschau} ${MODES(q).map((m) => `<button type="button" class="btn2 ${m === mode ? "on" : ""}" data-mode="${m}">${T().cv_modes[m]}</button>`).join("")}</span>`;
+
+// B: Code-Spalte im Chat
+async function codeSpalte(q, ersatzVon) {
+  const t = T(), box = $(".chat .code");
+  if (!box) return;
+  if (!q) { box.innerHTML = ""; return; }
+  box.innerHTML = `<h3>${t.cv_t}: ${esc(q.name)}</h3><p class="muted">${t.cv_lade}</p>`;
+  let d;
+  try { d = await stellenLaden(current.id, q); } catch (e) { box.innerHTML = `<h3>${t.cv_t}</h3><p class="bad">${esc(e.message)}</p>`; return; }
+  if (chatCode.sel !== q.id) return;
+  const draw = () => {
+    if (!d.stellen.length) { box.innerHTML = `<h3>${t.cv_t}: ${esc(q.name)}</h3><p class="muted">${t.cv_none}</p>`; return; }
+    const i = Math.min(chatCode.pos, d.stellen.length - 1), st = d.stellen[i];
+    box.innerHTML = `<h3>${t.cv_t}: ${esc(q.name)}</h3>
+      <div class="cv-nav"><button type="button" class="btn2" data-nav="-1" ${i ? "" : "disabled"}>‹</button>
+        <span>${fmt(t.cv_stelle, { i: i + 1, n: d.gesamt })} <small class="muted">${fmt(t.cv_obj, { m: d.objekte })}</small></span>
+        <button type="button" class="btn2" data-nav="1" ${i < d.stellen.length - 1 ? "" : "disabled"}>›</button>
+        <button type="button" class="link" id="cv-alle">${fmt(t.cv_alle, { n: d.gesamt })}</button></div>
+      <div class="cv-bar">${modeBtns(q, chatCode.mode)} ${legende()}</div>
+      ${diffHtml(st, q, chatCode.mode, ersatzVon())}`;
+    $$(".chat .code [data-nav]").forEach((b) => b.onclick = () => { chatCode.pos = i + Number(b.dataset.nav); draw(); });
+    $$(".chat .code [data-mode]").forEach((b) => b.onclick = () => { chatCode.mode = b.dataset.mode; draw(); });
+    $("#cv-alle").onclick = () => { stellenView = { job: current.id, art: q.art, name: q.name }; go("stellen"); };
+  };
+  draw();
+  return draw;
+}
+
+// C: alle Stellen einer Rückfrage, mit Filter und Entscheid
+let stellenView = null;
+async function renderStellen() {
+  const t = T(), sv = stellenView;
+  if (!sv) return go("ergebnisse");
+  history.replaceState(null, "", `#stellen=${sv.job}&art=${encodeURIComponent(sv.art)}&name=${encodeURIComponent(sv.name)}`);
+  $("#app").innerHTML = `<div class="card stv"><button type="button" class="link" id="stv-back">${t.cv_back}</button>
+    <h2>${esc(fmt(t.cv_kopf, { name: sv.name }))}</h2><p class="muted">${t.cv_lade}</p></div>`;
+  $("#stv-back").onclick = () => go("ergebnisse", sv.job, "chat");
+  let d, c;
+  try { [d, c] = await Promise.all([stellenLaden(sv.job, sv), api(`/api/jobs/${sv.job}/chat`)]); }
+  catch (e) { $(".stv p").outerHTML = `<p class="bad">${esc(e.message)}</p>`; return; }
+  const q = c.fragen.find((x) => x.art === sv.art && x.name === sv.name) || { art: sv.art, name: sv.name, optionen: [] };
+  let mode = "heute", db = "", filt = "", shown = 50;
+  const card = $(".stv");
+  const opts = q.optionen.map((o, k) => `<div class="qopt">${o.eingabe ? `<input data-in="${k}" placeholder="${esc(o.eingabe_label || t.chat_in[o.eingabe] || "")}">` : ""}
+      <button type="button" data-o="${k}">${esc(o.label)}</button></div>`).join("");
+  card.innerHTML = `<button type="button" class="link" id="stv-back">${t.cv_back}</button>
+    <h2>${esc(fmt(t.cv_kopf, { name: sv.name }))}</h2>
+    <p>${fmt(t.cv_anzahl, { n: d.gesamt, m: d.objekte })}</p>
+    ${q.titel ? `<div class="stv-ent"><b>${t.cv_entscheid}:</b> ${esc(q.titel)}<div class="qopts">${opts}</div></div>` : `<p class="muted">${t.cv_erledigt}</p>`}
+    <p id="stvmsg"></p>
+    <div class="cv-bar"><select id="stv-db"><option value="">${t.cv_alle_db}</option>${d.datenbanken.map((x) => `<option>${esc(x)}</option>`).join("")}</select>
+      <input id="stv-f" placeholder="${t.cv_filter}"> ${modeBtns(q, mode)} ${legende()}</div>
+    <div id="stv-list"></div>`;
+  $("#stv-back").onclick = () => go("ergebnisse", sv.job, "chat");
+  const ersatz = () => { const i = $$(".stv [data-in]").find((x) => q.optionen[Number(x.dataset.in)].eingabe !== "note"); return i ? i.value.trim() : ""; };
+  const list = () => {
+    const sel = d.stellen.filter((st) => (!db || st.db === db) && (!filt || st.objekt.toLowerCase().includes(filt)));
+    $("#stv-list").innerHTML = sel.slice(0, shown).map((st) => `<div class="stv-st">${diffHtml(st, q, mode, ersatz())}</div>`).join("")
+      + (sel.length > shown ? `<button type="button" class="btn2" id="stv-more">${fmt(t.cv_more, { n: Math.min(50, sel.length - shown) })}</button>` : "");
+    const m = $("#stv-more"); if (m) m.onclick = () => { shown += 50; list(); };
+  };
+  $("#stv-db").onchange = (e) => { db = e.target.value; shown = 50; list(); };
+  $("#stv-f").oninput = (e) => { filt = e.target.value.trim().toLowerCase(); shown = 50; list(); };
+  $$(".stv [data-mode]").forEach((b) => b.onclick = () => { mode = b.dataset.mode; $$(".stv [data-mode]").forEach((x) => x.classList.toggle("on", x === b)); list(); });
+  $$(".stv [data-in]").forEach((i) => i.oninput = () => { if (mode === "ersetzen") list(); });
+  $$(".stv [data-o]").forEach((b) => b.onclick = async () => {
+    const o = q.optionen[Number(b.dataset.o)], a = Object.assign({}, o.aktion);
+    if (o.eingabe) {
+      const v = $(`.stv [data-in="${b.dataset.o}"]`).value.trim();
+      if (!v && (o.eingabe === "sql" || o.eingabe === "target")) { $("#stvmsg").innerHTML = `<span class="bad">${t.chat_need}</span>`; return; }
+      if (v) a[o.eingabe] = v;
+    }
+    try { await api(`/api/jobs/${sv.job}/chat/aktion`, { method: "POST", body: JSON.stringify({ aktion: a, frage: q.id }) }); go("ergebnisse", sv.job, "chat"); }
+    catch (e) { $("#stvmsg").innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+  });
+  list();
 }
 
 // Nachliefer-Liste (U9, U16): priorisierbar, mit Status und Notiz
@@ -1227,6 +1410,8 @@ $$("nav button").forEach((b) => b.onclick = () => go(b.dataset.view));
   // Link auf einen Lauf (#lauf=…&tab=…) öffnet die Ergebnisse, sonst «Neuer Lauf»
   const h = new URLSearchParams(location.hash.slice(1));
   if (h.get("lauf")) go("ergebnisse", Number(h.get("lauf")), h.get("tab"));
-  else if (h.has("nachlieferung")) go("nachlieferung"); else shell();
+  else if (h.has("nachlieferung")) go("nachlieferung");
+  else if (h.get("stellen")) { stellenView = { job: Number(h.get("stellen")), art: h.get("art"), name: h.get("name") }; go("stellen"); }
+  else shell();
   setInterval(loadJobs, 3000);
 })();

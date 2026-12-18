@@ -10,6 +10,7 @@
 pub mod auth;
 mod chat;
 mod nachlieferung;
+mod stellen;
 
 use std::collections::VecDeque;
 use std::io::Read as _;
@@ -897,6 +898,33 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
             };
             let v = json!({"fragen": chat::fragen(sh, &job), "verlauf": chat::verlauf(sh, id),
                            "llm": !sh.cfg.llm.url.is_empty()});
+            respond_json(req, 200, &v)
+        }
+        // Code zu einer Rückfrage: alle Stellen, MS SQL neben Teradata
+        (Method::Get, ["api", "jobs", id, "stellen"]) => {
+            let id: u64 = id.parse().unwrap_or(0);
+            let Some(job) = sh.with_job(id, |j| j.clone()) else {
+                return respond_json(req, 404, &json!({"fehler": "Lauf nicht gefunden"}));
+            };
+            let (art, name) = (
+                param("art").unwrap_or_default(),
+                param("name").unwrap_or_default(),
+            );
+            if name.is_empty() || name.len() > 200 || !["aufruf", "fehlt"].contains(&art.as_str()) {
+                return respond_json(req, 400, &json!({"fehler": "art oder name fehlt"}));
+            }
+            let p = sh.job_dir(id).join("ergebnis").join("bericht.json");
+            let Some(b) = std::fs::read_to_string(p)
+                .ok()
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            else {
+                return respond_json(
+                    req,
+                    404,
+                    &json!({"fehler": "Dieser Lauf hat keinen Bericht mit Code"}),
+                );
+            };
+            let v = stellen::stellen(&b, std::path::Path::new(&job.request.quelle), &art, &name);
             respond_json(req, 200, &v)
         }
         (Method::Post, ["api", "jobs", id, "chat"]) => {
