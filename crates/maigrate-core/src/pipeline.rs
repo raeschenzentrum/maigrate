@@ -118,10 +118,35 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
         databases.push(d);
     }
 
+    // Quelltext je Datei, für die Gegenüberstellung MS SQL / Teradata bei Tabellen
+    let text_of: HashMap<&str, &str> = files
+        .iter()
+        .map(|f| (f.path.as_str(), f.text.as_str()))
+        .collect();
     let mut out_tables = Vec::new();
     for t in &tables {
         let target_db = &db_target[&(t.database.to_uppercase(), t.schema.to_uppercase())];
-        out_tables.push(translate_table(t, target_db, cfg, &mut renames));
+        let mut tt = translate_table(t, target_db, cfg, &mut renames);
+        if let Some(full) = text_of.get(t.loc.file.as_str()) {
+            // Ab der Zeile mit CREATE TABLE; der Prolog (SET, USE, DROP) davor gehört nicht dazu
+            let start: usize = full
+                .split_inclusive('\n')
+                .take(t.loc.line.saturating_sub(1) as usize)
+                .map(str::len)
+                .sum();
+            let src = &full[start.min(full.len())..];
+            // Sehr grosse Dateien (Sammelskripte) nicht ganz übernehmen
+            tt.source_sql = if src.len() > 200_000 {
+                format!(
+                    "{}\n-- … gekürzt, ganze Datei: {}",
+                    &src[..src.floor_char_boundary(200_000)],
+                    t.loc.file
+                )
+            } else {
+                (*src).to_owned()
+            };
+        }
+        out_tables.push(tt);
     }
     out_tables.sort_by_key(|a| (a.database.to_uppercase(), a.name.to_uppercase()));
     resolve_foreign_keys(&mut out_tables);

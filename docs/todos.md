@@ -44,6 +44,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | F11 | Ordnerbaum: Unterordner auch dann wählbar, wenn der Ordner darüber abgewählt ist (Häkchen je Ordner, Ordner darüber zeigt «teilweise»). Neues Muster `ordner/*` = nur Dateien direkt im Ordner | 7 | erledigt (2026-12-18) |
 | F12 | Live-Status während eines Laufs: aktuelles Objekt und was gerade passiert (z. B. LLM-Aufruf), fertige Objekte mit ok/Fehler; Klick auf ein Objekt zeigt MS SQL und Teradata nebeneinander | 7 | erledigt (2026-12-18) |
 | F13 | Oberfläche farbiger: Farben je Laufart und Stand, Kennzahlen mit Farbfläche, Balken | 7 | erledigt (2026-12-18) |
+| F14 | Tabellen: MS SQL (ab `CREATE TABLE`) und Teradata nebeneinander. Tabellen mit Hinweis (z. B. `NO PRIMARY INDEX` nach Regel 3, Filtered Index weggelassen) als «ok, mit Hinweis» in Blau statt «Warnung»: wird angelegt, nicht ideal, kein Fehler; Erklärung und Abhilfe im Detail | 7 | erledigt (2026-12-18) |
 | F8 | Benutzerverwaltung: weitere Benutzer und Rollen (z. B. nur lesen), anlegen und löschen in der Oberfläche | 7 | offen |
 | F2 | HTTP-Service (`maigrate serve`, Crate `maigrate-server`): Läufe als Aufträge in einer Warteschlange, Fortschritt, Ergebnisse über eine JSON-API; volle Läufe nur mit Bestätigung | 7 | erledigt (2026-12-17) |
 | F4 | CLI mit `--server <url>` als zweitem Weg (Lauf am Dienst starten, Fortschritt in der Konsole) | 7 | offen |

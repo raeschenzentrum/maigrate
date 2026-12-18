@@ -54,6 +54,8 @@ pub struct TargetTable {
     pub ddl: String,
     /// DDL ab der Spaltenliste, für [`TargetTable::create_sql`].
     pub body: String,
+    /// Quelltext der MS-SQL-Datei mit dem `CREATE TABLE` (für die Gegenüberstellung).
+    pub source_sql: String,
     /// Spalten in der Zieltabelle (Zielnamen).
     pub columns: Vec<String>,
     /// Quellspalte (gross) → Zielspalte.
@@ -477,6 +479,7 @@ pub fn translate_table(
     };
 
     TargetTable {
+        source_sql: String::new(),
         source_database: t.database.clone(),
         source_schema: t.schema.clone(),
         source_name: t.name.clone(),

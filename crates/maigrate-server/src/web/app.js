@@ -7,13 +7,16 @@ const TEXT = {
   de: {
     nav_runs: "Läufe", nav_settings: "Einstellungen",
     nav_start: "Neuer Lauf", nav_results: "Ergebnisse",
+    tbl_note: "Die Tabelle wird so angelegt. Das ist nicht ideal, aber kein Fehler und kein Abbruch.",
+    why: { nopi: "NO PRIMARY INDEX ist Regel 3 für den Primary Index: kein Primary Key und kein Unique Index in der Quelle. Teradata verteilt die Zeilen dann ohne Schlüssel auf die AMPs. Laden geht schnell, Joins und Zugriffe über einen Schlüssel brauchen mehr Arbeit. Besser: einen fachlichen Schlüssel in maigrate.local.toml unter [primary_index] vorgeben, z. B. \"DB.TABELLE\" = [\"SPALTE\"].",
+      filtered: "Teradata kennt keine Filtered Indexes, der Index fehlt deshalb. Die Tabelle funktioniert. Bei einem Unique-Index prüft Teradata die Eindeutigkeit nicht; das muss der Ladeprozess sicherstellen." },
     live_t: "Jetzt", live_idle: "Wartet auf das nächste Objekt …", done_t: "Fertige Objekte", newest: "neueste zuerst",
     click_obj: "Objekt anklicken: Gründe, MS SQL und Teradata nebeneinander.", no_obj: "Für dieses Objekt gibt es noch keinen Code im Bericht.",
     lineage: "Reihenfolge der Datenbanken (Lineage, Quelle vor Ziel)", phase_c: "Abschnitt", st_err: "Fehler",
     active_t: "Laufende und wartende Läufe", no_active: "Gerade läuft nichts.", recent: "Zuletzt fertig", to_results: "Alle Ergebnisse ansehen",
     grp: { all: "Alle", deploy: "Auf Teradata eingespielt", check: "Geprüft", test: "Objekttest", translate: "Nur übersetzt", plan: "Nur geplant" },
     line: { views: "Views", procs: "Proc.", rule: "über Regeln", ok: "ok", bad: "nicht ok", read: "gelesen", err: "Fehler", planned: "nichts gesendet" },
-    ov: { by_kind: "Nach Objektart", total: "Gesamt", rule: "über Regeln", llm: "LLM nötig / Warnung", miss: "Objekt fehlt / manuell",
+    ov: { by_kind: "Nach Objektart", total: "Gesamt", rule: "über Regeln", llm: "LLM nötig / Hinweis", miss: "Objekt fehlt / manuell",
       run: "im Lauf", ok_rule: "ok über Regeln", ok_llm: "ok mit LLM", bad: "nicht ok", skip: "nicht gesendet", calls: "LLM-Aufrufe",
       t_ok: "Test ok", t_bad: "Test Fehler", sum: "Summe", trans: "Übersetzung", deploy: "Auf Teradata", test: "Objekttest",
       click: "Auf eine Zahl klicken: Die Objekte dahinter erscheinen gruppiert nach Grund. Gruppe anklicken für die Objekte, Objekt anklicken für den Code.",
@@ -73,7 +76,7 @@ const TEXT = {
     all_views_ok: "Alle gelesenen Views ok.", no_files: "Keine Dateien.", file_search: "Datei suchen", pick_file: "Datei wählen",
     big_file: "Datei gross; Inhalt über die Tabs Objekte bzw. Einspielen ansehen.",
     st: { Ok: "über Regeln", Warnung: "LLM nötig", Manuell: "Objekt fehlt" },
-    st_table: { Ok: "ok", Warnung: "Warnung", Manuell: "manuell" },
+    st_table: { Ok: "ok", Warnung: "ok, mit Hinweis", Manuell: "manuell" },
     st_other: { Ok: "über Regeln", Warnung: "offen", Manuell: "manuell" },
     art: { Tabelle: "Tabelle", View: "View", Procedure: "Procedure", Function: "Function", Trigger: "Trigger", Synonym: "Synonym", Sequence: "Sequence", Skript: "Skript" },
     set_t: "Einstellungen", lang: "Sprache", lang_help: "Gilt für diesen Browser. Berichte, Gründe und Meldungen des Dienstes bleiben deutsch.",
@@ -90,13 +93,16 @@ const TEXT = {
   en: {
     nav_runs: "Runs", nav_settings: "Settings",
     nav_start: "New run", nav_results: "Results",
+    tbl_note: "The table is created like this. Not ideal, but no error and no abort.",
+    why: { nopi: "NO PRIMARY INDEX is rule 3 for the primary index: no primary key and no unique index in the source. Teradata then spreads the rows over the AMPs without a key. Loading is fast; joins and key lookups need more work. Better: set a business key in maigrate.local.toml under [primary_index], e.g. \"DB.TABLE\" = [\"COLUMN\"].",
+      filtered: "Teradata has no filtered indexes, so the index is left out. The table works. For a unique index Teradata does not check uniqueness; the load process has to ensure it." },
     live_t: "Now", live_idle: "Waiting for the next object …", done_t: "Finished objects", newest: "newest first",
     click_obj: "Click an object: reasons, MS SQL and Teradata side by side.", no_obj: "The report has no code for this object yet.",
     lineage: "Database order (lineage, source before target)", phase_c: "Section", st_err: "error",
     active_t: "Running and queued runs", no_active: "Nothing is running.", recent: "Recently finished", to_results: "See all results",
     grp: { all: "All", deploy: "Deployed to Teradata", check: "Checked", test: "Object test", translate: "Translated only", plan: "Planned only" },
     line: { views: "views", procs: "procs", rule: "by rules", ok: "ok", bad: "not ok", read: "read", err: "errors", planned: "nothing sent" },
-    ov: { by_kind: "By object kind", total: "Total", rule: "by rules", llm: "needs LLM / warning", miss: "object missing / manual",
+    ov: { by_kind: "By object kind", total: "Total", rule: "by rules", llm: "needs LLM / note", miss: "object missing / manual",
       run: "in run", ok_rule: "ok by rules", ok_llm: "ok with LLM", bad: "not ok", skip: "not sent", calls: "LLM calls",
       t_ok: "test ok", t_bad: "test errors", sum: "Total", trans: "Translation", deploy: "On Teradata", test: "Object test",
       click: "Click a number: the objects behind it appear grouped by reason. Click a group for its objects, an object for its code.",
@@ -156,7 +162,7 @@ const TEXT = {
     all_views_ok: "All views read are ok.", no_files: "No files.", file_search: "Search file", pick_file: "Choose a file",
     big_file: "Large file; see the Objects or Deploy tabs.",
     st: { Ok: "by rules", Warnung: "needs LLM", Manuell: "object missing" },
-    st_table: { Ok: "ok", Warnung: "warning", Manuell: "manual" },
+    st_table: { Ok: "ok", Warnung: "ok, with note", Manuell: "manual" },
     st_other: { Ok: "by rules", Warnung: "open", Manuell: "manual" },
     art: { Tabelle: "Table", View: "View", Procedure: "Procedure", Function: "Function", Trigger: "Trigger", Synonym: "Synonym", Sequence: "Sequence", Skript: "Script" },
     set_t: "Settings", lang: "Language", lang_help: "Applies to this browser. Reports, reasons and service messages stay in German.",
@@ -709,6 +715,7 @@ const stand = (art, s) => {
   return t.st_other[s] || s;
 };
 
+const stCls = (r) => (r.art === "Tabelle" && r.status === "Warnung" ? "st-Hinweis" : "st-" + r.status);
 const errText = (e) => (e ? (e.code ? `[${e.code}] ` : "") + e.message : "");
 const ARTEN = ["Tabelle", "View", "Procedure", "Function", "Trigger", "Synonym", "Sequence", "Skript"];
 
@@ -722,9 +729,12 @@ async function loadRows(fresh) {
   const test = await file("objekttest.json");
   const rows = [];
   const add = (r) => rows.push(Object.assign({ missing: [], llm: [], manual: [], dep: null, test: null }, r));
+  // Tabellen: «Warnung» heisst hier «wird angelegt, mit Hinweis», kein Fehler
   for (const t of b.tables || []) add({ art: "Tabelle", db: t.database, name: t.name, status: t.status,
     manual: (t.messages || []).filter((m) => m.level !== "Info").map((m) => m.text),
-    gruende: (t.messages || []).map((m) => m.text).concat(t.deferred || []), ziel: t.ddl, quelle: null, loc: t.loc });
+    llm: (t.messages || []).filter((m) => m.level === "Warnung").map((m) => m.text.replace(/ (UX|IX|X)_\w+ /, " … ")),
+    gruende: (t.messages || []).map((m) => (m.level === "Info" ? "Info: " : m.level === "Warnung" ? "Hinweis: " : "") + m.text).concat(t.deferred || []),
+    ziel: t.ddl, quelle: t.source_sql || null, loc: t.loc });
   for (const v of b.views || []) add({ art: "View", db: v.database, name: v.name, status: v.status, missing: v.missing, llm: v.llm_reasons,
     gruende: [...v.llm_reasons.map((r) => "LLM: " + r), ...v.missing.map((m) => "fehlt: " + m)], ziel: v.sql, quelle: v.source_sql, loc: v.loc });
   for (const p of b.procs || []) add({ art: "Procedure", db: p.database, name: p.name, status: p.status, missing: p.missing, llm: p.llm_reasons,
@@ -816,7 +826,8 @@ async function renderOverall() {
   const testCols = test ? [["t_ok", o.t_ok, "st-Ok"], ["t_bad", o.t_bad, "bad"]] : [];
   const cell = (art, c, cls) => {
     const n = rows.filter((r) => (!art || r.art === art) && CATS[c].f(r)).length;
-    return n ? `<td class="num"><button class="cell ${cls}" data-art="${esc(art || "")}" data-c="${c}">${n}</button></td>` : `<td class="num muted">·</td>`;
+    const k = art === "Tabelle" && c === "llm" ? "st-Hinweis" : cls;
+    return n ? `<td class="num"><button class="cell ${k}" data-art="${esc(art || "")}" data-c="${c}">${n}</button></td>` : `<td class="num muted">·</td>`;
   };
   const calls = (art) => {
     const n = rows.filter((r) => (!art || r.art === art) && r.dep).reduce((s, r) => s + r.dep.calls, 0);
@@ -878,7 +889,7 @@ function objTable(list, rows) {
   return `<div class="scroll"><table><thead><tr><th>${c.kind}</th><th>${c.db}</th><th>${c.name}</th><th>${c.state}</th>
     ${dep ? `<th>${c.deploy}</th>` : ""}${tst ? `<th>${t.test_t}</th>` : ""}<th>${c.reason}</th></tr></thead><tbody class="objs">
     ${list.slice(0, 1500).map((r) => `<tr class="click" data-i="${rows.indexOf(r)}"><td>${esc(t.art[r.art] || r.art)}</td><td>${esc(r.db)}</td><td>${esc(r.name)}</td>
-      <td class="st-${esc(r.status)}">${esc(stand(r.art, r.status))}</td>${dep ? `<td>${depText(r)}</td>` : ""}
+      <td class="${stCls(r)}">${esc(stand(r.art, r.status))}</td>${dep ? `<td>${depText(r)}</td>` : ""}
       ${tst ? `<td>${r.test ? (r.test.ok ? `<span class="st-Ok">ok</span>` : `<span class="bad">${t.kp.t_err}</span>`) : ""}</td>` : ""}
       <td class="muted">${esc((r.gruende[0] || "") + (r.gruende.length > 1 ? ` (+${r.gruende.length - 1})` : ""))}</td></tr>`).join("")}</tbody></table></div>`;
 }
@@ -930,10 +941,13 @@ function detail(r) {
   const t = T();
   if (!$("#detail")) return;
   if (current.tab === "objekte") history.replaceState(null, "", `#lauf=${current.id}&tab=objekte&objekt=${encodeURIComponent(r.db + "." + r.name)}`);
-  $("#detail").innerHTML = `<h3>${esc(t.art[r.art] || r.art)} ${esc(r.db)}.${esc(r.name)} <span class="st-${esc(r.status)}">${esc(stand(r.art, r.status))}</span>
+  $("#detail").innerHTML = `<h3>${esc(t.art[r.art] || r.art)} ${esc(r.db)}.${esc(r.name)} <span class="${stCls(r)}">${esc(stand(r.art, r.status))}</span>
       ${r.dep ? " · " + depText(r) : ""}</h3>
     <div class="muted">${esc(r.loc ? r.loc.file + ":" + r.loc.line : "")}${r.dep && r.dep.state === "ok_llm" ? " · " + esc(t.ov.calls_n(r.dep.calls, r.dep.tries)) : ""}</div>
     ${r.gruende.length ? `<ul class="reasons">${r.gruende.map((g) => `<li>${esc(g)}</li>`).join("")}</ul>` : ""}
+    ${r.art === "Tabelle" && r.status === "Warnung" ? `<div class="box-info"><b>${t.tbl_note}</b>
+      ${r.gruende.some((g) => /NO PRIMARY INDEX/.test(g)) ? `<p>${esc(t.why.nopi)}</p>` : ""}
+      ${r.gruende.some((g) => /Filtered Index/.test(g)) ? `<p>${esc(t.why.filtered)}</p>` : ""}</div>` : ""}
     <div class="${r.quelle ? "split" : ""}">${r.quelle ? `<div><b>MS SQL</b><pre class="code">${esc(r.quelle)}</pre></div>` : ""}
       <div><b>Teradata</b><pre class="code">${esc(r.ziel || t.no_sql)}</pre></div></div>`;
   $("#detail").scrollIntoView({ behavior: "smooth", block: "start" });
