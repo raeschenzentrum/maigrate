@@ -272,3 +272,14 @@ table.ov th.b-test { color: var(--orange); border-bottom-color: var(--orange); }
 .chat > div { min-width: 0; }
 .chat .q b, .chat .q p, .chat .cmsg .txt { overflow-wrap: anywhere; }
 .chat .qs { max-height: 75vh; overflow: auto; padding-right: 4px; }
+
+/* Rückfragen ausführlich, Nachliefer-Liste */
+.chat .q p.qtext { white-space: pre-wrap; }
+.nl table { width: 100%; }
+.nl td { vertical-align: top; }
+.nl td input { width: 100%; min-width: 160px; }
+.nl .nl-btn { white-space: nowrap; }
+.nl .nl-btn button { padding: 2px 7px; }
+.nl tr.st-geliefert td { color: var(--ok); }
+.nl tr.st-verworfen td { opacity: .55; }
+.nl .nl-det pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; margin: 4px 0 10px; }

@@ -20,7 +20,7 @@ use maigrate_core::llm::LlmClient;
 use maigrate_core::rules::book;
 use serde_json::{Value, json};
 
-use super::{Job, JobRequest, Shared, now};
+use super::{Job, JobRequest, Shared, nachlieferung, now};
 
 /// Verlauf und erledigte Rückfragen eines Laufs, in `<lauf>/chat.json`.
 fn load(sh: &Shared, id: u64) -> Value {
@@ -68,33 +68,281 @@ fn vorlaeufig(note: &str) -> bool {
     n.contains("vorläufig") || n.contains("entscheid offen")
 }
 
+fn kurz(name: &str) -> &str {
+    name.rsplit('.').next().unwrap_or(name)
+}
+
+/// Aufrufer als Liste `- NAME (3×)`, höchstens `max` Zeilen.
+fn aufrufer_liste(c: &Value, max: usize) -> String {
+    let l = c["aufrufer"].as_array().cloned().unwrap_or_default();
+    let mut s: Vec<String> = l
+        .iter()
+        .take(max)
+        .map(|x| {
+            let n = x[1].as_u64().unwrap_or(1);
+            format!(
+                "- {}{}",
+                x[0].as_str().unwrap_or_default(),
+                if n > 1 {
+                    format!(" ({n}×)")
+                } else {
+                    String::new()
+                }
+            )
+        })
+        .collect();
+    if l.len() > max {
+        s.push(format!("- und {} weitere", l.len() - max));
+    }
+    s.join("\n")
+}
+
+/// Rückfrage-Details zu einer Procedure, die fehlt oder deren Aufruf vorläufig wegfällt.
+/// `note`: Notiz der Regel, wenn der Aufruf heute wegfällt. `c`: Aufrufstellen, `m`: Eintrag
+/// aus der Liste fehlender Objekte.
+fn proc_detail(short: &str, note: Option<&str>, c: Option<&Value>, m: Option<&Value>) -> Value {
+    let quelle: Vec<&str> = c
+        .and_then(|c| c["quellnamen"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x.as_str())
+        .collect();
+    let mut was = format!("{short} ist eine Procedure im Altsystem");
+    if let Some(m) = m {
+        was.push_str(&format!(" ({})", m["name"].as_str().unwrap_or_default()));
+    } else if !quelle.is_empty() {
+        was.push_str(&format!(" (in der Quelle als {})", quelle.join(", ")));
+    }
+    was.push_str(". Ihr Quelltext fehlt im Export. mAIgrate kann sie darum nicht übersetzen.");
+    if m.is_some_and(|m| m["db_im_export"].as_bool() == Some(false)) {
+        was.push_str(" Die ganze Datenbank fehlt im Export.");
+    }
+    let (n, k) = c
+        .map(|c| {
+            (
+                c["aufrufe"].as_u64().unwrap_or(0),
+                c["aufrufer"].as_array().map_or(0, |a| a.len()),
+            )
+        })
+        .unwrap_or((0, 0));
+    let wo = if n > 0 {
+        format!(
+            "Aufgerufen: {n} Mal in {k} Objekten. Am häufigsten:\n{}",
+            aufrufer_liste(c.unwrap(), 5)
+        )
+    } else if let Some(m) = m {
+        let nutzer: Vec<&str> = m["nutzer"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|x| x.as_str())
+            .take(5)
+            .collect();
+        format!(
+            "Aufgerufen in {} Objekten, zum Beispiel: {}",
+            m["direkt"].as_u64().unwrap_or(0),
+            nutzer.join(", ")
+        )
+    } else {
+        "Wo sie aufgerufen wird, zeigt erst ein neuer Lauf (Übersetzen).".into()
+    };
+    let beispiele: Vec<&str> = c
+        .and_then(|c| c["beispiele"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x.as_str())
+        .collect();
+    let bsp = if beispiele.is_empty() {
+        String::new()
+    } else {
+        format!("Beispiel aus der Quelle:\n{}", beispiele[0])
+    };
+    let heute = match (note, m) {
+        (Some(note), _) => format!(
+            "Heute: Der Aufruf fällt vorläufig weg. Grund laut Regel: {note}. Die aufrufenden Procedures werden eingespielt, dieser Schritt fehlt dort aber."
+        ),
+        (None, Some(m)) => format!(
+            "Heute: Die Procedure fehlt. {} Objekte brauchen sie direkt oder über andere, {} davon fehlt nur sie. Diese Objekte werden nicht eingespielt.",
+            m["gesamt"].as_u64().unwrap_or(0),
+            m["frei"].as_u64().unwrap_or(0)
+        ),
+        _ => String::new(),
+    };
+    let wege = "Weglassen: Der Aufruf fällt endgültig weg. Die aufrufenden Procedures werden ohne diesen Schritt eingespielt.\n\
+        Nachliefern: Der Aufruf bleibt. Die Procedure kommt auf die Nachliefer-Liste. Bis sie da ist, werden die aufrufenden Procedures nicht eingespielt.";
+    let text = [was.as_str(), &wo, &bsp, &heute, wege]
+        .iter()
+        .filter(|x| !x.is_empty())
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let alle = c.map(|c| aufrufer_liste(c, 100)).unwrap_or_default();
+    let beschreibung = [
+        was.clone(),
+        if alle.is_empty() {
+            wo.clone()
+        } else {
+            format!("Aufgerufen: {n} Mal in {k} Objekten:\n{alle}")
+        },
+        if beispiele.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "Aufrufe im Wortlaut der Quelle:\n{}",
+                beispiele
+                    .iter()
+                    .map(|b| format!("    {b}"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            )
+        },
+        "Ohne die Procedure werden die aufrufenden Procedures nicht eingespielt. \
+         Nachliefern: das Skript der Procedure aus dem Altsystem exportieren und beim nächsten Lauf als Zusatz angeben."
+            .into(),
+    ]
+    .into_iter()
+    .filter(|x| !x.is_empty())
+    .collect::<Vec<_>>()
+    .join("\n\n");
+    let wirkung = if n > 0 {
+        format!("{n} Aufrufe in {k} Objekten")
+    } else if let Some(m) = m {
+        format!("blockiert {} Objekte", m["gesamt"].as_u64().unwrap_or(0))
+    } else {
+        String::new()
+    };
+    let erklaeren = format!(
+        "Was macht die Procedure {short} vermutlich? Ihr Quelltext fehlt. Aufrufe in der Quelle:\n{}\nAufrufer:\n{}\nAntworte kurz: vermuteter Zweck, und was fehlt, wenn der Aufruf wegfällt.",
+        if beispiele.is_empty() {
+            "keine".into()
+        } else {
+            beispiele.join("\n")
+        },
+        c.map(|c| aufrufer_liste(c, 10)).unwrap_or_default()
+    );
+    json!({"objektart": "Procedure", "text": text, "beschreibung": beschreibung, "wirkung": wirkung, "erklaeren": erklaeren})
+}
+
+/// Rückfrage-Details zu einer fehlenden Function, Tabelle oder View.
+fn obj_detail(m: &Value) -> Value {
+    let name = m["name"].as_str().unwrap_or_default();
+    let func = m["art"] == "Function";
+    let art = if func {
+        "Function"
+    } else {
+        "Tabelle oder View"
+    };
+    let mut was = format!("{name} ist eine {art} im Altsystem. Sie fehlt im Export.");
+    if m["db_im_export"].as_bool() == Some(false) {
+        was.push_str(" Die ganze Datenbank fehlt im Export.");
+    }
+    let (direkt, gesamt, frei) = (
+        m["direkt"].as_u64().unwrap_or(0),
+        m["gesamt"].as_u64().unwrap_or(0),
+        m["frei"].as_u64().unwrap_or(0),
+    );
+    let nutzer: Vec<&str> = m["nutzer"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x.as_str())
+        .collect();
+    let liste = |max: usize| {
+        let mut l: Vec<String> = nutzer.iter().take(max).map(|n| format!("- {n}")).collect();
+        if (direkt as usize) > max.min(nutzer.len()) {
+            l.push(format!(
+                "- und {} weitere",
+                direkt as usize - max.min(nutzer.len())
+            ));
+        }
+        l.join("\n")
+    };
+    let wirkung_satz = format!(
+        "{direkt} Objekte nutzen sie direkt, {gesamt} direkt oder über andere Objekte. {frei} davon fehlt nur sie: Sie werden frei, sobald sie da ist."
+    );
+    let wege = if func {
+        "Ersetzen: einen Teradata-Ausdruck angeben, der den Aufruf ersetzt (Argumente als {1}, {2}).\n\
+         Nachliefern: Die Function kommt auf die Nachliefer-Liste."
+    } else {
+        "Ersetzen: ein Objekt aus dem Bestand angeben, das an ihrer Stelle gelesen wird (DB.dbo.NAME).\n\
+         Nachliefern: Das Objekt kommt auf die Nachliefer-Liste."
+    };
+    let text = format!(
+        "{was}\n\n{wirkung_satz}\n\nDirekt genutzt in:\n{}\n\n{wege}",
+        liste(5)
+    );
+    let beschreibung = format!(
+        "{was}\n\n{wirkung_satz}\n\nDirekt genutzt in:\n{}\n\nNachliefern: das Skript aus dem Altsystem exportieren und beim nächsten Lauf als Zusatz angeben.",
+        liste(25)
+    );
+    json!({
+        "objektart": if func { "Function" } else { "Tabelle/View" },
+        "text": text,
+        "beschreibung": beschreibung,
+        "wirkung": format!("blockiert {gesamt} Objekte, {frei} nur wegen ihr"),
+        "erklaeren": format!(
+            "Was ist {name} vermutlich ({art})? Sie fehlt im Export. Genutzt in:\n{}\nAntworte kurz: vermuteter Inhalt oder Zweck, und ob ein Ersatz aus dem Bestand denkbar ist.",
+            liste(10)
+        ),
+    })
+}
+
+fn with_detail(mut q: Value, d: Value) -> Value {
+    if let (Some(o), Value::Object(d)) = (q.as_object_mut(), d) {
+        o.extend(d);
+    }
+    q
+}
+
 /// Rückfragen zu einem Lauf, ohne die erledigten.
 pub fn fragen(sh: &Shared, job: &Job) -> Vec<Value> {
     let rb = book::active();
     let mut out: Vec<Value> = Vec::new();
+    let calls = result_json(sh, job.id, "aufrufe.json");
+    let call_of = |short: &str| {
+        calls.as_ref().and_then(|c| c.as_array()).and_then(|a| {
+            a.iter().find(|x| {
+                x["name"]
+                    .as_str()
+                    .is_some_and(|n| n.eq_ignore_ascii_case(short))
+            })
+        })
+    };
+    let miss = result_json(sh, job.id, "fehlende_objekte.json");
+    let miss_of = |short: &str| {
+        miss.as_ref().and_then(|m| m.as_array()).and_then(|a| {
+            a.iter().find(|x| {
+                x["art"] == "Procedure"
+                    && x["name"]
+                        .as_str()
+                        .is_some_and(|n| kurz(n).eq_ignore_ascii_case(short))
+            })
+        })
+    };
     // 1. Aufrufe, die vorläufig wegfallen
     for (name, r) in &rb.file.procedure.calls {
         let note = r.note.clone().unwrap_or_default();
         if r.action == "drop" && vorlaeufig(&note) {
-            out.push(json!({
+            let d = proc_detail(name, Some(&note), call_of(name), miss_of(name));
+            out.push(with_detail(json!({
                 "id": format!("call:{}", name.to_uppercase()),
                 "art": "aufruf",
-                "titel": format!("Aufruf {name}"),
-                "text": format!("Wird vorläufig weggelassen: {note}. Wie entscheidest Du?"),
+                "name": name,
+                "titel": format!("Aufruf {name}: weglassen oder nachliefern?"),
                 "optionen": [
                     {"label": "Weglassen bestätigen", "aktion": {"art": "regel_call", "name": name, "action": "drop"}, "eingabe": "note"},
                     {"label": "Nachliefern", "aktion": {"art": "regel_call", "name": name, "action": "call", "note": "wird nachgeliefert"}},
                 ],
-            }));
+            }), d));
         }
     }
     // 2. Fehlende Objekte aus dem Lauf, nach Wirkung
-    if let Some(Value::Array(miss)) = result_json(sh, job.id, "fehlende_objekte.json") {
+    if let Some(Value::Array(miss)) = &miss {
         let mut n_func = 0;
         let mut n_tab = 0;
-        for m in &miss {
+        for m in miss {
             let name = m["name"].as_str().unwrap_or_default();
-            let short = name.rsplit('.').next().unwrap_or(name);
+            let short = kurz(name);
             let art = m["art"].as_str().unwrap_or_default();
             let parts: Vec<&str> = name.split('.').collect();
             let (db, sch) = (
@@ -102,30 +350,22 @@ pub fn fragen(sh: &Shared, job: &Job) -> Vec<Value> {
                 parts.get(1).copied().unwrap_or("dbo"),
             );
             let frei = m["frei"].as_u64().unwrap_or(0);
-            let gesamt = m["gesamt"].as_u64().unwrap_or(0);
-            let wirkung = format!(
-                "Brauchen {gesamt} Objekte, {frei} davon nur dieses.{}",
-                if m["db_im_export"].as_bool() == Some(false) {
-                    " Die ganze Datenbank fehlt im Export."
-                } else {
-                    ""
-                }
-            );
             match art {
                 "Procedure" => {
                     if rb.call_rule(short).is_some() {
                         continue;
                     }
-                    out.push(json!({
+                    let d = proc_detail(short, None, call_of(short), Some(m));
+                    out.push(with_detail(json!({
                         "id": format!("call:{}", short.to_uppercase()),
                         "art": "aufruf",
-                        "titel": format!("Procedure {name} fehlt"),
-                        "text": format!("{wirkung} Aufruf weglassen oder Procedure nachliefern?"),
+                        "name": short,
+                        "titel": format!("Procedure {short} fehlt: weglassen oder nachliefern?"),
                         "optionen": [
                             {"label": "Aufruf weglassen", "aktion": {"art": "regel_call", "name": short, "action": "drop"}, "eingabe": "note"},
                             {"label": "Nachliefern", "aktion": {"art": "regel_call", "name": short, "action": "call", "note": "wird nachgeliefert"}},
                         ],
-                    }));
+                    }), d));
                 }
                 "Function" | "Tabelle/View" => {
                     let func = art == "Function";
@@ -145,16 +385,16 @@ pub fn fragen(sh: &Shared, job: &Job) -> Vec<Value> {
                     } else {
                         ("target", "Ersatz-Objekt aus dem Bestand (DB.dbo.NAME)")
                     };
-                    out.push(json!({
+                    out.push(with_detail(json!({
                         "id": format!("missing:{}", name.to_uppercase()),
                         "art": "fehlt",
-                        "titel": format!("{} {name} fehlt", if func { "Function" } else { "Tabelle oder View" }),
-                        "text": format!("{wirkung} Nachliefern (--zusatz) oder ersetzen?"),
+                        "name": name,
+                        "titel": format!("{} {name} fehlt: ersetzen oder nachliefern?", if func { "Function" } else { "Tabelle oder View" }),
                         "optionen": [
                             {"label": "Ersetzen", "aktion": {"art": "regel_missing", "name": name}, "eingabe": feld, "eingabe_label": label},
-                            {"label": "Wird nachgeliefert", "aktion": {"art": "regel_missing", "name": name, "note": "wird nachgeliefert"}},
+                            {"label": "Nachliefern", "aktion": {"art": "regel_missing", "name": name, "note": "wird nachgeliefert"}},
                         ],
-                    }));
+                    }), obj_detail(m)));
                 }
                 _ => {}
             }
@@ -327,7 +567,12 @@ pub fn ask(sh: &Arc<Shared>, job: &Job, text: &str, user: &str) -> Value {
                 format!(
                     "- {}: {}",
                     q["titel"].as_str().unwrap_or_default(),
-                    q["text"].as_str().unwrap_or_default()
+                    q["text"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .split("\n\n")
+                        .next()
+                        .unwrap_or_default()
                 )
             })
             .collect();
@@ -408,7 +653,9 @@ pub fn act(
             user
         }
     );
-    let msg: String;
+    // Details der Rückfrage, solange es sie noch gibt (die Regel lässt sie verschwinden)
+    let q = frage.and_then(|f| fragen(sh, job).into_iter().find(|q| q["id"] == f));
+    let mut msg: String;
     let mut neu: Option<u64> = None;
     match aktion["art"].as_str().unwrap_or_default() {
         "regel_call" => {
@@ -426,14 +673,19 @@ pub fn act(
                 body.push_str(&format!("note = {}\n", toml_str(note)));
             }
             book::set_rule_block(&rules_dir, &format!("procedure.calls.{name}"), &body, &when)?;
+            let liste = if action == "call" {
+                nachliefern(sh, job, &rules_dir, name, q.as_ref(), &when)?
+            } else {
+                verwerfen(&rules_dir, name, &when)
+            };
             msg = format!(
-                "Regel gespeichert: Aufruf {name} {}{}. Gilt ab dem nächsten Lauf.",
+                "Regel gespeichert: Aufruf {name} {}{}. Gilt ab dem nächsten Lauf.{liste}",
                 if action == "drop" {
                     "fällt weg"
                 } else {
                     "bleibt (Procedure wird nachgeliefert)"
                 },
-                if note.is_empty() {
+                if note.is_empty() || note == "wird nachgeliefert" {
                     String::new()
                 } else {
                     format!(" ({note})")
@@ -479,6 +731,11 @@ pub fn act(
                 &when,
             )?;
             msg = format!("Regel gespeichert für {name}. Gilt ab dem nächsten Lauf.");
+            if body.contains("target =") || body.contains("sql =") {
+                msg.push_str(&verwerfen(&rules_dir, name, &when));
+            } else if note.contains("nachgeliefert") {
+                msg.push_str(&nachliefern(sh, job, &rules_dir, name, q.as_ref(), &when)?);
+            }
         }
         "neu_uebersetzen" => {
             let objs: Vec<String> = aktion["objekte"]
@@ -525,12 +782,174 @@ pub fn act(
     Ok(json!({"meldung": msg, "lauf": neu}))
 }
 
+/// Auf die Nachliefer-Liste setzen. Ohne Rückfrage (Aktion aus einer LLM-Antwort) baut
+/// mAIgrate die Beschreibung aus den Ergebnissen des Laufs.
+fn nachliefern(
+    sh: &Shared,
+    job: &Job,
+    dir: &std::path::Path,
+    name: &str,
+    q: Option<&Value>,
+    when: &str,
+) -> Result<String> {
+    let d = match q {
+        Some(q) => q.clone(),
+        None => detail_aus_lauf(sh, job.id, name).unwrap_or_else(|| json!({})),
+    };
+    let art = d["objektart"].as_str().unwrap_or(if name.contains('.') {
+        "Tabelle/View"
+    } else {
+        "Procedure"
+    });
+    nachlieferung::upsert(
+        dir,
+        nachlieferung::Eintrag {
+            name: name.into(),
+            art: art.into(),
+            titel: format!("{art} {name}"),
+            wirkung: d["wirkung"].as_str().unwrap_or_default().into(),
+            beschreibung: d["beschreibung"]
+                .as_str()
+                .unwrap_or("Keine Angaben aus dem Lauf.")
+                .into(),
+            status: "offen".into(),
+            notiz: String::new(),
+            erfasst: when.trim_start_matches("Entscheid im Chat, ").into(),
+            geaendert: String::new(),
+        },
+    )?;
+    Ok(" Steht jetzt auf der Nachliefer-Liste.".into())
+}
+
+/// Von der Nachliefer-Liste nehmen (Status «verworfen»), falls es dort steht.
+fn verwerfen(dir: &std::path::Path, name: &str, when: &str) -> String {
+    if nachlieferung::hat(dir, name)
+        && nachlieferung::update(dir, name, Some("verworfen"), None, None, when).is_ok()
+    {
+        " Auf der Nachliefer-Liste als verworfen markiert.".into()
+    } else {
+        String::new()
+    }
+}
+
+/// Details zu einem Objekt aus den Ergebnissen eines Laufs (ohne Rückfrage).
+fn detail_aus_lauf(sh: &Shared, id: u64, name: &str) -> Option<Value> {
+    let calls = result_json(sh, id, "aufrufe.json");
+    let miss = result_json(sh, id, "fehlende_objekte.json");
+    let m = miss.as_ref().and_then(|m| m.as_array()).and_then(|a| {
+        a.iter().find(|x| {
+            x["name"].as_str().is_some_and(|n| {
+                n.eq_ignore_ascii_case(name)
+                    || (x["art"] == "Procedure" && kurz(n).eq_ignore_ascii_case(name))
+            })
+        })
+    });
+    if name.contains('.') {
+        return m.map(obj_detail);
+    }
+    let c = calls.as_ref().and_then(|c| c.as_array()).and_then(|a| {
+        a.iter().find(|x| {
+            x["name"]
+                .as_str()
+                .is_some_and(|n| n.eq_ignore_ascii_case(name))
+        })
+    });
+    if c.is_none() && m.is_none() {
+        return None;
+    }
+    Some(proc_detail(name, None, c, m))
+}
+
+/// Entscheide «wird nachgeliefert» aus den Regeln, die noch nicht auf der Liste stehen,
+/// nachtragen. Details aus dem neusten Lauf mit Ergebnissen.
+pub fn nachtragen(sh: &Shared) {
+    let dir = PathBuf::from(&sh.cfg.rules.dir);
+    let rb = book::active();
+    let mut namen: Vec<String> = rb
+        .file
+        .procedure
+        .calls
+        .iter()
+        .filter(|(_, r)| {
+            r.action == "call"
+                && r.note
+                    .as_deref()
+                    .is_some_and(|n| n.contains("nachgeliefert"))
+        })
+        .map(|(n, _)| n.clone())
+        .collect();
+    namen.extend(
+        rb.file
+            .missing
+            .iter()
+            .filter(|(_, r)| {
+                r.sql.is_none()
+                    && r.target.is_none()
+                    && r.note
+                        .as_deref()
+                        .is_some_and(|n| n.contains("nachgeliefert"))
+            })
+            .map(|(n, _)| n.clone()),
+    );
+    let liste = nachlieferung::load(&dir);
+    namen.retain(|n| !liste.iter().any(|e| e.name.eq_ignore_ascii_case(n)));
+    if namen.is_empty() {
+        return;
+    }
+    let lauf = {
+        let st = sh.state.lock().unwrap();
+        st.jobs
+            .iter()
+            .filter(|j| {
+                sh.job_dir(j.id)
+                    .join("ergebnis")
+                    .join("fehlende_objekte.json")
+                    .exists()
+            })
+            .cloned()
+            .max_by_key(|j| j.id)
+    };
+    for n in namen {
+        let d = lauf
+            .as_ref()
+            .and_then(|j| detail_aus_lauf(sh, j.id, &n))
+            .unwrap_or_else(|| json!({}));
+        let art = d["objektart"].as_str().unwrap_or(if n.contains('.') {
+            "Tabelle/View"
+        } else {
+            "Procedure"
+        });
+        let _ = nachlieferung::upsert(
+            &dir,
+            nachlieferung::Eintrag {
+                name: n.clone(),
+                art: art.into(),
+                titel: format!("{art} {n}"),
+                wirkung: d["wirkung"].as_str().unwrap_or_default().into(),
+                beschreibung: d["beschreibung"]
+                    .as_str()
+                    .unwrap_or("Keine Angaben: Ein neuer Lauf (Übersetzen) liefert sie.")
+                    .into(),
+                status: "offen".into(),
+                notiz: String::new(),
+                erfasst: format!(
+                    "aus den lokalen Regeln{}",
+                    lauf.as_ref()
+                        .map(|j| format!(", Details aus Lauf #{}", j.id))
+                        .unwrap_or_default()
+                ),
+                geaendert: String::new(),
+            },
+        );
+    }
+}
+
 pub fn verlauf(sh: &Shared, id: u64) -> Value {
     load(sh, id)["verlauf"].clone()
 }
 
 /// Datum `JJJJ-MM-TT` ohne Zusatz-Crate (UTC).
-fn today() -> String {
+pub fn today() -> String {
     let days = (now() / 86_400) as i64;
     // Algorithmus von Howard Hinnant (civil_from_days)
     let z = days + 719_468;

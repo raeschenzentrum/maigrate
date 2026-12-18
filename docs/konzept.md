@@ -283,6 +283,8 @@ sql = "CAST(-1 AS SMALLINT)"
 note = "liefert im Altsystem immer -1"
 ```
 
+**Rückfragen und Nachliefer-Liste.** Die Rückfragen im Chat zu fehlenden oder vorläufig weggelassenen Procedures, Functions und Tabellen sind ausführlich: was das Objekt ist und in welcher Datenbank es lag, wo und wie oft es aufgerufen wird (Aufrufer mit Anzahl, aus `aufrufe.json` des Laufs), ein Aufruf im Wortlaut der Quelle mit Argumenten, was heute passiert und was jede Antwort bewirkt. «Erklären lassen» fragt das LLM nach dem vermuteten Zweck. Wer «Nachliefern» wählt, setzt das Objekt auf die Nachliefer-Liste (Menü «Nachlieferung»). Jeder Eintrag hat die ausführliche Beschreibung, einen Status (offen, angefragt, geliefert, verworfen) und eine Notiz. Die Reihenfolge ist die Priorität. Die Liste lässt sich als Markdown herunterladen und weitergeben. Sie liegt als `nachlieferung.json` bei den lokalen Regeln und gehört wie diese nicht ins Repo. Entscheide «wird nachgeliefert», die schon in den Regeln stehen, trägt mAIgrate beim Öffnen der Liste nach.
+
 Welchen Weg ein Objekt nimmt, entscheidet ein Mensch. Die Regeln dazu gehören in den lokalen Regel-Ordner, nicht ins Repo.
 
 **Aufräumen.** Fallen Aufrufe weg, bleiben Reste stehen. Ein Beispiel: Das Fehlerprotokoll ist weggefallen. Übrig bleiben `IF v_ERROR_ID <> 0 THEN LEAVE main; ELSEIF v_ROW_ANZ = 0 THEN LEAVE main; END IF;` direkt vor `END main;` und vier Variablen, die nur noch gesetzt werden. mAIgrate räumt das fertige SQL nach den Regeln und nach jeder LLM-Antwort auf, bis nichts mehr wegfällt:

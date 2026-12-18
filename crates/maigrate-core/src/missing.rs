@@ -27,7 +27,7 @@ pub struct MissingItem {
     pub gesamt: usize,
     /// Objekte, die frei würden, wenn nur dieses Objekt kommt.
     pub frei: usize,
-    /// Einige Nutzer als Beispiel.
+    /// Nutzer (höchstens 25).
     pub nutzer: Vec<String>,
 }
 
@@ -144,7 +144,7 @@ pub fn analyse(tr: &Translation) -> Vec<MissingItem> {
             e.gesamt += 1;
             if n.direct.contains(m) {
                 e.direkt += 1;
-                if e.nutzer.len() < 3 {
+                if e.nutzer.len() < 25 {
                     e.nutzer.push(n.label.clone());
                 }
                 // Function: Name mit `(` dahinter in der Quelle
@@ -165,6 +165,156 @@ pub fn analyse(tr: &Translation) -> Vec<MissingItem> {
             .then(b.gesamt.cmp(&a.gesamt))
             .then(a.name.cmp(&b.name))
     });
+    v
+}
+
+/// Aufrufstellen einer Procedure, die fehlt oder für die eine Aufruf-Regel gilt.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct CallSites {
+    /// Name ohne Datenbank, gross.
+    pub name: String,
+    /// So steht der Name in der Quelle, z. B. `ADM.dbo.NAME` (verschiedene Schreibweisen).
+    pub quellnamen: Vec<String>,
+    /// Aufrufe insgesamt.
+    pub aufrufe: usize,
+    /// Aufrufer mit Anzahl Aufrufen, häufigste zuerst.
+    pub aufrufer: Vec<(String, usize)>,
+    /// Einige Aufrufe im Wortlaut der Quelle, mit Argumenten.
+    pub beispiele: Vec<String>,
+}
+
+/// `EXEC`/`EXECUTE name …` in einem Quelltext: (Name wie geschrieben, Anweisung).
+fn exec_sites(src: &str) -> Vec<(String, String)> {
+    let lines: Vec<&str> = src.lines().collect();
+    let mut out = Vec::new();
+    for (i, l) in lines.iter().enumerate() {
+        let u = l.to_uppercase();
+        let mut from = 0;
+        while let Some(p) = u[from..].find("EXEC") {
+            let at = from + p;
+            from = at + 4;
+            if at > 0
+                && u[..at]
+                    .chars()
+                    .last()
+                    .is_some_and(|c| c.is_alphanumeric() || c == '_')
+            {
+                continue;
+            }
+            let mut rest = &l[at + 4..];
+            if rest.to_uppercase().starts_with("UTE") {
+                rest = &rest[3..];
+            }
+            if !rest.starts_with(|c: char| c.is_whitespace()) {
+                continue;
+            }
+            let rest = rest.trim_start();
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || "_.[]$#".contains(*c))
+                .collect();
+            if name.is_empty() || name.starts_with('@') || name.starts_with('(') {
+                continue;
+            }
+            // Anweisung: diese Zeile, dazu Folgezeilen mit Argumenten (Zeile endet mit Komma,
+            // oder die nächste beginnt mit @, Literal, Zahl oder Komma)
+            let mut stmt = l[at..].trim().to_owned();
+            let mut k = i;
+            let weiter = |stmt: &str, next: &str| {
+                let n = next.trim_start();
+                !stmt.contains(';')
+                    && (stmt.trim_end().ends_with(',')
+                        || n.starts_with(['@', '\'', ',', '-', '('])
+                        || n.starts_with("N'")
+                        || n.starts_with(|c: char| c.is_ascii_digit()))
+                    && !n.starts_with("--")
+            };
+            while k + 1 < lines.len() && stmt.len() < 400 && weiter(&stmt, lines[k + 1]) {
+                k += 1;
+                stmt.push(' ');
+                stmt.push_str(lines[k].trim());
+            }
+            if stmt.len() > 400 {
+                let cut = stmt
+                    .char_indices()
+                    .nth(400)
+                    .map(|(b, _)| b)
+                    .unwrap_or(stmt.len());
+                stmt.truncate(cut);
+                stmt.push_str(" …");
+            }
+            out.push((name.replace(['[', ']'], ""), stmt));
+        }
+    }
+    out
+}
+
+/// Aufrufstellen der Procedures, für die `keep(NAME)` gilt (Name gross, ohne Datenbank).
+/// Quellen: Quelltext der Procedures; bei Skripten die Hinweise und fehlenden Objekte der Batches.
+pub fn aufrufe(tr: &Translation, keep: &dyn Fn(&str) -> bool) -> Vec<CallSites> {
+    let mut all: BTreeMap<String, CallSites> = BTreeMap::new();
+    let mut by: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
+    let short = |n: &str| up(n.rsplit('.').next().unwrap_or(n));
+    let mut add = |name: &str, caller: &str, example: Option<String>| {
+        let k = short(name);
+        if !keep(&k) {
+            return;
+        }
+        let e = all.entry(k.clone()).or_insert_with(|| CallSites {
+            name: k.clone(),
+            ..Default::default()
+        });
+        e.aufrufe += 1;
+        if !e.quellnamen.iter().any(|q| q.eq_ignore_ascii_case(name)) && e.quellnamen.len() < 5 {
+            e.quellnamen.push(name.to_owned());
+        }
+        if let Some(x) = example
+            && e.beispiele.len() < 3
+            && !e.beispiele.contains(&x)
+        {
+            e.beispiele.push(x);
+        }
+        *by.entry(k)
+            .or_default()
+            .entry(caller.to_owned())
+            .or_default() += 1;
+    };
+    for p in &tr.procs {
+        let caller = format!("{}.{}", p.source_database, p.source_name);
+        for (n, stmt) in exec_sites(&p.source_sql) {
+            add(&n, &caller, Some(stmt));
+        }
+    }
+    for s in &tr.scripts {
+        for b in &s.batches {
+            for n in &b.notes {
+                if let Some(x) = n.strip_prefix("Aufruf ")
+                    && let Some(name) = x
+                        .split(" entfällt")
+                        .next()
+                        .filter(|_| x.contains(" entfällt"))
+                {
+                    add(name, &s.file, None);
+                }
+            }
+            for m in &b.missing {
+                if let Some(x) = m.strip_suffix(" (Procedure)") {
+                    add(x, &s.file, None);
+                }
+            }
+        }
+    }
+    let mut v: Vec<CallSites> = all
+        .into_values()
+        .map(|mut c| {
+            let mut l: Vec<(String, usize)> =
+                by.remove(&c.name).unwrap_or_default().into_iter().collect();
+            l.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+            c.aufrufer = l;
+            c
+        })
+        .collect();
+    v.sort_by(|a, b| b.aufrufe.cmp(&a.aufrufe).then(a.name.cmp(&b.name)));
     v
 }
 
@@ -241,5 +391,16 @@ mod tests {
         assert!(is_call("SELECT [dbo].[F_X] (a)", "F_X"));
         assert!(is_call("select dbo.f_x(a)", "F_X"));
         assert!(!is_call("FROM dbo.F_X a", "F_X"));
+    }
+
+    #[test]
+    fn exec_stellen() {
+        let src = "BEGIN\n  EXEC ADM.dbo.ZP_LOG @a, 'x',\n     @b\n  EXECUTE [dbo].[ZP_Y]\n    @p = 1\n    , 'z'\n  -- Ende\n  SET @s = 'EXECUTED'\n  EXEC (@sql)\nEND";
+        let v = exec_sites(src);
+        assert_eq!(v.len(), 2);
+        assert_eq!(v[0].0, "ADM.dbo.ZP_LOG");
+        assert_eq!(v[0].1, "EXEC ADM.dbo.ZP_LOG @a, 'x', @b");
+        assert_eq!(v[1].0, "dbo.ZP_Y");
+        assert_eq!(v[1].1, "EXECUTE [dbo].[ZP_Y] @p = 1 , 'z'");
     }
 }

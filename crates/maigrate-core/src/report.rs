@@ -100,6 +100,19 @@ pub fn write_output(tr: &Translation, out: &Path) -> Result<()> {
         out.join("fehlende_objekte.json"),
         serde_json::to_string_pretty(&miss)?,
     )?;
+    // Aufrufstellen fehlender oder weggelassener Procedures, für die Rückfragen im Chat
+    let rb = crate::rules::book::active();
+    let procs: std::collections::BTreeSet<String> = miss
+        .iter()
+        .filter(|m| m.art == "Procedure")
+        .map(|m| m.name.rsplit('.').next().unwrap_or(&m.name).to_uppercase())
+        .chain(rb.file.procedure.calls.keys().map(|k| k.to_uppercase()))
+        .collect();
+    let calls = crate::missing::aufrufe(tr, &|n| procs.contains(n));
+    fs::write(
+        out.join("aufrufe.json"),
+        serde_json::to_string_pretty(&calls)?,
+    )?;
     Ok(())
 }
 

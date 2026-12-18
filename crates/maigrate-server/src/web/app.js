@@ -6,7 +6,15 @@
 const TEXT = {
   de: {
     nav_runs: "Läufe", nav_settings: "Einstellungen",
-    nav_start: "Neuer Lauf", nav_results: "Ergebnisse",
+    nav_start: "Neuer Lauf", nav_results: "Ergebnisse", nav_nl: "Nachlieferung",
+    nl_t: "Nachlieferung: fehlende Objekte aus dem Altsystem",
+    nl_help: "Hier stehen die Objekte, für die im Chat «Nachliefern» gewählt wurde. Die Reihenfolge ist die Priorität: mit den Pfeilen verschieben. Status und Notiz speichern sofort. Die Liste liegt bei den lokalen Regeln (nachlieferung.json), nicht im Repo.",
+    nl_empty: "Die Liste ist leer. Einträge entstehen im Chat eines Laufs mit «Nachliefern».",
+    nl_md: "Als Markdown herunterladen", nl_all: "auch verworfene zeigen", nl_del: "Entfernen", nl_del_q: "Eintrag entfernen?",
+    nl_cols: ["Nr", "Objekt", "Art", "Wirkung", "Status", "Notiz", ""], nl_notiz: "Notiz, z. B. angefragt bei …",
+    nl_status: { offen: "offen", angefragt: "angefragt", geliefert: "geliefert", verworfen: "verworfen" },
+    nl_erfasst: "Erfasst", nl_geaendert: "geändert", nl_up: "nach oben", nl_down: "nach unten", nl_top: "ganz nach oben",
+    chat_erk: "Erklären lassen (LLM)",
     tbl_note: "Die Tabelle wird so angelegt. Das ist nicht ideal, aber kein Fehler und kein Abbruch.",
     why: { nopi: "NO PRIMARY INDEX ist Regel 3 für den Primary Index: kein Primary Key und kein Unique Index in der Quelle. Teradata verteilt die Zeilen dann ohne Schlüssel auf die AMPs. Laden geht schnell, Joins und Zugriffe über einen Schlüssel brauchen mehr Arbeit. Besser: einen fachlichen Schlüssel in maigrate.local.toml unter [primary_index] vorgeben, z. B. \"DB.TABELLE\" = [\"SPALTE\"].",
       filtered: "Teradata kennt keine Filtered Indexes, der Index fehlt deshalb. Die Tabelle funktioniert. Bei einem Unique-Index prüft Teradata die Eindeutigkeit nicht; das muss der Ladeprozess sicherstellen." },
@@ -103,7 +111,15 @@ const TEXT = {
   },
   en: {
     nav_runs: "Runs", nav_settings: "Settings",
-    nav_start: "New run", nav_results: "Results",
+    nav_start: "New run", nav_results: "Results", nav_nl: "Delivery",
+    nl_t: "Delivery: objects missing from the export",
+    nl_help: "Objects for which «deliver» was chosen in the chat. The order is the priority: move with the arrows. Status and note save at once. The list lives next to the local rules (nachlieferung.json), not in the repo.",
+    nl_empty: "The list is empty. Entries are added in a run's chat with «deliver».",
+    nl_md: "Download as Markdown", nl_all: "show discarded too", nl_del: "Remove", nl_del_q: "Remove entry?",
+    nl_cols: ["No", "Object", "Kind", "Impact", "Status", "Note", ""], nl_notiz: "Note, e.g. requested from …",
+    nl_status: { offen: "open", angefragt: "requested", geliefert: "delivered", verworfen: "discarded" },
+    nl_erfasst: "Added", nl_geaendert: "changed", nl_up: "up", nl_down: "down", nl_top: "to the top",
+    chat_erk: "Explain (LLM)",
     tbl_note: "The table is created like this. Not ideal, but no error and no abort.",
     why: { nopi: "NO PRIMARY INDEX is rule 3 for the primary index: no primary key and no unique index in the source. Teradata then spreads the rows over the AMPs without a key. Loading is fast; joins and key lookups need more work. Better: set a business key in maigrate.local.toml under [primary_index], e.g. \"DB.TABLE\" = [\"COLUMN\"].",
       filtered: "Teradata has no filtered indexes, so the index is left out. The table works. For a unique index Teradata does not check uniqueness; the load process has to ensure it." },
@@ -265,9 +281,11 @@ function shell() {
   $("#nav-start").textContent = t.nav_start;
   $("#nav-ergebnisse").textContent = t.nav_results;
   $("#nav-einstellungen").textContent = t.nav_settings;
+  $("#nav-nachlieferung").textContent = t.nav_nl;
   $$("nav button").forEach((b) => b.classList.toggle("on", b.dataset.view === view));
   document.documentElement.lang = lang;
   if (view === "einstellungen") return renderSettings();
+  if (view === "nachlieferung") return renderNachlieferung();
   if (view === "start") {
     if (current && current.timer) clearTimeout(current.timer);
     history.replaceState(null, "", "#");
@@ -718,7 +736,8 @@ async function renderChat(thinking) {
   let d;
   try { d = await api(`/api/jobs/${current.id}/chat`); } catch (e) { el.innerHTML = `<p class="bad">${esc(e.message)}</p>`; return; }
   if (current.tab !== "chat") return;
-  const qs = d.fragen.map((q, i) => `<div class="q q-${esc(q.art)}"><b>${esc(q.titel)}</b><p>${esc(q.text)}</p><div class="qopts">
+  const qs = d.fragen.map((q, i) => `<div class="q q-${esc(q.art)}"><b>${esc(q.titel)}</b><p class="qtext">${esc(q.text)}</p><div class="qopts">
+      ${d.llm && q.erklaeren ? `<div class="qopt"><button type="button" class="btn2" data-erk="${i}">${t.chat_erk}</button></div>` : ""}
       ${q.optionen.map((o, k) => `<div class="qopt">${o.eingabe ? `<input data-in="${i}-${k}" placeholder="${esc(o.eingabe_label || t.chat_in[o.eingabe] || "")}">` : ""}
         <button type="button" data-q="${i}" data-o="${k}">${esc(o.label)}</button></div>`).join("")}</div></div>`).join("");
   const msgs = d.verlauf.map((m, i) => `<div class="cmsg m-${esc(m.rolle)}"><div class="who">${esc(m.rolle === "benutzer" && m.name ? m.name : t.chat_who[m.rolle] || m.rolle)} <small class="muted">${zeit(m.zeit)}</small></div>
@@ -750,6 +769,13 @@ async function renderChat(thinking) {
   });
   $$(".chat .act").forEach((b) => b.onclick = () => run(d.verlauf[Number(b.dataset.m)].aktionen[Number(b.dataset.a)], null));
   $$(".chat [data-lauf]").forEach((b) => b.onclick = () => { location.hash = `#lauf=${b.dataset.lauf}`; go("ergebnisse", Number(b.dataset.lauf)); });
+  const sendText = async (text) => {
+    renderChat(true);
+    try { await api(`/api/jobs/${current.id}/chat`, { method: "POST", body: JSON.stringify({ text }) }); }
+    catch (e) { /* Fehler steht im Verlauf oder unten */ }
+    if (current.tab === "chat") renderChat();
+  };
+  $$(".chat [data-erk]").forEach((b) => b.onclick = () => sendText(d.fragen[Number(b.dataset.erk)].erklaeren));
   $("#chatf").onsubmit = async (ev) => {
     ev.preventDefault();
     const text = $("#chatin").value.trim();
@@ -760,6 +786,54 @@ async function renderChat(thinking) {
     if (current.tab === "chat") renderChat();
   };
   if (!thinking) { const i = $("#chatin"); if (i) i.focus(); }
+}
+
+// Nachliefer-Liste (U9, U16): priorisierbar, mit Status und Notiz
+let nlAlle = false;
+async function renderNachlieferung() {
+  const t = T();
+  history.replaceState(null, "", "#nachlieferung");
+  $("#app").innerHTML = `<div class="card nl"><h2>${t.nl_t}</h2><div class="help">${t.nl_help}</div><p class="muted">${t.loading}</p></div>`;
+  let d;
+  try { d = await api("/api/nachlieferung"); } catch (e) { $(".nl p").outerHTML = `<p class="bad">${esc(e.message)}</p>`; return; }
+  draw(d.eintraege);
+  function draw(list) {
+    const rows = list.map((e, i) => ({ e, i })).filter(({ e }) => nlAlle || e.status !== "verworfen");
+    const body = rows.map(({ e, i }, nr) => `<tr class="st-${esc(e.status)}">
+        <td class="num">${nr + 1}</td>
+        <td><button type="button" class="link nl-open" data-i="${i}">${esc(e.name)}</button></td>
+        <td>${esc(e.art)}</td><td>${esc(e.wirkung)}</td>
+        <td><select data-st="${i}">${d.status.map((s) => `<option value="${s}" ${s === e.status ? "selected" : ""}>${t.nl_status[s] || s}</option>`).join("")}</select></td>
+        <td><input data-no="${i}" value="${esc(e.notiz)}" placeholder="${t.nl_notiz}"></td>
+        <td class="nl-btn"><button type="button" title="${t.nl_top}" data-mv="${i}" data-to="0">⤒</button>
+          <button type="button" title="${t.nl_up}" data-mv="${i}" data-to="${Math.max(0, i - 1)}">↑</button>
+          <button type="button" title="${t.nl_down}" data-mv="${i}" data-to="${i + 1}">↓</button>
+          <button type="button" title="${t.nl_del}" data-del="${i}">✕</button></td></tr>
+      <tr class="nl-det" data-det="${i}" hidden><td></td><td colspan="6"><div class="muted">${t.nl_erfasst}: ${esc(e.erfasst)}${e.geaendert ? ` · ${t.nl_geaendert}: ${esc(e.geaendert)}` : ""}</div><pre>${esc(e.beschreibung)}</pre></td></tr>`).join("");
+    $(".nl").innerHTML = `<h2>${t.nl_t}</h2><div class="help">${t.nl_help}</div>
+      <div class="row" style="gap:14px;margin:8px 0"><button type="button" class="btn2" id="nl-md">${t.nl_md}</button>
+        <label><input type="checkbox" id="nl-all" ${nlAlle ? "checked" : ""}> ${t.nl_all}</label><span id="nl-msg"></span></div>
+      ${rows.length ? `<table class="grid"><thead><tr>${t.nl_cols.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>` : `<p class="muted">${t.nl_empty}</p>`}`;
+    const post = async (b) => {
+      try { const r = await api("/api/nachlieferung", { method: "POST", body: JSON.stringify(b) }); d.eintraege = r.eintraege; draw(r.eintraege); }
+      catch (e) { $("#nl-msg").innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+    };
+    const nm = (i) => list[Number(i)].name;
+    $$(".nl [data-st]").forEach((x) => x.onchange = () => post({ name: nm(x.dataset.st), status: x.value }));
+    $$(".nl [data-no]").forEach((x) => x.onchange = () => post({ name: nm(x.dataset.no), notiz: x.value }));
+    $$(".nl [data-mv]").forEach((x) => x.onclick = () => post({ name: nm(x.dataset.mv), nach: Number(x.dataset.to) }));
+    $$(".nl [data-del]").forEach((x) => x.onclick = () => { if (confirm(t.nl_del_q)) post({ name: nm(x.dataset.del), loeschen: true }); });
+    $$(".nl .nl-open").forEach((x) => x.onclick = () => { const r = $(`.nl [data-det="${x.dataset.i}"]`); r.hidden = !r.hidden; });
+    $("#nl-all").onchange = (ev) => { nlAlle = ev.target.checked; draw(list); };
+    $("#nl-md").onclick = async () => {
+      try {
+        const md = await api("/api/nachlieferung.md");
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([md], { type: "text/markdown" }));
+        a.download = "nachlieferung_fehlende_objekte.md"; a.click(); URL.revokeObjectURL(a.href);
+      } catch (e) { $("#nl-msg").innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+    };
+  }
 }
 
 // Objekt aus dem Fortschritt («MG_DB.NAME») im Bericht suchen und Quelle/Ziel zeigen
@@ -1152,6 +1226,7 @@ $$("nav button").forEach((b) => b.onclick = () => go(b.dataset.view));
   await loadJobs();
   // Link auf einen Lauf (#lauf=…&tab=…) öffnet die Ergebnisse, sonst «Neuer Lauf»
   const h = new URLSearchParams(location.hash.slice(1));
-  if (h.get("lauf")) go("ergebnisse", Number(h.get("lauf")), h.get("tab")); else shell();
+  if (h.get("lauf")) go("ergebnisse", Number(h.get("lauf")), h.get("tab"));
+  else if (h.has("nachlieferung")) go("nachlieferung"); else shell();
   setInterval(loadJobs, 3000);
 })();

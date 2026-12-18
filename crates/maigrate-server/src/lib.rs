@@ -9,6 +9,7 @@
 
 pub mod auth;
 mod chat;
+mod nachlieferung;
 
 use std::collections::VecDeque;
 use std::io::Read as _;
@@ -839,6 +840,53 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
                     409,
                     &json!({"fehler": "Nur wartende Läufe lassen sich abbrechen"}),
                 )
+            }
+        }
+        // Nachliefer-Liste (U9, U16)
+        (Method::Get, ["api", "nachlieferung"]) => {
+            chat::nachtragen(sh);
+            let dir = PathBuf::from(&sh.cfg.rules.dir);
+            respond_json(
+                req,
+                200,
+                &json!({"eintraege": nachlieferung::load(&dir), "status": nachlieferung::STATUS}),
+            )
+        }
+        (Method::Get, ["api", "nachlieferung.md"]) => {
+            let dir = PathBuf::from(&sh.cfg.rules.dir);
+            respond_text(
+                req,
+                200,
+                "text/markdown; charset=utf-8",
+                nachlieferung::markdown(&nachlieferung::load(&dir)).into_bytes(),
+            )
+        }
+        (Method::Post, ["api", "nachlieferung"]) => {
+            let mut body = String::new();
+            req.as_reader().read_to_string(&mut body)?;
+            let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+            let dir = PathBuf::from(&sh.cfg.rules.dir);
+            let name = v["name"].as_str().unwrap_or_default();
+            let wann = format!(
+                "{}, {}",
+                chat::today(),
+                user.as_deref().unwrap_or("ohne Anmeldung")
+            );
+            let r = if v["loeschen"] == true {
+                nachlieferung::remove(&dir, name).map(|_| nachlieferung::load(&dir))
+            } else {
+                nachlieferung::update(
+                    &dir,
+                    name,
+                    v["status"].as_str(),
+                    v["notiz"].as_str(),
+                    v["nach"].as_u64().map(|n| n as usize),
+                    &wann,
+                )
+            };
+            match r {
+                Ok(l) => respond_json(req, 200, &json!({"eintraege": l})),
+                Err(e) => respond_json(req, 400, &json!({"fehler": format!("{e:#}")})),
             }
         }
         // Chat zum Lauf (C1, C2)
