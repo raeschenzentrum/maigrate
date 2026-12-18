@@ -32,6 +32,8 @@ pub struct Translation {
     pub renames: Vec<Rename>,
     /// Meldungen ohne Bezug zu einer Tabelle (Parser, Duplikate).
     pub messages: Vec<Message>,
+    /// Datenbanken in Lineage-Reihenfolge (Quelle vor Ziel), siehe `lineage`.
+    pub db_order: Vec<String>,
 }
 
 pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
@@ -510,7 +512,7 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
         .filter(|d| !(d.kind == ObjectKind::Dml && script_files.contains(d.loc.file.as_str())))
         .collect();
 
-    Ok(Translation {
+    let mut tr = Translation {
         source: source.describe(),
         files: files.len(),
         encodings,
@@ -526,7 +528,11 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
         deferred,
         renames,
         messages,
-    })
+        db_order: Vec::new(),
+    };
+    // Lineage: jeder Abschnitt beim Einspielen läuft von der ersten bis zur letzten Datenbank
+    tr.db_order = crate::lineage::sort(&mut tr);
+    Ok(tr)
 }
 
 /// Macht aus den Foreign Keys der Quelle Soft-RI-Constraints im Ziel.

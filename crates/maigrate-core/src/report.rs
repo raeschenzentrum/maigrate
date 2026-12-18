@@ -322,6 +322,13 @@ pub fn markdown(tr: &Translation) -> String {
         .map(|(k, v)| format!("{k}: {v}"))
         .collect();
     let _ = writeln!(s, "Dateien: {} ({})\n", tr.files, enc.join(", "));
+    if tr.db_order.len() > 1 {
+        let _ = writeln!(
+            s,
+            "Reihenfolge der Datenbanken (Lineage, Quelle vor Ziel): {}\n",
+            tr.db_order.join(" → ")
+        );
+    }
 
     // Übersicht
     let _ = writeln!(s, "## Übersicht\n");

@@ -165,6 +165,7 @@ fn summary_of(tr: &maigrate_core::Translation) -> Value {
             "fehlt": c(Status::Manuell, &mut tr.procs.iter().map(|v| v.status)),
         },
         "objekte": tr.objects.len(),
+        "reihenfolge": tr.db_order,
         "skripte": {
             "gesamt": tr.scripts.len(),
             "batches": bs.len(),
@@ -197,6 +198,12 @@ fn run_job(shared: &Arc<Shared>, id: u64) {
         sh.with_job(id, |j| {
             j.zusammenfassung = Some(json!({"übersetzung": s}));
             j.events.push(info_event("Übersetzung fertig"));
+            if tr.db_order.len() > 1 {
+                j.events.push(info_event(&format!(
+                    "Reihenfolge der Datenbanken (Lineage): {}",
+                    tr.db_order.join(" → ")
+                )));
+            }
         });
     };
     let result: Result<Value> = (|| match req.kind.as_str() {

@@ -115,6 +115,10 @@ fn matches(pattern: &str, path: &str) -> bool {
     if !p.contains('*') && !p.contains('?') {
         return s == p || s.starts_with(&format!("{p}/"));
     }
+    // `ordner/*`: nur Dateien direkt im Ordner, nicht in Unterordnern
+    if p.ends_with("/*") && !p.ends_with("**/*") {
+        return glob(p.as_bytes(), s.as_bytes());
+    }
     // Muster passt auf den ganzen Pfad oder auf einen Ordner darüber
     glob(p.as_bytes(), s.as_bytes())
         || s.match_indices('/')
@@ -313,6 +317,17 @@ mod tests {
         };
         assert!(!keep(&h, "root/3-Ladeprozesse/a/b.sql"));
         assert!(keep(&h, "root/1-Einzelobjekte/a/b.sql"));
+        // `ordner/*`: nur Dateien direkt im Ordner (Ordnerbaum, F11)
+        let d = crate::config::SourceFilter {
+            include: vec![],
+            exclude: vec![
+                "root/1-Einzelobjekte/*".into(),
+                "root/1-Einzelobjekte/DB2".into(),
+            ],
+        };
+        assert!(!keep(&d, "root/1-Einzelobjekte/liesmich.sql"));
+        assert!(keep(&d, "root/1-Einzelobjekte/DB1/T.sql"));
+        assert!(!keep(&d, "root/1-Einzelobjekte/DB2/T.sql"));
     }
 
     #[test]

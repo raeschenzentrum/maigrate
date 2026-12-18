@@ -1,6 +1,6 @@
 # mAIgrate – Todos
 
-Stand: 2026-12-17. Hintergrund und Entscheide stehen in [`konzept.md`](konzept.md).
+Stand: 2026-12-18. Hintergrund und Entscheide stehen in [`konzept.md`](konzept.md).
 
 Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 
@@ -41,6 +41,9 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | F7 | Anmeldung mit Benutzer und Passwort (Argon2, Sitzungen 12 h), `maigrate passwort <name>`, Passwort ändern und Abmelden in der Oberfläche; vorerst nur Rolle admin | 7 | erledigt (2026-12-17) |
 | F9 | Dienst als Docker-Container (`deploy/dienst.sh`, `deploy/Dockerfile`): unabhängig von einer Sitzung, startet von selbst neu | 7 | erledigt (2026-12-17) |
 | F10 | Oberfläche aufgeteilt: Tab «Neuer Lauf» (Formular, laufende Läufe) und Tab «Ergebnisse» (Läufe nach Art gruppiert: eingespielt, geprüft, Objekttest, nur übersetzt/geplant). Im Lauf eine Gesamtansicht je Objektart (über Regeln, LLM nötig, Objekt fehlt; eingespielt ok über Regeln/mit LLM, nicht ok, LLM-Aufrufe; Objekttest) mit Drill-down: Zahl → Gruppen nach Grund bzw. fehlendem Objekt → Objekte → Quelle und Ziel | 7 | erledigt (2026-12-18) |
+| F11 | Ordnerbaum: Unterordner auch dann wählbar, wenn der Ordner darüber abgewählt ist (Häkchen je Ordner, Ordner darüber zeigt «teilweise»). Neues Muster `ordner/*` = nur Dateien direkt im Ordner | 7 | erledigt (2026-12-18) |
+| F12 | Live-Status während eines Laufs: aktuelles Objekt und was gerade passiert (z. B. LLM-Aufruf), fertige Objekte mit ok/Fehler; Klick auf ein Objekt zeigt MS SQL und Teradata nebeneinander | 7 | erledigt (2026-12-18) |
+| F13 | Oberfläche farbiger: Farben je Laufart und Stand, Kennzahlen mit Farbfläche, Balken | 7 | erledigt (2026-12-18) |
 | F8 | Benutzerverwaltung: weitere Benutzer und Rollen (z. B. nur lesen), anlegen und löschen in der Oberfläche | 7 | offen |
 | F2 | HTTP-Service (`maigrate serve`, Crate `maigrate-server`): Läufe als Aufträge in einer Warteschlange, Fortschritt, Ergebnisse über eine JSON-API; volle Läufe nur mit Bestätigung | 7 | erledigt (2026-12-17) |
 | F4 | CLI mit `--server <url>` als zweitem Weg (Lauf am Dienst starten, Fortschritt in der Konsole) | 7 | offen |
@@ -99,3 +102,4 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | U30 | CTE-Namen (`WITH name AS (…)`) nicht als fehlende Objekte melden. Im Bestand 47 Views weniger mit «Objekt fehlt» (220 → 173) | 4 | erledigt (2026-12-17) |
 | U31 | `UPDATE … FROM` als Regel (Teradata-Form `UPDATE a FROM t AS a, u AS b SET …`, INNER JOIN als Komma, Alias im SET weg). Procedures über Regeln 133 → 135, LLM nötig 2 → 0 | 5 | erledigt (2026-12-17) |
 | U32 | `--replace`: Trigger in mAIgrate-Datenbanken vor dem Löschen der Tabellen entfernen (sonst Fehler 5428) | 2 | erledigt (2026-12-17) |
+| U33 | Einspielen in der Reihenfolge der Datenbank-Lineage (wie im DWH, z. B. BFM01 → BFM11 → BFM12 → BFM51): Reihenfolge aus den Verweisen zwischen Datenbanken (Tabellen, Views, Procedures, Functions), bei Gleichstand nach Name; gilt in jedem Abschnitt (Tabellen, Functions, Views, Procedures). Reihenfolge im Fortschritt und in der Gesamtansicht | 7 | erledigt (2026-12-18) |

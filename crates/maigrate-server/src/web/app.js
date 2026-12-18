@@ -7,6 +7,9 @@ const TEXT = {
   de: {
     nav_runs: "Läufe", nav_settings: "Einstellungen",
     nav_start: "Neuer Lauf", nav_results: "Ergebnisse",
+    live_t: "Jetzt", live_idle: "Wartet auf das nächste Objekt …", done_t: "Fertige Objekte", newest: "neueste zuerst",
+    click_obj: "Objekt anklicken: Gründe, MS SQL und Teradata nebeneinander.", no_obj: "Für dieses Objekt gibt es noch keinen Code im Bericht.",
+    lineage: "Reihenfolge der Datenbanken (Lineage, Quelle vor Ziel)", phase_c: "Abschnitt", st_err: "Fehler",
     active_t: "Laufende und wartende Läufe", no_active: "Gerade läuft nichts.", recent: "Zuletzt fertig", to_results: "Alle Ergebnisse ansehen",
     grp: { all: "Alle", deploy: "Auf Teradata eingespielt", check: "Geprüft", test: "Objekttest", translate: "Nur übersetzt", plan: "Nur geplant" },
     line: { views: "Views", procs: "Proc.", rule: "über Regeln", ok: "ok", bad: "nicht ok", read: "gelesen", err: "Fehler", planned: "nichts gesendet" },
@@ -23,10 +26,10 @@ const TEXT = {
     upload: "Zip hochladen …", uploading: "lade hoch …", other_path: "Anderen Pfad auf dem Server eingeben",
     path_ph: "Pfad zu Zip oder Verzeichnis auf dem Server", no_sources: "Noch keine Zip-Datei. Bitte hochladen.",
     s2: "Umfang", whole: "Ganze Quelle", some: "Nur ausgewählte Ordner",
-    s2_help: "Häkchen entfernen bei Ordnern, die nicht übersetzt werden sollen, z. B. Ladeprozesse.",
+    s2_help: "Häkchen entfernen bei Ordnern, die nicht übersetzt werden sollen, z. B. Ladeprozesse. Unterordner lassen sich danach einzeln wieder wählen.",
     files: "Dateien", loading: "lade …", all_on: "alle", all_off: "keine",
     advanced: "Erweitert: Muster (für Fachleute)",
-    adv_help: "Ein Muster je Zeile. «Nur»: nur diese Dateien lesen. «Ohne»: diese weglassen. * steht für beliebige Zeichen ohne /, ** auch über Ordner hinweg. Beispiel: **/3-Ladeprozesse",
+    adv_help: "Ein Muster je Zeile. «Nur»: nur diese Dateien lesen. «Ohne»: diese weglassen. * steht für beliebige Zeichen ohne /, ** auch über Ordner hinweg. «ordner/*» = nur Dateien direkt im Ordner. Beispiel: **/3-Ladeprozesse",
     only: "Nur", without: "Ohne",
     s3: "Was soll passieren?",
     k_translate: "Übersetzen", k_translate_d: "Nach Teradata übersetzen und Bericht erstellen. Nichts auf Teradata.",
@@ -87,6 +90,9 @@ const TEXT = {
   en: {
     nav_runs: "Runs", nav_settings: "Settings",
     nav_start: "New run", nav_results: "Results",
+    live_t: "Now", live_idle: "Waiting for the next object …", done_t: "Finished objects", newest: "newest first",
+    click_obj: "Click an object: reasons, MS SQL and Teradata side by side.", no_obj: "The report has no code for this object yet.",
+    lineage: "Database order (lineage, source before target)", phase_c: "Section", st_err: "error",
     active_t: "Running and queued runs", no_active: "Nothing is running.", recent: "Recently finished", to_results: "See all results",
     grp: { all: "All", deploy: "Deployed to Teradata", check: "Checked", test: "Object test", translate: "Translated only", plan: "Planned only" },
     line: { views: "views", procs: "procs", rule: "by rules", ok: "ok", bad: "not ok", read: "read", err: "errors", planned: "nothing sent" },
@@ -103,10 +109,10 @@ const TEXT = {
     upload: "Upload zip …", uploading: "uploading …", other_path: "Enter another path on the server",
     path_ph: "Path to zip or folder on the server", no_sources: "No zip file yet. Please upload one.",
     s2: "Scope", whole: "Whole source", some: "Selected folders only",
-    s2_help: "Untick folders that should not be translated, e.g. load processes.",
+    s2_help: "Untick folders that should not be translated, e.g. load processes. Subfolders can then be ticked again one by one.",
     files: "files", loading: "loading …", all_on: "all", all_off: "none",
     advanced: "Advanced: patterns (for experts)",
-    adv_help: "One pattern per line. “Only”: read only these files. “Without”: leave these out. * matches any characters except /, ** across folders. Example: **/3-Ladeprozesse",
+    adv_help: "One pattern per line. “Only”: read only these files. “Without”: leave these out. * matches any characters except /, ** across folders. “folder/*” = only files directly in the folder. Example: **/3-Ladeprozesse",
     only: "Only", without: "Without",
     s3: "What should happen?",
     k_translate: "Translate", k_translate_d: "Translate to Teradata and write a report. Nothing on Teradata.",
@@ -307,7 +313,7 @@ function renderForm() {
         <div class="grid2"><label>${t.only}<textarea id="nur" rows="2">${esc(localStorage.getItem("nur") || "")}</textarea></label>
         <label>${t.without}<textarea id="ohne" rows="2">${esc(localStorage.getItem("ohne") || "")}</textarea></label></div></details></div>
     <div class="step"><div class="step-h"><span class="num">3</span>${t.s3}</div>
-      <div class="cards">${["translate", "check", "deploy", "test"].map((x) => `<label><input type="radio" name="kind" value="${x}" ${k === x ? "checked" : ""}>
+      <div class="cards">${["translate", "check", "deploy", "test"].map((x) => `<label class="k-${x}"><input type="radio" name="kind" value="${x}" ${k === x ? "checked" : ""}>
         <b>${t["k_" + x]}</b><span>${t["k_" + x + "_d"]}</span></label>`).join("")}</div></div>
     <div class="step" id="opts" ${k === "deploy" || k === "test" ? "" : "hidden"}><div class="step-h"><span class="num">4</span>${t.s4}</div>
       <div id="o-deploy" ${k === "deploy" ? "" : "hidden"}>
@@ -339,7 +345,7 @@ function wireForm() {
     $("#o-deploy").hidden = r.value !== "deploy"; $("#o-test").hidden = r.value !== "test"; updateFull(); });
   $$("input[name=what], #vs, #ps, #ts, #dry").forEach((x) => { x.oninput = updateFull; x.onchange = updateFull; });
   $("#t-all").onclick = () => { form.off.clear(); drawTree(); };
-  $("#t-none").onclick = () => { form.tree.forEach((n) => n.pfad && n.depth === 1 && form.off.add(n.pfad)); drawTree(); };
+  $("#t-none").onclick = () => { form.tree.forEach((n) => form.off.add(n.pfad)); drawTree(); };
   $("#go").onclick = submit;
   updateFull();
 }
@@ -386,26 +392,45 @@ async function loadTree() {
   } catch (e) { $("#tree").textContent = e.message; }
 }
 
+// Ordnerbaum: Häkchen je Ordner. Abwählen gilt für den Ordner samt Unterordnern; einzelne
+// Unterordner lassen sich danach wieder wählen. Der Ordner darüber zeigt dann «teilweise».
 const parentOf = (p) => p.split("/").slice(0, -1).join("/");
-const isOff = (p) => { for (let q = p; q; q = parentOf(q)) if (form.off.has(q)) return true; return false; };
+const sub = (p) => form.tree.filter((n) => n.pfad === p || n.pfad.startsWith(p + "/"));
+const kids = (p) => form.tree.filter((n) => parentOf(n.pfad) === p);
+const allOff = (p) => sub(p).every((n) => form.off.has(n.pfad));
+const mixed = (p) => { const s = sub(p); return s.some((n) => form.off.has(n.pfad)) && s.some((n) => !form.off.has(n.pfad)); };
 const visible = (n) => { for (let q = parentOf(n.pfad); q; q = parentOf(q)) if (!form.open.has(q)) return false; return true; };
+// Dateien direkt im Ordner (die Zahlen der API zählen Unterordner mit)
+const direct = (n) => n.dateien - kids(n.pfad).reduce((a, c) => a + c.dateien, 0);
+
+// Abgewählte Ordner als «Ohne»-Muster: ganz abgewählt → Ordner; teilweise → nur Dateien direkt darin (ordner/*)
+function excludes() {
+  const out = [];
+  const walk = (n) => {
+    if (allOff(n.pfad)) { out.push(n.pfad); return; }
+    if (form.off.has(n.pfad) && direct(n) > 0) out.push(n.pfad + "/*");
+    kids(n.pfad).forEach(walk);
+  };
+  form.tree.filter((n) => n.depth === 1).forEach(walk);
+  return out;
+}
 
 function drawTree() {
   const el = $("#tree");
   if (!el) return;
   el.innerHTML = form.tree.filter(visible).map((n) => {
-    const kids = form.tree.some((c) => parentOf(c.pfad) === n.pfad);
+    const k = kids(n.pfad).length > 0;
     const name = n.pfad.split("/").pop();
-    return `<div class="n ${isOff(n.pfad) ? "off" : ""}" style="padding-left:${(n.depth - 1) * 16}px">
-      <button class="tg" data-t="${esc(n.pfad)}" type="button">${kids ? (form.open.has(n.pfad) ? "▾" : "▸") : ""}</button>
-      <input type="checkbox" data-c="${esc(n.pfad)}" ${isOff(n.pfad) ? "" : "checked"} ${isOff(parentOf(n.pfad)) ? "disabled" : ""}>
+    return `<div class="n ${allOff(n.pfad) ? "off" : ""}" style="padding-left:${(n.depth - 1) * 16}px">
+      <button class="tg" data-t="${esc(n.pfad)}" type="button">${k ? (form.open.has(n.pfad) ? "▾" : "▸") : ""}</button>
+      <input type="checkbox" data-c="${esc(n.pfad)}" ${form.off.has(n.pfad) ? "" : "checked"}>
       <span class="nm">${esc(name)}</span><span class="cnt">${n.dateien} ${T().files}</span></div>`;
   }).join("");
+  $$("#tree [data-c]").forEach((c) => { c.indeterminate = mixed(c.dataset.c); });
   $$("#tree [data-t]").forEach((b) => b.onclick = () => { const p = b.dataset.t; form.open.has(p) ? form.open.delete(p) : form.open.add(p); drawTree(); });
   $$("#tree [data-c]").forEach((c) => c.onchange = () => {
-    const p = c.dataset.c;
-    if (c.checked) { [...form.off].forEach((o) => (o === p || o.startsWith(p + "/")) && form.off.delete(o)); }
-    else { [...form.off].forEach((o) => o.startsWith(p + "/") && form.off.delete(o)); form.off.add(p); }
+    // Ordner samt Unterordnern an- oder abwählen
+    sub(c.dataset.c).forEach((n) => (c.checked ? form.off.delete(n.pfad) : form.off.add(n.pfad)));
     drawTree();
   });
 }
@@ -431,8 +456,8 @@ async function submit() {
   const ohne = lines("#ohne");
   if (form.scope === "some") {
     const top = form.tree.filter((n) => n.depth === 1);
-    if (top.length && top.every((n) => isOff(n.pfad))) { $("#form-msg").textContent = t.none_selected; return; }
-    form.off.forEach((p) => { if (!isOff(parentOf(p))) ohne.push(p); });
+    if (top.length && top.every((n) => allOff(n.pfad))) { $("#form-msg").textContent = t.none_selected; return; }
+    ohne.push(...excludes());
   }
   const req = { kind: form.kind, quelle, nur, ohne };
   if (form.kind === "deploy") {
@@ -495,7 +520,7 @@ function jobItem(j) {
   const q = j.request.quelle.split("/").filter(Boolean).pop();
   const scope = j.request.nur.length || j.request.ohne.length ? " · " + (lang === "de" ? "Teil" : "part") : "";
   const res = resultLine(j);
-  return `<li data-id="${j.id}" class="${current && current.id === j.id && view === "ergebnisse" ? "sel" : ""}">
+  return `<li data-id="${j.id}" class="k-${groupOf(j)} ${current && current.id === j.id && view === "ergebnisse" ? "sel" : ""}">
     <div class="t"><b>#${j.id} ${t["k_" + j.request.kind] || esc(j.request.kind)}</b>
     <span class="badge s-${esc(j.status)}">${esc(t.status[j.status] || j.status)}${j.position != null ? " (" + (j.position + 1) + ")" : ""}</span></div>
     ${res ? `<div class="r">${res}</div>` : ""}
@@ -571,7 +596,8 @@ function renderHead() {
   const t = T(), j = current.job, r = j.request;
   const opts = [];
   if (r.nur.length) opts.push(t.only + " " + r.nur.join(", "));
-  if (r.ohne.length) opts.push(t.without + " " + r.ohne.join(", "));
+  const short = (l) => (l.length > 3 ? `${l.length} ${lang === "de" ? "Ordner/Muster" : "folders/patterns"}` : l.map((x) => x.split("/").slice(-2).join("/")).join(", "));
+  if (r.ohne.length) opts.push(t.without + " " + short(r.ohne));
   if (r.kind === "deploy") {
     const d = r.deploy;
     if (d.dry_run) opts.push(t.dry);
@@ -582,6 +608,7 @@ function renderHead() {
     if (d.procs_sample) opts.push(`${t.sample_p} ${d.procs_sample}`);
   }
   if (r.kind === "test" && r.sample) opts.push(`${t.sample} ${r.sample}`);
+  $("#jobhead").className = "jobhead k-" + groupOf(j);
   $("#jobhead").innerHTML = `<h2 style="margin-bottom:4px">#${j.id} ${t["k_" + r.kind]} <span class="badge s-${esc(j.status)}">${esc(t.status[j.status] || j.status)}</span></h2>
     <div class="muted">${esc(r.quelle)}${opts.length ? " · " + esc(opts.join(" · ")) : ""}</div>
     <div class="muted">${t.created} ${zeit(j.erstellt)}${j.gestartet ? ` · ${t.duration} ${dauer(j.gestartet, j.beendet)}` : ""}
@@ -599,35 +626,70 @@ function showTab(k) {
      fortschritt: renderProgress, dateien: renderFiles })[k]();
 }
 
+// Fortschritt: Abschnitte mit Balken, aktuelles Objekt, fertige Objekte (anklickbar), Meldungen
 function renderProgress() {
   const t = T();
-  const phases = [], log = [];
+  const phases = [], log = [], done = [];
+  let now = null, lastInfo = "";
   for (const e of current.events) {
-    if (e.event === "phase") { phases.push({ name: e.name, total: e.total, done: 0, bad: 0 }); if (e.total) log.push(`${e.name}: ${e.total}`); }
+    if (e.event === "phase") { phases.push({ name: e.name, total: e.total, done: 0, bad: 0 }); if (e.total) log.push(`${e.name}: ${e.total}`); now = null; }
     else if (e.event === "done") {
       const p = phases[phases.length - 1];
       if (p) { p.done = e.index; if (!e.ok) p.bad++; }
+      done.push(e);
+      if (now && now.object === e.object) now = null;
       if (!e.ok || (p && p.total <= 50)) {
         const st = e.ok ? "ok" : e.skipped ? t.kp.skipped : "FEHLER";
         log.push(`  [${e.index}/${e.total}] ${e.object} ${st}${e.detail ? ": " + e.detail : ""}`);
       }
-    } else if (e.event === "working") log.push(`  … ${e.object}: ${e.what}`);
-    else if (e.event === "info") log.push(e.text);
+    } else if (e.event === "working") { now = e; log.push(`  … ${e.object}: ${e.what}`); }
+    else if (e.event === "info") { log.push(e.text); lastInfo = e.text; }
   }
   const el = $("#tab");
-  if (!el) return;
-  el.innerHTML = (phases.filter((p) => p.total).map((p) => `<div class="phase"><div class="t">${esc(p.name)}
+  if (!el || current.tab !== "fortschritt") return;
+  if (!$("#prog")) el.innerHTML = `<div id="prog"></div><div id="detail"></div>`;
+  const running = current.job.status === "läuft";
+  const last = phases[phases.length - 1];
+  const live = running ? `<div class="live"><span class="pulse"></span><div><div class="muted">${t.live_t}${last ? " · " + esc(last.name) + (last.total ? ` ${last.done}/${last.total}` : "") : ""}</div>
+      ${now ? `<button class="link big" data-o="${esc(now.object)}" type="button">${esc(now.object)}</button> <span class="muted">${esc(now.what)}</span>` : `<span class="muted">${esc(lastInfo || t.live_idle)}</span>`}</div></div>` : "";
+  const bars = phases.filter((p) => p.total).map((p) => {
+    const okw = p.total ? 100 * (p.done - p.bad) / p.total : 0, badw = p.total ? 100 * p.bad / p.total : 0;
+    return `<div class="phase"><div class="t">${esc(p.name)}
       <span class="muted">${p.done}/${p.total}${p.bad ? ` · <span class="bad">${p.bad} ${t.kp.notok}</span>` : ""}</span></div>
-      <div class="bar"><div style="width:${p.total ? (100 * p.done / p.total) : 0}%"></div></div></div>`).join("")
-    || `<p class="muted">${current.job.status === "wartet" ? t.waiting : t.no_phases}</p>`)
-    + `<h3>${t.messages}</h3><div class="log">${esc(log.slice(-400).join("\n")) || "–"}</div>`;
-  const l = $(".log"); if (l) l.scrollTop = l.scrollHeight;
+      <div class="bar"><div class="b-ok" style="width:${okw}%"></div><div class="b-bad" style="width:${badw}%"></div></div></div>`;
+  }).join("") || (running ? "" : `<p class="muted">${current.job.status === "wartet" ? t.waiting : t.no_phases}</p>`);
+  const rows = done.slice(-300).reverse();
+  const list = rows.length ? `<h3>${t.done_t} <small class="muted">${done.length} · ${t.newest}</small></h3><div class="help">${t.click_obj}</div>
+    <div class="scroll short"><table><thead><tr><th>${t.phase_c}</th><th>${t.col.object}</th><th>${t.col.state}</th><th>${t.col.reason}</th></tr></thead><tbody>
+    ${rows.map((e) => `<tr class="click" data-o="${esc(e.object)}"><td class="muted">${esc(e.phase)}</td><td>${esc(e.object)}</td>
+      <td>${e.ok ? `<span class="pill ok">ok</span>` : e.skipped ? `<span class="pill skip">${t.kp.skipped}</span>` : `<span class="pill bad">${t.st_err}</span>`}</td>
+      <td class="muted">${esc(e.detail || "")}</td></tr>`).join("")}</tbody></table></div>` : "";
+  // Scroll-Stand der Liste und offene Meldungen behalten (die Anzeige wird jede Sekunde neu gebaut)
+  const sc = $("#prog .scroll"), top = sc ? sc.scrollTop : 0, det = $("#prog details");
+  const openLog = det ? det.open : !running;
+  $("#prog").innerHTML = live + bars + list
+    + `<details ${openLog ? "open" : ""}><summary>${t.messages}</summary><div class="log">${esc(log.slice(-400).join("\n")) || "–"}</div></details>`;
+  const l = $("#prog .log"); if (l) l.scrollTop = l.scrollHeight;
+  const sc2 = $("#prog .scroll"); if (sc2) sc2.scrollTop = top;
+  $$("#prog [data-o]").forEach((x) => x.onclick = () => showObject(x.dataset.o));
+}
+
+// Objekt aus dem Fortschritt («MG_DB.NAME») im Bericht suchen und Quelle/Ziel zeigen
+async function showObject(name) {
+  const data = await loadRows(true);
+  const k = name.toLowerCase();
+  const r = data && data.rows.find((x) => (x.db + "." + x.name).toLowerCase() === k);
+  if (r) detail(r);
+  else { $("#detail").innerHTML = `<p class="muted">${esc(name)}: ${T().no_obj}</p>`; }
 }
 
 async function file(path) {
   const key = current.id + ":" + path;
   if (!(key in cache)) {
-    try { cache[key] = await api(`/api/jobs/${current.id}/datei?pfad=${encodeURIComponent(path)}`); } catch (e) { cache[key] = null; }
+    let v = null;
+    try { v = await api(`/api/jobs/${current.id}/datei?pfad=${encodeURIComponent(path)}`); } catch (e) { /* fehlt */ }
+    const running = current.job && (current.job.status === "läuft" || current.job.status === "wartet");
+    if (v !== null || !running) cache[key] = v; else return null;
   }
   return cache[key];
 }
@@ -651,8 +713,9 @@ const errText = (e) => (e ? (e.code ? `[${e.code}] ` : "") + e.message : "");
 const ARTEN = ["Tabelle", "View", "Procedure", "Function", "Trigger", "Synonym", "Sequence", "Skript"];
 
 // Alle Objekte eines Laufs mit Stand der Übersetzung, des Einspielens und des Objekttests
-async function loadRows() {
-  if (cache.rows) return cache.rows;
+async function loadRows(fresh) {
+  const running = current.job && (current.job.status === "läuft" || current.job.status === "wartet");
+  if (cache.rows && !(fresh && running)) return cache.rows;
   const b = await file("bericht.json");
   if (!b) return null;
   const run = (await file("einspielen.json")) || (await file("pruefung.json"));
@@ -693,8 +756,9 @@ async function loadRows() {
       const d = vp[key(r)];
       if (d) {
         const llm = d.origin === "llm";
-        r.dep = { state: d.note ? "skip" : !d.ok ? "bad" : llm ? "ok_llm" : "ok_rule", calls: d.llm_requests || 0, tries: d.attempts || 0,
-          err: d.note || errText(d.error) };
+        // Nur planen: nichts gesendet, also weder ok noch Fehler
+        r.dep = { state: run.dry_run || d.note ? "skip" : !d.ok ? "bad" : llm ? "ok_llm" : "ok_rule", calls: d.llm_requests || 0, tries: d.attempts || 0,
+          err: d.note || (run.dry_run ? T().ov.planned : errText(d.error)) };
         r.ziel = d.sql || r.ziel;
         if (d.error) r.gruende.unshift("Teradata: " + errText(d.error));
         if (d.note) r.gruende.unshift(d.note);
@@ -705,7 +769,7 @@ async function loadRows() {
         const bad = ss.find((s) => !s.ok);
         const sent = ss.some((s) => s.executed);
         // Fehler zuerst: ein gescheitertes DROP zählt, auch wenn CREATE danach nicht gesendet wurde
-        r.dep = { state: bad && bad.executed ? "bad" : !sent ? "skip" : bad ? "bad" : "ok_rule", calls: 0, tries: ss.length,
+        r.dep = { state: run.dry_run ? "skip" : bad && bad.executed ? "bad" : !sent ? "skip" : bad ? "bad" : "ok_rule", calls: 0, tries: ss.length,
           err: bad ? (bad.error ? errText(bad.error) : bad.lint.join("; ")) : "" };
         if (bad) r.gruende.unshift("Teradata: " + r.dep.err);
       }
@@ -761,9 +825,11 @@ async function renderOverall() {
   const line = (art) => `<tr class="${art ? "" : "sum"}"><td>${art ? esc(t.art[art] || art) : o.sum}</td>${cols.map(([c, , cls]) => cell(art, c, cls)).join("")}
     ${runCols.length ? runCols.map(([c, , cls]) => cell(art, c, cls)).join("") + calls(art) : ""}${testCols.map(([c, , cls]) => cell(art, c, cls)).join("")}</tr>`;
   const ab = (current.job.zusammenfassung || {}).lauf;
-  el.innerHTML = `${dry ? `<p class="box-warn">${o.planned}</p>` : ""}${ab && ab.abgebrochen ? `<p class="bad">${t.aborted}: ${esc(ab.abgebrochen)}</p>` : ""}<h3>${o.by_kind}</h3><div class="help">${o.click}</div>
+  const order = ((current.job.zusammenfassung || {})["übersetzung"] || {}).reihenfolge || [];
+  const chain = order.length > 1 ? `<h3>${t.lineage}</h3><div class="chain">${order.map((d, i) => `<span class="db" style="--h:${Math.round(275 - 90 * i / Math.max(1, order.length - 1))}">${esc(d)}</span>`).join(`<span class="arr">→</span>`)}</div>` : "";
+  el.innerHTML = `${dry ? `<p class="box-warn">${o.planned}</p>` : ""}${chain}${ab && ab.abgebrochen ? `<p class="bad">${t.aborted}: ${esc(ab.abgebrochen)}</p>` : ""}<h3>${o.by_kind}</h3><div class="help">${o.click}</div>
     <div class="scroll-x"><table class="ov"><thead>
-      <tr><th></th><th colspan="4" class="band">${o.trans}</th>${run ? `<th colspan="6" class="band">${o.deploy}</th>` : ""}${test ? `<th colspan="2" class="band">${o.test}</th>` : ""}</tr>
+      <tr><th></th><th colspan="4" class="band b-trans">${o.trans}</th>${run ? `<th colspan="6" class="band b-dep">${o.deploy}</th>` : ""}${test ? `<th colspan="2" class="band b-test">${o.test}</th>` : ""}</tr>
       <tr><th>${t.col.kind}</th>${cols.map(([, l]) => `<th class="num">${l}</th>`).join("")}${runCols.map(([, l]) => `<th class="num">${l}</th>`).join("")}${run ? `<th class="num">${o.calls}</th>` : ""}
       ${testCols.map(([, l]) => `<th class="num">${l}</th>`).join("")}</tr></thead>
     <tbody>${arten.map(line).join("")}${line("")}</tbody></table></div>
@@ -862,6 +928,7 @@ async function renderObjects() {
 
 function detail(r) {
   const t = T();
+  if (!$("#detail")) return;
   if (current.tab === "objekte") history.replaceState(null, "", `#lauf=${current.id}&tab=objekte&objekt=${encodeURIComponent(r.db + "." + r.name)}`);
   $("#detail").innerHTML = `<h3>${esc(t.art[r.art] || r.art)} ${esc(r.db)}.${esc(r.name)} <span class="st-${esc(r.status)}">${esc(stand(r.art, r.status))}</span>
       ${r.dep ? " · " + depText(r) : ""}</h3>
