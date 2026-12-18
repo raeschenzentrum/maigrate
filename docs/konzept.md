@@ -362,6 +362,15 @@ Ollama im Homelab, Modell `qwen4:35b-a3b-q8_0`. Grundlage ist ein Vergleich mit 
 
 Tabelleninhalte sieht das LLM nur mit `[llm] daten = true`. Standard ist `false`. Jeder Aufruf sagt, was er schickt: Code (Quell-SQL, Ziel-SQL, Fehlermeldungen, Objektnamen) oder Daten (Zeilen, Werte, Stichproben). Bei `false` lehnt mAIgrate jeden Aufruf mit Daten ab, bevor Cache oder Netz zum Zug kommen. Übersetzen und Reparieren schicken nur Code. Daten kämen erst mit Tests und Vergleich (T3, T4) oder dem Chat (C1).
 
+Fachliche Prüfung der LLM-Fassungen (U14). Teradata prüft beim Anlegen nur Syntax und Namen. Ob das LLM die Logik behalten hat, sieht Teradata nicht. Darum prüft mAIgrate jede eingespielte View und Procedure aus dem LLM zweimal, nur mit Code:
+
+| Prüfung | Was | Grenzen |
+|---|---|---|
+| Vergleich mit der Regel-Fassung | Spalten der View (Namen, Reihenfolge), verwendete Objekte, Text-Literale und Zahlen, Bausteine (Joins je Art, `WHERE`, `GROUP BY`, `HAVING`, `UNION` gegen `UNION ALL`, `EXCEPT`, `DISTINCT`, `EXISTS`). Zahlen in `CONVERT`, `DATEADD`, `DATEDIFF` usw. zählen nicht, das LLM muss sie umschreiben | Findet weggelassene oder geänderte Teile, nicht falsch umgeschriebene Ausdrücke |
+| Zweite Meinung des LLM | Quelle und Teradata-Fassung, Frage: gleiches Ergebnis? Antwort `GLEICH` oder je Abweichung eine Zeile | Kann sich irren; mit `[llm] review = false` abschaltbar. Ein Aufruf mehr je LLM-Objekt |
+
+Ein Befund heisst «von Hand prüfen», nicht «falsch». Das Objekt bleibt eingespielt. Befunde stehen im Bericht (`einspielen.md`), im Fortschritt und in der Oberfläche (Spalte «LLM: fachlich prüfen», Detail mit Liste). Beispiel: Eine LLM-Fassung mit `INNER JOIN` statt `LEFT JOIN` und ohne den Filter `Kunde <> 'Test'` meldet der Vergleich mit «Baustein LEFT JOIN fehlt» und «Literal 'Test' fehlt»; das LLM nennt dazu die falsche Monatsrechnung. Den Vergleich der Ergebnisse mit dem Altsystem bringen erst T2 bis T4.
+
 Test am 2026-12-16 mit einer kurzen T-SQL-Abfrage: Antwort nach rund 5 Sekunden. `ISNULL`, `+` und `GETDATE()` waren richtig übersetzt. Das Format für `CONVERT(…, 104)` war falsch (`'RRRR.MM.DD'` statt `'DD.MM.YYYY'`). Das zeigt: Was sich als Regel fassen lässt, gehört in die Regeln. Und jedes LLM-Ergebnis muss durch die Prüfung auf Teradata.
 
 Prompt-Aufbau je Objekt:

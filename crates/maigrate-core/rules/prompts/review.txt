@@ -1,0 +1,21 @@
+Compare two SQL statements. The first is the original Microsoft SQL Server (T-SQL) code.
+The second is the Teradata translation. It runs without syntax errors.
+
+Check only whether both return the same result: same columns in the same order, same rows
+(joins, join types, filters, grouping, UNION vs UNION ALL, DISTINCT), same values
+(calculations, rounding, NULL handling, string and date logic). Ignore names of databases,
+formatting, and syntax that only differs between the two systems.
+
+Answer in this form, without code and without explanation:
+- If they are equivalent: one line `GLEICH`
+- Otherwise one line per difference: `ABWEICHUNG: <what differs, short>`
+
+Original T-SQL:
+```sql
+{{source_sql}}
+```
+
+Teradata:
+```sql
+{{target_sql}}
+```

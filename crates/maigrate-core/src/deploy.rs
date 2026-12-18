@@ -77,6 +77,9 @@ pub struct ViewOutcome {
     pub llm_secs: f64,
     /// Aufrufe ans LLM für diese View (Übersetzung und Reparaturen).
     pub llm_requests: u32,
+    /// Fachliche Prüfung einer LLM-Fassung (U14): Befunde, leer = nichts aufgefallen.
+    /// `None`: nicht geprüft (Regel-Fassung oder nicht eingespielt).
+    pub review: Option<Vec<String>>,
 }
 
 /// Optionen für [`deploy`].
@@ -321,7 +324,44 @@ pub(crate) fn outcome_detail(o: &ViewOutcome) -> Option<String> {
     if o.llm_requests > 0 {
         d.push_str(&format!(", LLM {:.0} s", o.llm_secs));
     }
+    if let Some(b) = o.review.as_ref().filter(|b| !b.is_empty()) {
+        d.push_str(&format!(", fachlich prüfen: {}", b.join("; ")));
+    }
     Some(d)
+}
+
+/// Fachliche Prüfung einer eingespielten LLM-Fassung (U14): Vergleich mit der
+/// Regel-Fassung, dazu auf Wunsch ([llm] review) eine zweite Meinung des LLM.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn review_llm(
+    out: &mut ViewOutcome,
+    rule_sql: &str,
+    source_sql: &str,
+    view: bool,
+    tr: &Translation,
+    cfg: &Config,
+    llm: Option<&mut LlmClient>,
+    tk: &mut Tracker,
+    progress: &mut dyn Progress,
+) {
+    if !out.ok || out.origin != "llm" {
+        return;
+    }
+    let dbs: HashSet<String> = tr.databases.iter().map(|d| up(&d.name)).collect();
+    let mut b = crate::review::compare(rule_sql, &out.sql, &dbs, view);
+    if cfg.llm.review
+        && let Some(l) = llm
+    {
+        tk.working(progress, &out.object, "LLM prüft fachlich");
+        let t0 = std::time::Instant::now();
+        match l.review(source_sql, &out.sql) {
+            Ok(text) => b.extend(crate::review::parse_llm_review(&text)),
+            Err(e) => b.push(format!("LLM-Prüfung nicht möglich: {e}")),
+        }
+        out.llm_secs += t0.elapsed().as_secs_f64();
+        out.llm_requests += 1;
+    }
+    out.review = Some(b);
 }
 
 /// Datenbanken mit Owner: Name (gross) → Owner (gross).
@@ -1194,6 +1234,7 @@ fn deploy_views(
                 note: None,
                 llm_secs: 0.0,
                 llm_requests: 0,
+                review: None,
             };
             let blocked = if !v.missing.is_empty() {
                 Some(format!("Objekt fehlt im Bestand: {}", v.missing.join(", ")))
@@ -1301,6 +1342,17 @@ fn deploy_views(
             if out.ok {
                 ok_views.insert((up(&v.database), up(&v.name)));
             }
+            review_llm(
+                &mut out,
+                &v.sql,
+                &v.source_sql,
+                true,
+                tr,
+                cfg,
+                llm.as_deref_mut(),
+                &mut tk,
+                progress,
+            );
             rep.steps.push(Step {
                 object,
                 action: if out.attempts > 1 {

@@ -816,6 +816,36 @@ pub fn run_markdown(rep: &crate::deploy::RunReport) -> String {
         let secs: f64 = rep.procs.iter().map(|v| v.llm_secs).sum();
         let _ = writeln!(s, "\nLLM-Zeit für Procedures: {secs:.0} s\n");
     }
+    // U14: fachliche Prüfung der LLM-Fassungen
+    let reviewed: Vec<_> = rep
+        .views
+        .iter()
+        .chain(&rep.procs)
+        .filter(|v| v.review.is_some())
+        .collect();
+    if !reviewed.is_empty() {
+        let open: Vec<_> = reviewed
+            .iter()
+            .filter(|v| v.review.as_ref().is_some_and(|b| !b.is_empty()))
+            .collect();
+        let _ = writeln!(
+            s,
+            "## Fachliche Prüfung der LLM-Fassungen\n\nTeradata prüft nur Syntax und Namen. \
+             mAIgrate vergleicht jede LLM-Fassung mit der Regel-Fassung (Spalten, Objekte, \
+             Literale, Joins, Filter, UNION) und fragt das LLM ein zweites Mal. \
+             Geprüft: {}, ohne Befund: {}, fachlich prüfen: {}.\n",
+            reviewed.len(),
+            reviewed.len() - open.len(),
+            open.len()
+        );
+        for v in open {
+            let _ = writeln!(s, "- **{}**", v.object);
+            for b in v.review.as_ref().unwrap() {
+                let _ = writeln!(s, "  - {b}");
+            }
+        }
+        let _ = writeln!(s);
+    }
     let _ = writeln!(
         s,
         "## Alle Statements\n\n| Objekt | Aktion | Ergebnis |\n|---|---|---|"

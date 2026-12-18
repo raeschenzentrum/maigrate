@@ -137,6 +137,16 @@ impl LlmClient {
         self.complete(Inhalt::Code, &active().prompts.proc_system, &user)
     }
 
+    /// Fachliche Prüfung: Quelle und Teradata-Fassung, Antwort als Text (`GLEICH` oder
+    /// Zeilen `ABWEICHUNG: …`). Nur Code.
+    pub fn review(&mut self, source_sql: &str, target_sql: &str) -> Result<String> {
+        let user = fill(
+            &active().prompts.review,
+            &[("source_sql", source_sql), ("target_sql", target_sql)],
+        );
+        self.complete_raw(Inhalt::Code, "You review SQL translations.", &user, false)
+    }
+
     /// Freie Anfrage mit Inhaltsangabe, z. B. für Tests und Vergleich (T3/T4) oder den Chat.
     /// Mit `Inhalt::Daten` nur bei `[llm] daten = true`.
     pub fn ask(&mut self, inhalt: Inhalt, system: &str, user: &str) -> Result<String> {
@@ -144,6 +154,17 @@ impl LlmClient {
     }
 
     fn complete(&mut self, inhalt: Inhalt, system: &str, user: &str) -> Result<String> {
+        self.complete_raw(inhalt, system, user, true)
+    }
+
+    /// `sql`: Antwort auf den SQL-Block kürzen; sonst Text ohne Denkteil.
+    fn complete_raw(
+        &mut self,
+        inhalt: Inhalt,
+        system: &str,
+        user: &str,
+        sql: bool,
+    ) -> Result<String> {
         // Sperre vor Cache und Netz: auch eine gespeicherte Antwort zu Daten gibt es dann nicht.
         if inhalt == Inhalt::Daten && !self.cfg.daten {
             bail!(
@@ -168,6 +189,15 @@ impl LlmClient {
             other => bail!("[llm] api = \"{other}\" unbekannt (ollama oder openai)"),
         };
         self.calls += 1;
+        if !sql {
+            let t = match text.rfind("</think>") {
+                Some(i) => &text[i + 8..],
+                None => &text[..],
+            };
+            let t = t.trim().to_owned();
+            let _ = std::fs::write(&file, &t);
+            return Ok(t);
+        }
         let sql = extract_sql(&text);
         if sql.is_empty() {
             bail!(

@@ -10,6 +10,8 @@ const TEXT = {
     tbl_note: "Die Tabelle wird so angelegt. Das ist nicht ideal, aber kein Fehler und kein Abbruch.",
     why: { nopi: "NO PRIMARY INDEX ist Regel 3 für den Primary Index: kein Primary Key und kein Unique Index in der Quelle. Teradata verteilt die Zeilen dann ohne Schlüssel auf die AMPs. Laden geht schnell, Joins und Zugriffe über einen Schlüssel brauchen mehr Arbeit. Besser: einen fachlichen Schlüssel in maigrate.local.toml unter [primary_index] vorgeben, z. B. \"DB.TABELLE\" = [\"SPALTE\"].",
       filtered: "Teradata kennt keine Filtered Indexes, der Index fehlt deshalb. Die Tabelle funktioniert. Bei einem Unique-Index prüft Teradata die Eindeutigkeit nicht; das muss der Ladeprozess sicherstellen." },
+    rev_t: "Fachlich prüfen", rev_help: "Teradata prüft nur Syntax und Namen. mAIgrate hat die LLM-Fassung mit der Regel-Fassung verglichen (Spalten, Objekte, Literale, Joins, Filter, UNION) und das LLM ein zweites Mal gefragt. Ein Befund heisst: von Hand prüfen, nicht: falsch.",
+    rev_ok: "fachlich ohne Befund", rev_pill: "prüfen",
     live_t: "Jetzt", live_idle: "Wartet auf das nächste Objekt …", done_t: "Fertige Objekte", newest: "neueste zuerst",
     click_obj: "Objekt anklicken: Gründe, MS SQL und Teradata nebeneinander.", no_obj: "Für dieses Objekt gibt es noch keinen Code im Bericht.",
     lineage: "Reihenfolge der Datenbanken (Lineage, Quelle vor Ziel)", phase_c: "Abschnitt", st_err: "Fehler",
@@ -17,7 +19,7 @@ const TEXT = {
     grp: { all: "Alle", deploy: "Auf Teradata eingespielt", check: "Geprüft", test: "Objekttest", translate: "Nur übersetzt", plan: "Nur geplant" },
     line: { views: "Views", procs: "Proc.", rule: "über Regeln", ok: "ok", bad: "nicht ok", read: "gelesen", err: "Fehler", planned: "nichts gesendet" },
     ov: { by_kind: "Nach Objektart", total: "Gesamt", rule: "über Regeln", llm: "LLM nötig / Hinweis", miss: "Objekt fehlt / manuell",
-      run: "im Lauf", ok_rule: "ok über Regeln", ok_llm: "ok mit LLM", bad: "nicht ok", skip: "nicht gesendet", calls: "LLM-Aufrufe",
+      run: "im Lauf", ok_rule: "ok über Regeln", ok_llm: "ok mit LLM", rev: "LLM: fachlich prüfen", bad: "nicht ok", skip: "nicht gesendet", calls: "LLM-Aufrufe",
       t_ok: "Test ok", t_bad: "Test Fehler", sum: "Summe", trans: "Übersetzung", deploy: "Auf Teradata", test: "Objekttest",
       click: "Auf eine Zahl klicken: Die Objekte dahinter erscheinen gruppiert nach Grund. Gruppe anklicken für die Objekte, Objekt anklicken für den Code.",
       by: "gruppiert nach", g_missing: "fehlendem Objekt", g_reason: "Grund", g_err: "Fehler", g_db: "Datenbank", g_calls: "LLM-Aufrufen und Versuchen",
@@ -96,6 +98,8 @@ const TEXT = {
     tbl_note: "The table is created like this. Not ideal, but no error and no abort.",
     why: { nopi: "NO PRIMARY INDEX is rule 3 for the primary index: no primary key and no unique index in the source. Teradata then spreads the rows over the AMPs without a key. Loading is fast; joins and key lookups need more work. Better: set a business key in maigrate.local.toml under [primary_index], e.g. \"DB.TABLE\" = [\"COLUMN\"].",
       filtered: "Teradata has no filtered indexes, so the index is left out. The table works. For a unique index Teradata does not check uniqueness; the load process has to ensure it." },
+    rev_t: "Check the logic", rev_help: "Teradata only checks syntax and names. mAIgrate compared the LLM version with the rule version (columns, objects, literals, joins, filters, UNION) and asked the LLM a second time. A finding means: check by hand, not: wrong.",
+    rev_ok: "no findings", rev_pill: "check",
     live_t: "Now", live_idle: "Waiting for the next object …", done_t: "Finished objects", newest: "newest first",
     click_obj: "Click an object: reasons, MS SQL and Teradata side by side.", no_obj: "The report has no code for this object yet.",
     lineage: "Database order (lineage, source before target)", phase_c: "Section", st_err: "error",
@@ -103,7 +107,7 @@ const TEXT = {
     grp: { all: "All", deploy: "Deployed to Teradata", check: "Checked", test: "Object test", translate: "Translated only", plan: "Planned only" },
     line: { views: "views", procs: "procs", rule: "by rules", ok: "ok", bad: "not ok", read: "read", err: "errors", planned: "nothing sent" },
     ov: { by_kind: "By object kind", total: "Total", rule: "by rules", llm: "needs LLM / note", miss: "object missing / manual",
-      run: "in run", ok_rule: "ok by rules", ok_llm: "ok with LLM", bad: "not ok", skip: "not sent", calls: "LLM calls",
+      run: "in run", ok_rule: "ok by rules", ok_llm: "ok with LLM", rev: "LLM: check logic", bad: "not ok", skip: "not sent", calls: "LLM calls",
       t_ok: "test ok", t_bad: "test errors", sum: "Total", trans: "Translation", deploy: "On Teradata", test: "Object test",
       click: "Click a number: the objects behind it appear grouped by reason. Click a group for its objects, an object for its code.",
       by: "grouped by", g_missing: "missing object", g_reason: "reason", g_err: "error", g_db: "database", g_calls: "LLM calls and tries",
@@ -767,7 +771,7 @@ async function loadRows(fresh) {
       if (d) {
         const llm = d.origin === "llm";
         // Nur planen: nichts gesendet, also weder ok noch Fehler
-        r.dep = { state: run.dry_run || d.note ? "skip" : !d.ok ? "bad" : llm ? "ok_llm" : "ok_rule", calls: d.llm_requests || 0, tries: d.attempts || 0,
+        r.dep = { state: run.dry_run || d.note ? "skip" : !d.ok ? "bad" : llm ? "ok_llm" : "ok_rule", calls: d.llm_requests || 0, tries: d.attempts || 0, review: d.review || null,
           err: d.note || (run.dry_run ? T().ov.planned : errText(d.error)) };
         r.ziel = d.sql || r.ziel;
         if (d.error) r.gruende.unshift("Teradata: " + errText(d.error));
@@ -806,6 +810,7 @@ const CATS = {
   run: { f: (r) => !!r.dep, g: (r) => [r.db], by: "g_db" },
   ok_rule: { f: (r) => r.dep && r.dep.state === "ok_rule", g: (r) => [r.db], by: "g_db" },
   ok_llm: { f: (r) => r.dep && r.dep.state === "ok_llm", g: (r) => [T().ov.calls_n(r.dep.calls, r.dep.tries)], by: "g_calls" },
+  rev: { f: (r) => r.dep && r.dep.review && r.dep.review.length > 0, g: (r) => r.dep.review.map((b) => b.replace(/'[^']*'/g, "'…'").replace(/\b\w+\.\w+\b/g, "…").replace(/ \d+×/g, "")), by: "g_reason" },
   bad: { f: (r) => r.dep && r.dep.state === "bad", g: (r) => [errGroup(r.dep.err)], by: "g_err" },
   skip: { f: (r) => r.dep && r.dep.state === "skip", g: (r) => [r.dep.err || "–"], by: "g_reason" },
   t_ok: { f: (r) => r.test && r.test.ok, g: (r) => [r.db], by: "g_db" },
@@ -822,7 +827,7 @@ async function renderOverall() {
   const { rows, run, test, dry } = data;
   const arten = ARTEN.filter((a) => rows.some((r) => r.art === a)).concat([...new Set(rows.map((r) => r.art))].filter((a) => !ARTEN.includes(a)));
   const cols = [["total", o.total, ""], ["rule", o.rule, "st-Ok"], ["llm", o.llm, "st-Warnung"], ["miss", o.miss, "st-Manuell"]];
-  const runCols = run ? [["run", o.run, ""], ["ok_rule", o.ok_rule, "st-Ok"], ["ok_llm", o.ok_llm, "st-Ok"], ["bad", o.bad, "bad"], ["skip", o.skip, "muted"]] : [];
+  const runCols = run ? [["run", o.run, ""], ["ok_rule", o.ok_rule, "st-Ok"], ["ok_llm", o.ok_llm, "st-Ok"], ["rev", o.rev, "st-Hinweis"], ["bad", o.bad, "bad"], ["skip", o.skip, "muted"]] : [];
   const testCols = test ? [["t_ok", o.t_ok, "st-Ok"], ["t_bad", o.t_bad, "bad"]] : [];
   const cell = (art, c, cls) => {
     const n = rows.filter((r) => (!art || r.art === art) && CATS[c].f(r)).length;
@@ -857,7 +862,7 @@ async function renderOverall() {
 function drill(rows, art, c, grp) {
   const t = T(), o = t.ov, cat = CATS[c];
   const sel = rows.filter((r) => (!art || r.art === art) && cat.f(r));
-  const label = { total: o.total, rule: o.rule, llm: o.llm, miss: o.miss, run: o.run, ok_rule: o.ok_rule, ok_llm: o.ok_llm, bad: o.bad, skip: o.skip, t_ok: o.t_ok, t_bad: o.t_bad }[c];
+  const label = { total: o.total, rule: o.rule, llm: o.llm, miss: o.miss, run: o.run, ok_rule: o.ok_rule, ok_llm: o.ok_llm, rev: o.rev, bad: o.bad, skip: o.skip, t_ok: o.t_ok, t_bad: o.t_bad }[c];
   history.replaceState(null, "", `#lauf=${current.id}&tab=gesamt&art=${encodeURIComponent(art)}&c=${c}`);
   const groups = new Map();
   for (const r of sel) for (const g of new Set(cat.g(r))) { if (!groups.has(g)) groups.set(g, []); groups.get(g).push(r); }
@@ -897,7 +902,7 @@ function objTable(list, rows) {
 function depText(r) {
   if (!r.dep) return "";
   const o = T().ov;
-  return { ok_rule: `<span class="st-Ok">${o.ok_rule}</span>`, ok_llm: `<span class="st-Ok">${o.ok_llm}</span> <small class="muted">${r.dep.calls}×</small>`,
+  return { ok_rule: `<span class="st-Ok">${o.ok_rule}</span>`, ok_llm: `<span class="st-Ok">${o.ok_llm}</span> <small class="muted">${r.dep.calls}×</small>${r.dep.review && r.dep.review.length ? ` <span class="pill rev">${T().rev_pill}</span>` : ""}`,
     bad: `<span class="bad">${o.bad}</span>`, skip: `<span class="muted">${o.skip}</span>` }[r.dep.state];
 }
 
@@ -948,6 +953,8 @@ function detail(r) {
     ${r.art === "Tabelle" && r.status === "Warnung" ? `<div class="box-info"><b>${t.tbl_note}</b>
       ${r.gruende.some((g) => /NO PRIMARY INDEX/.test(g)) ? `<p>${esc(t.why.nopi)}</p>` : ""}
       ${r.gruende.some((g) => /Filtered Index/.test(g)) ? `<p>${esc(t.why.filtered)}</p>` : ""}</div>` : ""}
+    ${r.dep && r.dep.review ? (r.dep.review.length ? `<div class="box-info"><b>${t.rev_t}</b><ul>${r.dep.review.map((b) => `<li>${esc(b)}</li>`).join("")}</ul><p class="muted">${esc(t.rev_help)}</p></div>`
+      : `<p class="st-Ok">${t.rev_ok}</p>`) : ""}
     <div class="${r.quelle ? "split" : ""}">${r.quelle ? `<div><b>MS SQL</b><pre class="code">${esc(r.quelle)}</pre></div>` : ""}
       <div><b>Teradata</b><pre class="code">${esc(r.ziel || t.no_sql)}</pre></div></div>`;
   $("#detail").scrollIntoView({ behavior: "smooth", block: "start" });

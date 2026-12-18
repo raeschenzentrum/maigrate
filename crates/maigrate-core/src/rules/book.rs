@@ -42,6 +42,10 @@ pub const BUILTIN: &[(&str, &str)] = &[
         "prompts/proc_repair.txt",
         include_str!("../../rules/prompts/proc_repair.txt"),
     ),
+    (
+        "prompts/review.txt",
+        include_str!("../../rules/prompts/review.txt"),
+    ),
 ];
 
 fn builtin(name: &str) -> &'static str {
@@ -192,6 +196,8 @@ pub struct Prompts {
     pub proc_system: String,
     pub proc_translate: String,
     pub proc_repair: String,
+    /// Fachliche Prüfung einer LLM-Fassung gegen die Quelle (U14).
+    pub review: String,
 }
 
 /// Das geladene Regelwerk.
@@ -258,6 +264,7 @@ impl RuleBook {
             proc_system: prompt("prompts/proc_system.txt", &mut used)?,
             proc_translate: prompt("prompts/proc_translate.txt", &mut used)?,
             proc_repair: prompt("prompts/proc_repair.txt", &mut used)?,
+            review: prompt("prompts/review.txt", &mut used)?,
         };
         let source = match (dir, used.is_empty()) {
             (Some(d), false) => format!("{} ({}), Rest eingebaut", d.display(), used.join(", ")),

@@ -164,6 +164,7 @@ pub fn deploy_procs(
                 note: None,
                 llm_secs: 0.0,
                 llm_requests: 0,
+                review: None,
             };
             let blocked = if !v.missing.is_empty() {
                 Some(format!("Objekt fehlt im Bestand: {}", v.missing.join(", ")))
@@ -277,6 +278,17 @@ pub fn deploy_procs(
             if out.ok {
                 ok_procs.insert((up(&v.database), up(&v.name)));
             }
+            crate::deploy::review_llm(
+                &mut out,
+                &v.sql,
+                &v.source_sql,
+                false,
+                tr,
+                cfg,
+                llm.as_deref_mut(),
+                &mut tk,
+                progress,
+            );
             rep.steps.push(Step {
                 object,
                 action: if out.attempts > 1 {

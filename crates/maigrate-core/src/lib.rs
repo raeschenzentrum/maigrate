@@ -18,6 +18,7 @@ pub mod parse;
 pub mod pipeline;
 pub mod progress;
 pub mod report;
+pub mod review;
 pub mod rules;
 pub mod runner;
 pub mod source;

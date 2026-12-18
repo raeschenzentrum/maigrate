@@ -172,6 +172,9 @@ pub struct Llm {
     /// Darf das LLM Tabelleninhalte sehen (Tests, Vergleich, Chat)? Standard `false`:
     /// dann sperrt mAIgrate jeden solchen Aufruf. Code (DDL, Views, Procedures) geht immer.
     pub daten: bool,
+    /// LLM-Fassungen von Views und Procedures nach dem Einspielen ein zweites Mal ans LLM
+    /// geben: Ist sie fachlich gleich wie die Quelle? (U14). Nur Code. Standard `true`.
+    pub review: bool,
 }
 
 impl Default for Llm {
@@ -189,6 +192,7 @@ impl Default for Llm {
             max_repairs: 2,
             cache_dir: "target/llm-cache".into(),
             daten: false,
+            review: true,
         }
     }
 }

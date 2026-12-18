@@ -243,3 +243,7 @@ table.ov th.b-test { color: var(--orange); border-bottom-color: var(--orange); }
 .cell.st-Hinweis { background: var(--accent-soft); }
 .box-info { border: 1px solid var(--accent); background: var(--accent-soft); border-radius: 8px; padding: 10px 12px; margin: 8px 0 12px; }
 .box-info p { margin: 6px 0 0; }
+
+/* U14: LLM-Fassung fachlich prüfen */
+.pill.rev { background: var(--accent-soft); color: var(--accent); }
+.box-info ul { margin: 6px 0 0 18px; padding: 0; }
