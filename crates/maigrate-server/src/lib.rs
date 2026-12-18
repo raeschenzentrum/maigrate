@@ -388,7 +388,9 @@ fn respond_text(req: Request, code: u16, ctype: &str, body: Vec<u8>) -> Result<(
     req.respond(
         Response::from_data(body)
             .with_status_code(code)
-            .with_header(header("Content-Type", ctype)),
+            .with_header(header("Content-Type", ctype))
+            // Oberfläche nach jedem Update neu laden, nicht aus dem Browser-Cache
+            .with_header(header("Cache-Control", "no-cache")),
     )?;
     Ok(())
 }
