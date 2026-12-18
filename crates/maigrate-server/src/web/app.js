@@ -6,6 +6,17 @@
 const TEXT = {
   de: {
     nav_runs: "Läufe", nav_settings: "Einstellungen",
+    nav_start: "Neuer Lauf", nav_results: "Ergebnisse",
+    active_t: "Laufende und wartende Läufe", no_active: "Gerade läuft nichts.", recent: "Zuletzt fertig", to_results: "Alle Ergebnisse ansehen",
+    grp: { all: "Alle", deploy: "Auf Teradata eingespielt", check: "Geprüft", test: "Objekttest", translate: "Nur übersetzt", plan: "Nur geplant" },
+    line: { views: "Views", procs: "Proc.", rule: "über Regeln", ok: "ok", bad: "nicht ok", read: "gelesen", err: "Fehler", planned: "nichts gesendet" },
+    ov: { by_kind: "Nach Objektart", total: "Gesamt", rule: "über Regeln", llm: "LLM nötig / Warnung", miss: "Objekt fehlt / manuell",
+      run: "im Lauf", ok_rule: "ok über Regeln", ok_llm: "ok mit LLM", bad: "nicht ok", skip: "nicht gesendet", calls: "LLM-Aufrufe",
+      t_ok: "Test ok", t_bad: "Test Fehler", sum: "Summe", trans: "Übersetzung", deploy: "Auf Teradata", test: "Objekttest",
+      click: "Auf eine Zahl klicken: Die Objekte dahinter erscheinen gruppiert nach Grund. Gruppe anklicken für die Objekte, Objekt anklicken für den Code.",
+      by: "gruppiert nach", g_missing: "fehlendem Objekt", g_reason: "Grund", g_err: "Fehler", g_db: "Datenbank", g_calls: "LLM-Aufrufen und Versuchen",
+      all_objs: "alle Objekte zeigen", objs: "Objekte", planned: "Nur geplant: Nichts wurde an Teradata gesendet.",
+      calls_n: (n, a) => `${n} LLM-Aufrufe, ${a} Versuche auf Teradata`, none: "keine" },
     connected: "verbunden", offline: "Dienst nicht erreichbar",
     new_run: "Neuer Lauf",
     s1: "Quelle", s1_help: "Zip-Datei mit den exportierten MS-SQL-Skripten.",
@@ -39,7 +50,7 @@ const TEXT = {
     welcome: ["Links eine Quelle wählen oder eine Zip-Datei hochladen.", "Optional Ordner abwählen, die nicht dazugehören.",
       "«Übersetzen» starten. Der Bericht zeigt, was über Regeln geht, was das LLM braucht und welche Objekte fehlen.",
       "Danach «Einspielen» mit einer Stichprobe und den «Objekttest»."],
-    tabs: { fortschritt: "Fortschritt", uebersicht: "Übersicht", objekte: "Objekte", lauf: "Einspielen / Prüfung", objekttest: "Objekttest", dateien: "Dateien" },
+    tabs: { gesamt: "Gesamtansicht", objekte: "Objekte", lauf: "Statements", objekttest: "Objekttest", bericht: "Bericht", fortschritt: "Fortschritt", dateien: "Dateien" },
     created: "erstellt", duration: "Dauer", cancel: "abbrechen",
     status: { wartet: "wartet", "läuft": "läuft", fertig: "fertig", Fehler: "Fehler", abgebrochen: "abgebrochen" },
     waiting: "wartet auf frühere Läufe", no_phases: "Übersetzen meldet nur das Ende.", messages: "Meldungen",
@@ -75,6 +86,17 @@ const TEXT = {
   },
   en: {
     nav_runs: "Runs", nav_settings: "Settings",
+    nav_start: "New run", nav_results: "Results",
+    active_t: "Running and queued runs", no_active: "Nothing is running.", recent: "Recently finished", to_results: "See all results",
+    grp: { all: "All", deploy: "Deployed to Teradata", check: "Checked", test: "Object test", translate: "Translated only", plan: "Planned only" },
+    line: { views: "views", procs: "procs", rule: "by rules", ok: "ok", bad: "not ok", read: "read", err: "errors", planned: "nothing sent" },
+    ov: { by_kind: "By object kind", total: "Total", rule: "by rules", llm: "needs LLM / warning", miss: "object missing / manual",
+      run: "in run", ok_rule: "ok by rules", ok_llm: "ok with LLM", bad: "not ok", skip: "not sent", calls: "LLM calls",
+      t_ok: "test ok", t_bad: "test errors", sum: "Total", trans: "Translation", deploy: "On Teradata", test: "Object test",
+      click: "Click a number: the objects behind it appear grouped by reason. Click a group for its objects, an object for its code.",
+      by: "grouped by", g_missing: "missing object", g_reason: "reason", g_err: "error", g_db: "database", g_calls: "LLM calls and tries",
+      all_objs: "show all objects", objs: "objects", planned: "Planned only: nothing was sent to Teradata.",
+      calls_n: (n, a) => `${n} LLM calls, ${a} tries on Teradata`, none: "none" },
     connected: "connected", offline: "Service not reachable",
     new_run: "New run",
     s1: "Source", s1_help: "Zip file with the exported MS SQL scripts.",
@@ -108,7 +130,7 @@ const TEXT = {
     welcome: ["Choose a source on the left or upload a zip file.", "Optionally untick folders that do not belong.",
       "Start “Translate”. The report shows what works by rules, what needs the LLM and which objects are missing.",
       "Then “Deploy” with a sample and the “Object test”."],
-    tabs: { fortschritt: "Progress", uebersicht: "Summary", objekte: "Objects", lauf: "Deploy / Check", objekttest: "Object test", dateien: "Files" },
+    tabs: { gesamt: "Overview", objekte: "Objects", lauf: "Statements", objekttest: "Object test", bericht: "Report", fortschritt: "Progress", dateien: "Files" },
     created: "created", duration: "duration", cancel: "cancel",
     status: { wartet: "waiting", "läuft": "running", fertig: "done", Fehler: "error", abgebrochen: "cancelled" },
     waiting: "waiting for earlier runs", no_phases: "Translate only reports the end.", messages: "Messages",
@@ -197,23 +219,45 @@ const api = async (path, opts = {}, retry = true) => {
   return body;
 };
 
-let info = null, jobs = [], current = null, cache = {}, view = "laeufe";
+let info = null, jobs = [], current = null, cache = {}, view = "start", group = "all";
 let wantObjekt = new URLSearchParams(location.hash.slice(1)).get("objekt");
 const form = { quelle: localStorage.getItem("quelle") || "", scope: "whole", tree: [], off: new Set(), open: new Set(), kind: "translate" };
 
 // ---------------------------------------------------------------- Rahmen
 
+// Ansichten: «Neuer Lauf» (Formular, laufende Läufe), «Ergebnisse» (Läufe nach Art, ein Lauf im Detail), «Einstellungen»
 function shell() {
-  $("#nav-laeufe").textContent = T().nav_runs;
-  $("#nav-einstellungen").textContent = T().nav_settings;
+  const t = T();
+  $("#nav-start").textContent = t.nav_start;
+  $("#nav-ergebnisse").textContent = t.nav_results;
+  $("#nav-einstellungen").textContent = t.nav_settings;
   $$("nav button").forEach((b) => b.classList.toggle("on", b.dataset.view === view));
   document.documentElement.lang = lang;
   if (view === "einstellungen") return renderSettings();
-  $("#app").innerHTML = `<div class="layout"><aside><section class="card" id="formcard"></section>
-    <section class="card"><h2>${T().runs}</h2><ul id="jobs" class="jobs"></ul></section></aside><main id="main"></main></div>`;
-  renderForm();
+  if (view === "start") {
+    if (current && current.timer) clearTimeout(current.timer);
+    history.replaceState(null, "", "#");
+    $("#app").innerHTML = `<div class="layout start"><section class="card" id="formcard"></section>
+      <div class="side"><section class="card"><h2>${t.active_t}</h2><ul id="active" class="jobs"></ul></section>
+      <section class="card"><h2>${t.recent}</h2><ul id="recent" class="jobs"></ul>
+        <button class="link" id="to-res" type="button">${t.to_results} →</button></section>
+      <section class="card welcome"><h2>${t.welcome_t}</h2><ol>${t.welcome.map((w) => `<li>${esc(w)}</li>`).join("")}</ol></section></div></div>`;
+    $("#to-res").onclick = () => go("ergebnisse");
+    renderForm();
+    renderJobs();
+    return;
+  }
+  $("#app").innerHTML = `<div class="layout"><aside><section class="card"><h2>${t.nav_results}</h2>
+      <div class="chips" id="chips"></div><div id="jobs"></div></section></aside><main id="main"></main></div>`;
   renderJobs();
-  if (current) openJob(current.id, current.tab); else renderWelcome();
+  const id = current ? current.id : (jobs.find((j) => j.status === "fertig") || jobs[0] || {}).id;
+  if (id) openJob(id, current && current.tab); else $("#main").innerHTML = `<div class="card"><p class="muted">${t.no_runs}</p></div>`;
+}
+
+function go(v, id, tab) {
+  view = v;
+  if (id) current = { id, tab, events: [] };
+  shell();
 }
 
 async function loadInfo() {
@@ -221,10 +265,6 @@ async function loadInfo() {
     info = await api("/api/info");
     $("#conn").innerHTML = `<span class="dot ok"></span>${T().connected} · ${esc(info.praefix || "")} · ${esc(info.llm || "LLM " + T().off)}`;
   } catch (e) { $("#conn").innerHTML = `<span class="dot bad"></span>${T().offline}`; }
-}
-
-function renderWelcome() {
-  $("#main").innerHTML = `<div class="card welcome"><h2>${T().welcome_t}</h2><ol>${T().welcome.map((w) => `<li>${esc(w)}</li>`).join("")}</ol></div>`;
 }
 
 // ---------------------------------------------------------------- Formular
@@ -412,7 +452,7 @@ async function submit() {
   try {
     const r = await api("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req) });
     await loadJobs();
-    openJob(r.id);
+    go("ergebnisse", r.id, "fortschritt");
   } catch (e) { $("#form-msg").textContent = e.message; }
 }
 
@@ -423,35 +463,91 @@ async function loadJobs() {
   renderJobs();
 }
 
+// Gruppe eines Laufs: Was ist wirklich bis Teradata gekommen?
+const groupOf = (j) => {
+  const k = j.request.kind;
+  if (k === "deploy") return j.request.deploy.dry_run ? "plan" : "deploy";
+  return k;
+};
+const GROUPS = ["deploy", "check", "test", "translate", "plan"];
+
+// Eine Zeile Ergebnis je Lauf
+function resultLine(j) {
+  const l = T().line, z = j.zusammenfassung || {};
+  if (j.status !== "fertig") return "";
+  const u = z["übersetzung"];
+  if (groupOf(j) === "plan") return l.planned;
+  if (z.lauf) {
+    const r = z.lauf, p = [];
+    if (r.views) p.push(`${r.views_ok}/${r.views} ${l.views} ${l.ok}`);
+    if (r.procs) p.push(`${r.procs_ok}/${r.procs} ${l.procs} ${l.ok}`);
+    if (!p.length) p.push(`${r.ok} ${l.ok}`);
+    if (r.fehler) p.push(`<span class="bad">${r.fehler} ${l.bad}</span>`);
+    return p.join(" · ");
+  }
+  if (z.test) return `${z.test.gelesen} ${l.read} · <span class="${z.test.fehler ? "bad" : "st-Ok"}">${z.test.fehler} ${l.err}</span>`;
+  if (u) return `${u.views.regel}/${u.views.gesamt} ${l.views} · ${u.procedures.regel}/${u.procedures.gesamt} ${l.procs} ${l.rule}`;
+  return "";
+}
+
+function jobItem(j) {
+  const t = T();
+  const q = j.request.quelle.split("/").filter(Boolean).pop();
+  const scope = j.request.nur.length || j.request.ohne.length ? " · " + (lang === "de" ? "Teil" : "part") : "";
+  const res = resultLine(j);
+  return `<li data-id="${j.id}" class="${current && current.id === j.id && view === "ergebnisse" ? "sel" : ""}">
+    <div class="t"><b>#${j.id} ${t["k_" + j.request.kind] || esc(j.request.kind)}</b>
+    <span class="badge s-${esc(j.status)}">${esc(t.status[j.status] || j.status)}${j.position != null ? " (" + (j.position + 1) + ")" : ""}</span></div>
+    ${res ? `<div class="r">${res}</div>` : ""}
+    <div class="q" title="${esc(j.request.quelle)}">${esc(q)}${scope} · ${esc(zeit(j.erstellt))} · ${esc(dauer(j.gestartet, j.beendet))}</div></li>`;
+}
+
 function renderJobs() {
+  const t = T();
+  const wire = (el) => $$("li[data-id]", el).forEach((li) => li.onclick = () => {
+    const id = Number(li.dataset.id);
+    if (view === "ergebnisse") openJob(id); else go("ergebnisse", id);
+  });
+  if (view === "start") {
+    const act = jobs.filter((j) => j.status === "läuft" || j.status === "wartet");
+    const a = $("#active"), r = $("#recent");
+    if (!a) return;
+    a.innerHTML = act.map(jobItem).join("") || `<li class="muted">${t.no_active}</li>`;
+    r.innerHTML = jobs.filter((j) => !act.includes(j)).slice(0, 5).map(jobItem).join("") || `<li class="muted">${t.no_runs}</li>`;
+    wire(a); wire(r);
+    return;
+  }
   const el = $("#jobs");
   if (!el) return;
-  const t = T();
-  el.innerHTML = jobs.map((j) => {
-    const q = j.request.quelle.split("/").filter(Boolean).pop();
-    const scope = j.request.nur.length || j.request.ohne.length ? " · " + (lang === "de" ? "Teil" : "part") : "";
-    return `<li data-id="${j.id}" class="${current && current.id === j.id ? "sel" : ""}">
-      <div class="t"><b>#${j.id} ${t["k_" + j.request.kind] || esc(j.request.kind)}</b>
-      <span class="badge s-${esc(j.status)}">${esc(t.status[j.status] || j.status)}${j.position != null ? " (" + (j.position + 1) + ")" : ""}</span></div>
-      <div class="q" title="${esc(j.request.quelle)}">${esc(q)}${scope} · ${esc(dauer(j.gestartet, j.beendet))}</div></li>`;
-  }).join("") || `<li class="muted">${t.no_runs}</li>`;
-  $$("#jobs li[data-id]").forEach((li) => li.onclick = () => openJob(Number(li.dataset.id)));
+  const n = (g) => jobs.filter((j) => g === "all" || groupOf(j) === g).length;
+  $("#chips").innerHTML = ["all", ...GROUPS].filter((g) => g === "all" || n(g))
+    .map((g) => `<button class="${group === g ? "on" : ""}" data-g="${g}" type="button">${t.grp[g]} <small>${n(g)}</small></button>`).join("");
+  $$("#chips button").forEach((b) => b.onclick = () => { group = b.dataset.g; renderJobs(); });
+  const list = (g) => jobs.filter((j) => groupOf(j) === g);
+  const gs = group === "all" ? GROUPS : [group];
+  el.innerHTML = gs.filter((g) => list(g).length).map((g) => `<h4 class="grp-h g-${g}">${t.grp[g]}</h4><ul class="jobs">${list(g).map(jobItem).join("")}</ul>`).join("")
+    || `<p class="muted">${t.no_runs}</p>`;
+  wire(el);
 }
 
 // ---------------------------------------------------------------- Ein Lauf
 
-const TABS = ["fortschritt", "uebersicht", "objekte", "lauf", "objekttest", "dateien"];
+const TABS = ["gesamt", "objekte", "lauf", "objekttest", "bericht", "fortschritt", "dateien"];
+const tabsFor = (j) => TABS.filter((k) => (k !== "lauf" || ["deploy", "check"].includes(j.request.kind)) && (k !== "objekttest" || j.request.kind === "test"));
 
 async function openJob(id, tab) {
   if (current && current.timer) clearTimeout(current.timer);
-  current = { id, events: [], tab: tab || "fortschritt", job: null };
+  current = { id, events: [], tab, job: null };
   cache = {};
   $$("#jobs li").forEach((li) => li.classList.toggle("sel", Number(li.dataset.id) === id));
-  $("#main").innerHTML = `<div class="card"><div id="jobhead"></div>
-    <div class="tabs">${TABS.map((k) => `<button data-tab="${k}">${T().tabs[k]}</button>`).join("")}</div>
-    <div id="tab"></div></div>`;
-  $$(".tabs button").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
+  $("#main").innerHTML = `<div class="card"><div id="jobhead"></div><div class="tabs" id="tabs"></div><div id="tab"></div></div>`;
   await poll();
+  if (!current.job) return;
+  const running = current.job.status === "läuft" || current.job.status === "wartet";
+  const ok = tabsFor(current.job);
+  if (!current.tab || !ok.includes(current.tab)) current.tab = running ? "fortschritt" : "gesamt";
+  $("#tabs").innerHTML = ok.map((k) => `<button data-tab="${k}">${T().tabs[k]}</button>`).join("");
+  $$("#tabs button").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
   showTab(current.tab);
 }
 
@@ -460,14 +556,14 @@ async function poll() {
   const id = current.id;
   let j;
   try { j = await api(`/api/jobs/${id}?from=${current.events.length}`); } catch (e) { return; }
-  if (!current || current.id !== id) return;
+  if (!current || current.id !== id || view !== "ergebnisse") return;
   current.events.push(...j.events);
   const was = current.job && (current.job.status === "läuft" || current.job.status === "wartet");
   current.job = j;
   renderHead();
   if (current.tab === "fortschritt") renderProgress();
   const running = j.status === "läuft" || j.status === "wartet";
-  if (was && !running) { cache = {}; loadJobs(); if (current.tab !== "fortschritt") showTab(current.tab); }
+  if (was && !running) { cache = {}; loadJobs(); openJob(id, "gesamt"); return; }
   if (running) current.timer = setTimeout(poll, 1000);
 }
 
@@ -498,9 +594,9 @@ function renderHead() {
 function showTab(k) {
   current.tab = k;
   history.replaceState(null, "", `#lauf=${current.id}&tab=${k}`);
-  $$(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === k));
-  ({ fortschritt: renderProgress, uebersicht: renderSummary, objekte: renderObjects, lauf: renderRun,
-     objekttest: renderTest, dateien: renderFiles })[k]();
+  $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === k));
+  ({ gesamt: renderOverall, objekte: renderObjects, lauf: renderRun, objekttest: renderTest, bericht: renderReport,
+     fortschritt: renderProgress, dateien: renderFiles })[k]();
 }
 
 function renderProgress() {
@@ -537,25 +633,10 @@ async function file(path) {
 }
 const kpi = (n, l, cls = "") => `<div class="kpi"><div class="n ${cls}">${n ?? "–"}</div><div class="l">${l}</div></div>`;
 
-async function renderSummary() {
-  const t = T(), k = t.kp, el = $("#tab");
-  const z = current.job.zusammenfassung || {};
-  const u = z["übersetzung"];
-  let h = "";
-  if (u) h += `<h3>${t.translation}</h3><div class="kpis">${kpi(u.dateien, k.files)}${kpi(u.datenbanken, k.dbs)}${kpi(u.tabellen, k.tables)}
-    ${kpi(u.views.gesamt, k.views)}${kpi(u.views.regel, k.v_rule, "st-Ok")}${kpi(u.views.llm, k.v_llm, "st-Warnung")}${kpi(u.views.fehlt, k.v_miss, "st-Manuell")}
-    ${kpi(u.procedures.gesamt, k.procs)}${kpi(u.procedures.regel, k.p_rule, "st-Ok")}${kpi(u.procedures.llm, k.p_llm, "st-Warnung")}${kpi(u.procedures.fehlt, k.p_miss, "st-Manuell")}
-    ${kpi(u.objekte, k.objs)}${kpi(u.skripte.gesamt, k.scripts)}${kpi(u.skripte.regel + " / " + u.skripte.batches, k.batches)}</div>`;
-  if (z.lauf) {
-    const l = z.lauf;
-    h += `<h3>${current.job.request.kind === "check" ? t.check_t : t.deploy_t}</h3><div class="kpis">${kpi(l.ok, k.st_ok, "st-Ok")}${kpi(l.fehler, k.st_bad, l.fehler ? "bad" : "")}
-      ${l.views != null ? kpi(l.views_ok + " / " + l.views, k.v_dep) : ""}${l.procs != null ? kpi(l.procs_ok + " / " + l.procs, k.p_dep) : ""}
-      ${l.llm_aufrufe != null ? kpi(l.llm_aufrufe, k.llm) : ""}</div>${l.abgebrochen ? `<p class="bad">${t.aborted}: ${esc(l.abgebrochen)}</p>` : ""}`;
-  }
-  if (z.test) h += `<h3>${t.test_t}</h3><div class="kpis">${kpi(z.test.views, k.t_views)}${kpi(z.test.vorhanden, k.t_there)}${kpi(z.test.gelesen, k.t_read)}${kpi(z.test.fehler, k.t_err, z.test.fehler ? "bad" : "st-Ok")}</div>`;
+async function renderReport() {
+  const t = T(), el = $("#tab");
   const md = await file("bericht.md");
-  if (md) h += `<h3>${t.report}</h3><pre class="code">${esc(md)}</pre>`;
-  el.innerHTML = h || `<p class="muted">${t.nothing}</p>`;
+  el.innerHTML = md ? `<pre class="code tall">${esc(md)}</pre>` : `<p class="muted">${t.no_report}</p>`;
 }
 
 const stand = (art, s) => {
@@ -566,62 +647,211 @@ const stand = (art, s) => {
   return t.st_other[s] || s;
 };
 
-function rowsFromReport(b, run) {
-  const rows = [], deployed = {};
-  if (run) for (const o of [...(run.views || []), ...(run.procs || [])]) deployed[o.database + "." + o.name] = o;
-  for (const t of b.tables || []) rows.push({ art: "Tabelle", db: t.database, name: t.name, status: t.status,
+const errText = (e) => (e ? (e.code ? `[${e.code}] ` : "") + e.message : "");
+const ARTEN = ["Tabelle", "View", "Procedure", "Function", "Trigger", "Synonym", "Sequence", "Skript"];
+
+// Alle Objekte eines Laufs mit Stand der Übersetzung, des Einspielens und des Objekttests
+async function loadRows() {
+  if (cache.rows) return cache.rows;
+  const b = await file("bericht.json");
+  if (!b) return null;
+  const run = (await file("einspielen.json")) || (await file("pruefung.json"));
+  const test = await file("objekttest.json");
+  const rows = [];
+  const add = (r) => rows.push(Object.assign({ missing: [], llm: [], manual: [], dep: null, test: null }, r));
+  for (const t of b.tables || []) add({ art: "Tabelle", db: t.database, name: t.name, status: t.status,
+    manual: (t.messages || []).filter((m) => m.level !== "Info").map((m) => m.text),
     gruende: (t.messages || []).map((m) => m.text).concat(t.deferred || []), ziel: t.ddl, quelle: null, loc: t.loc });
-  for (const v of b.views || []) rows.push({ art: "View", db: v.database, name: v.name, status: v.status,
+  for (const v of b.views || []) add({ art: "View", db: v.database, name: v.name, status: v.status, missing: v.missing, llm: v.llm_reasons,
     gruende: [...v.llm_reasons.map((r) => "LLM: " + r), ...v.missing.map((m) => "fehlt: " + m)], ziel: v.sql, quelle: v.source_sql, loc: v.loc });
-  for (const p of b.procs || []) rows.push({ art: "Procedure", db: p.database, name: p.name, status: p.status,
+  for (const p of b.procs || []) add({ art: "Procedure", db: p.database, name: p.name, status: p.status, missing: p.missing, llm: p.llm_reasons,
     gruende: [...p.llm_reasons.map((r) => "LLM: " + r), ...p.missing.map((m) => "fehlt: " + m), ...p.notes.map((n) => "Hinweis: " + n)], ziel: p.sql, quelle: p.source_sql, loc: p.loc });
-  for (const o of b.objects || []) rows.push({ art: o.kind, db: o.database, name: o.name, status: o.status,
+  for (const o of b.objects || []) add({ art: o.kind, db: o.database, name: o.name, status: o.status, missing: o.missing, llm: o.llm_reasons, manual: o.manual,
     gruende: [...o.manual, ...o.missing.map((m) => "fehlt: " + m), ...o.llm_reasons.map((r) => "offen: " + r), ...o.notes.map((n) => "Hinweis: " + n)],
     ziel: o.sql.join(";\n\n"), quelle: o.source_sql, loc: o.loc });
   for (const s of b.scripts || []) {
-    const g = [];
-    s.batches.forEach((x) => { x.missing.forEach((m) => g.push(`Zeile ${x.loc.line} fehlt: ${m}`)); x.llm_reasons.forEach((r) => g.push(`Zeile ${x.loc.line} offen: ${r}`)); });
-    rows.push({ art: "Skript", db: s.database, name: s.file.split("/").pop(), status: s.status, gruende: g,
+    const g = [], miss = new Set(), llm = new Set();
+    s.batches.forEach((x) => {
+      x.missing.forEach((m) => { miss.add(m); g.push(`Zeile ${x.loc.line} fehlt: ${m}`); });
+      x.llm_reasons.forEach((r) => { llm.add(r); g.push(`Zeile ${x.loc.line} offen: ${r}`); });
+    });
+    add({ art: "Skript", db: s.database, name: s.file.split("/").pop(), status: s.status, gruende: g, missing: [...miss], llm: [...llm],
       ziel: s.batches.map((x) => `-- Batch ab Zeile ${x.loc.line}${x.mode === "procedure" ? " (temporäre Procedure)" : ""}\n` + x.sql.join("\n")).join("\n\n"),
       quelle: null, loc: { file: s.file, line: 1 } });
   }
-  for (const r of rows) {
-    const d = deployed[r.db + "." + r.name];
-    if (d) {
-      r.eingespielt = d.ok ? (d.origin === "llm" ? "ok (LLM)" : "ok") : (d.note ? T().kp.skipped : T().col.error);
-      r.dep_ok = d.ok; r.ziel = d.sql || r.ziel;
-      if (d.error) r.gruende.unshift("Teradata: " + (d.error.code ? `[${d.error.code}] ` : "") + d.error.message);
-      if (d.note) r.gruende.unshift(d.note);
+  const key = (r) => (r.db + "." + r.name).toLowerCase();
+  if (run) {
+    const vp = {};
+    for (const o of [...(run.views || []), ...(run.procs || [])]) vp[(o.database + "." + o.name).toLowerCase()] = o;
+    // Tabellen, Functions, Trigger …: Statements je Objekt; DROP und GRANT nur, wenn sie scheitern
+    const st = {};
+    for (const s of run.steps || []) {
+      if (/^(DROP|GRANT)/.test(s.action) && s.ok) continue;
+      (st[s.object.toLowerCase()] = st[s.object.toLowerCase()] || []).push(s);
+    }
+    for (const r of rows) {
+      const d = vp[key(r)];
+      if (d) {
+        const llm = d.origin === "llm";
+        r.dep = { state: d.note ? "skip" : !d.ok ? "bad" : llm ? "ok_llm" : "ok_rule", calls: d.llm_requests || 0, tries: d.attempts || 0,
+          err: d.note || errText(d.error) };
+        r.ziel = d.sql || r.ziel;
+        if (d.error) r.gruende.unshift("Teradata: " + errText(d.error));
+        if (d.note) r.gruende.unshift(d.note);
+        continue;
+      }
+      const ss = st[key(r)];
+      if (ss) {
+        const bad = ss.find((s) => !s.ok);
+        const sent = ss.some((s) => s.executed);
+        // Fehler zuerst: ein gescheitertes DROP zählt, auch wenn CREATE danach nicht gesendet wurde
+        r.dep = { state: bad && bad.executed ? "bad" : !sent ? "skip" : bad ? "bad" : "ok_rule", calls: 0, tries: ss.length,
+          err: bad ? (bad.error ? errText(bad.error) : bad.lint.join("; ")) : "" };
+        if (bad) r.gruende.unshift("Teradata: " + r.dep.err);
+      }
     }
   }
-  return rows;
+  if (test) {
+    const tv = {};
+    for (const x of test.tested || []) tv[(x.database + "." + x.name).toLowerCase()] = x;
+    for (const r of rows) {
+      const x = tv[key(r)];
+      if (x) { r.test = { ok: x.ok, err: errText(x.error) }; if (!x.ok) r.gruende.unshift("Objekttest: " + r.test.err); }
+    }
+  }
+  cache.rows = { rows, run, test, dry: !!(run && run.dry_run) };
+  return cache.rows;
+}
+
+// Kategorien der Gesamtansicht: Filter und Gruppierung für den Drill-down
+const CATS = {
+  total: { f: () => true, g: (r) => [r.db], by: "g_db" },
+  rule: { f: (r) => r.status === "Ok", g: (r) => [r.db], by: "g_db" },
+  llm: { f: (r) => r.status === "Warnung", g: (r) => (r.llm.length ? r.llm : r.gruende.slice(0, 1)), by: "g_reason" },
+  miss: { f: (r) => r.status === "Manuell", g: (r) => (r.missing.length ? r.missing : r.manual.length ? r.manual : r.gruende.slice(0, 1)), by: "g_missing" },
+  run: { f: (r) => !!r.dep, g: (r) => [r.db], by: "g_db" },
+  ok_rule: { f: (r) => r.dep && r.dep.state === "ok_rule", g: (r) => [r.db], by: "g_db" },
+  ok_llm: { f: (r) => r.dep && r.dep.state === "ok_llm", g: (r) => [T().ov.calls_n(r.dep.calls, r.dep.tries)], by: "g_calls" },
+  bad: { f: (r) => r.dep && r.dep.state === "bad", g: (r) => [errGroup(r.dep.err)], by: "g_err" },
+  skip: { f: (r) => r.dep && r.dep.state === "skip", g: (r) => [r.dep.err || "–"], by: "g_reason" },
+  t_ok: { f: (r) => r.test && r.test.ok, g: (r) => [r.db], by: "g_db" },
+  t_bad: { f: (r) => r.test && !r.test.ok, g: (r) => [errGroup(r.test.err)], by: "g_err" },
+};
+// Fehlermeldungen ohne Objektnamen gruppieren: Code und Anfang der Meldung
+const errGroup = (e) => (e || "–").replace(/'[^']*'/g, "'…'").replace(/\b\w+\.\w+\b/g, "…").slice(0, 110);
+
+async function renderOverall() {
+  const t = T(), o = t.ov, el = $("#tab");
+  el.innerHTML = `<p class="muted">${t.loading}</p>`;
+  const data = await loadRows();
+  if (!data) { el.innerHTML = `<p class="muted">${t.no_report}</p>`; return; }
+  const { rows, run, test, dry } = data;
+  const arten = ARTEN.filter((a) => rows.some((r) => r.art === a)).concat([...new Set(rows.map((r) => r.art))].filter((a) => !ARTEN.includes(a)));
+  const cols = [["total", o.total, ""], ["rule", o.rule, "st-Ok"], ["llm", o.llm, "st-Warnung"], ["miss", o.miss, "st-Manuell"]];
+  const runCols = run ? [["run", o.run, ""], ["ok_rule", o.ok_rule, "st-Ok"], ["ok_llm", o.ok_llm, "st-Ok"], ["bad", o.bad, "bad"], ["skip", o.skip, "muted"]] : [];
+  const testCols = test ? [["t_ok", o.t_ok, "st-Ok"], ["t_bad", o.t_bad, "bad"]] : [];
+  const cell = (art, c, cls) => {
+    const n = rows.filter((r) => (!art || r.art === art) && CATS[c].f(r)).length;
+    return n ? `<td class="num"><button class="cell ${cls}" data-art="${esc(art || "")}" data-c="${c}">${n}</button></td>` : `<td class="num muted">·</td>`;
+  };
+  const calls = (art) => {
+    const n = rows.filter((r) => (!art || r.art === art) && r.dep).reduce((s, r) => s + r.dep.calls, 0);
+    return `<td class="num ${n ? "" : "muted"}">${n || "·"}</td>`;
+  };
+  const line = (art) => `<tr class="${art ? "" : "sum"}"><td>${art ? esc(t.art[art] || art) : o.sum}</td>${cols.map(([c, , cls]) => cell(art, c, cls)).join("")}
+    ${runCols.length ? runCols.map(([c, , cls]) => cell(art, c, cls)).join("") + calls(art) : ""}${testCols.map(([c, , cls]) => cell(art, c, cls)).join("")}</tr>`;
+  const ab = (current.job.zusammenfassung || {}).lauf;
+  el.innerHTML = `${dry ? `<p class="box-warn">${o.planned}</p>` : ""}${ab && ab.abgebrochen ? `<p class="bad">${t.aborted}: ${esc(ab.abgebrochen)}</p>` : ""}<h3>${o.by_kind}</h3><div class="help">${o.click}</div>
+    <div class="scroll-x"><table class="ov"><thead>
+      <tr><th></th><th colspan="4" class="band">${o.trans}</th>${run ? `<th colspan="6" class="band">${o.deploy}</th>` : ""}${test ? `<th colspan="2" class="band">${o.test}</th>` : ""}</tr>
+      <tr><th>${t.col.kind}</th>${cols.map(([, l]) => `<th class="num">${l}</th>`).join("")}${runCols.map(([, l]) => `<th class="num">${l}</th>`).join("")}${run ? `<th class="num">${o.calls}</th>` : ""}
+      ${testCols.map(([, l]) => `<th class="num">${l}</th>`).join("")}</tr></thead>
+    <tbody>${arten.map(line).join("")}${line("")}</tbody></table></div>
+    <div id="drill"></div>`;
+  $$("#tab .cell").forEach((b) => b.onclick = () => {
+    $$("#tab .cell").forEach((x) => x.classList.remove("on")); b.classList.add("on");
+    drill(rows, b.dataset.art, b.dataset.c);
+  });
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get("c")) { const b = $(`#tab .cell[data-art="${CSS.escape(h.get("art") || "")}"][data-c="${CSS.escape(h.get("c"))}"]`); if (b) b.click(); }
+}
+
+// Drill-down: Kategorie → Gruppen (nach Grund, fehlendem Objekt, Fehler …) → Objekte → Code
+function drill(rows, art, c, grp) {
+  const t = T(), o = t.ov, cat = CATS[c];
+  const sel = rows.filter((r) => (!art || r.art === art) && cat.f(r));
+  const label = { total: o.total, rule: o.rule, llm: o.llm, miss: o.miss, run: o.run, ok_rule: o.ok_rule, ok_llm: o.ok_llm, bad: o.bad, skip: o.skip, t_ok: o.t_ok, t_bad: o.t_bad }[c];
+  history.replaceState(null, "", `#lauf=${current.id}&tab=gesamt&art=${encodeURIComponent(art)}&c=${c}`);
+  const groups = new Map();
+  for (const r of sel) for (const g of new Set(cat.g(r))) { if (!groups.has(g)) groups.set(g, []); groups.get(g).push(r); }
+  const gl = [...groups.entries()].sort((a, b) => b[1].length - a[1].length || String(a[0]).localeCompare(String(b[0])));
+  const max = gl.length ? gl[0][1].length : 1;
+  const head = `<b>${esc(art ? t.art[art] || art : o.sum)}</b> › <b>${esc(label)}</b> (${sel.length}) › `;
+  const crumb = grp === undefined
+    ? `<div class="crumb">${head}${o.by} ${o[cat.by]} · <button class="link" id="d-all" type="button">${o.all_objs}</button></div>`
+    : `<div class="crumb">${head}<button class="link" id="d-back" type="button">${o.by} ${o[cat.by]}</button> › <b>${esc(grp === null ? o.all_objs : grp)}</b></div>`;
+  let body;
+  if (grp === undefined) {
+    body = `<div class="groups">${gl.map(([g, rs], i) => `<div class="g click" data-i="${i}"><span class="gn">${esc(g)}</span>
+      <span class="gb"><span style="width:${(100 * rs.length / max).toFixed(1)}%"></span></span><span class="num">${rs.length}</span></div>`).join("")}</div>`;
+  } else {
+    const list = grp === null ? sel : groups.get(grp) || [];
+    body = objTable(list, rows);
+  }
+  $("#drill").innerHTML = `<div class="drill">${crumb}${body}<div id="detail"></div></div>`;
+  if ($("#d-all")) $("#d-all").onclick = () => drill(rows, art, c, null);
+  if ($("#d-back")) $("#d-back").onclick = () => drill(rows, art, c);
+  $$("#drill .g").forEach((d) => d.onclick = () => drill(rows, art, c, gl[Number(d.dataset.i)][0]));
+  wireObjTable(rows);
+  $("#drill").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function objTable(list, rows) {
+  const t = T(), c = t.col;
+  const dep = list.some((r) => r.dep), tst = list.some((r) => r.test);
+  return `<div class="scroll"><table><thead><tr><th>${c.kind}</th><th>${c.db}</th><th>${c.name}</th><th>${c.state}</th>
+    ${dep ? `<th>${c.deploy}</th>` : ""}${tst ? `<th>${t.test_t}</th>` : ""}<th>${c.reason}</th></tr></thead><tbody class="objs">
+    ${list.slice(0, 1500).map((r) => `<tr class="click" data-i="${rows.indexOf(r)}"><td>${esc(t.art[r.art] || r.art)}</td><td>${esc(r.db)}</td><td>${esc(r.name)}</td>
+      <td class="st-${esc(r.status)}">${esc(stand(r.art, r.status))}</td>${dep ? `<td>${depText(r)}</td>` : ""}
+      ${tst ? `<td>${r.test ? (r.test.ok ? `<span class="st-Ok">ok</span>` : `<span class="bad">${t.kp.t_err}</span>`) : ""}</td>` : ""}
+      <td class="muted">${esc((r.gruende[0] || "") + (r.gruende.length > 1 ? ` (+${r.gruende.length - 1})` : ""))}</td></tr>`).join("")}</tbody></table></div>`;
+}
+
+function depText(r) {
+  if (!r.dep) return "";
+  const o = T().ov;
+  return { ok_rule: `<span class="st-Ok">${o.ok_rule}</span>`, ok_llm: `<span class="st-Ok">${o.ok_llm}</span> <small class="muted">${r.dep.calls}×</small>`,
+    bad: `<span class="bad">${o.bad}</span>`, skip: `<span class="muted">${o.skip}</span>` }[r.dep.state];
+}
+
+function wireObjTable(rows) {
+  $$("tbody.objs tr").forEach((tr) => tr.onclick = () => {
+    $$("tbody.objs tr").forEach((x) => x.classList.remove("sel")); tr.classList.add("sel");
+    detail(rows[Number(tr.dataset.i)]);
+  });
 }
 
 async function renderObjects() {
-  const t = T(), c = t.col, el = $("#tab");
+  const t = T(), el = $("#tab");
   el.innerHTML = `<p class="muted">${t.loading}</p>`;
-  const b = await file("bericht.json");
-  if (!b) { el.innerHTML = `<p class="muted">${t.no_report}</p>`; return; }
-  const run = await file("einspielen.json");
-  const rows = rowsFromReport(b, run);
+  const data = await loadRows();
+  if (!data) { el.innerHTML = `<p class="muted">${t.no_report}</p>`; return; }
+  const { rows, run } = data;
   const arten = [...new Set(rows.map((r) => r.art))];
   el.innerHTML = `<div class="filters">
       <select id="f-art"><option value="">${t.all_kinds}</option>${arten.map((a) => `<option value="${esc(a)}">${esc(t.art[a] || a)}</option>`).join("")}</select>
       <select id="f-st"><option value="">${t.any_state}</option><option value="Ok">${t.st_ok}</option><option value="Warnung">${t.st_warn}</option><option value="Manuell">${t.st_man}</option>
         ${run ? `<option value="E-ok">${t.deployed}</option><option value="E-bad">${t.dep_bad}</option>` : ""}</select>
       <input id="f-q" type="text" placeholder="${t.search}"><span class="muted" id="f-n"></span></div>
-    <div class="scroll"><table><thead><tr><th>${c.kind}</th><th>${c.db}</th><th>${c.name}</th><th>${c.state}</th>${run ? `<th>${c.deploy}</th>` : ""}<th>${c.reason}</th></tr></thead><tbody id="obj"></tbody></table></div>
-    <div id="detail"></div>`;
+    <div id="objlist"></div><div id="detail"></div>`;
   const draw = () => {
     const a = $("#f-art").value, st = $("#f-st").value, q = $("#f-q").value.toLowerCase();
     const shown = rows.filter((r) => (!a || r.art === a)
-      && (!st || (st === "E-ok" ? r.dep_ok === true : st === "E-bad" ? r.dep_ok === false : r.status === st))
+      && (!st || (st === "E-ok" ? r.dep && r.dep.state.startsWith("ok") : st === "E-bad" ? r.dep && r.dep.state === "bad" : r.status === st))
       && (!q || (r.db + "." + r.name + " " + r.gruende.join(" ")).toLowerCase().includes(q)));
     $("#f-n").textContent = `${shown.length} ${t.of} ${rows.length}`;
-    $("#obj").innerHTML = shown.slice(0, 1500).map((r) => `<tr class="click" data-i="${rows.indexOf(r)}"><td>${esc(t.art[r.art] || r.art)}</td><td>${esc(r.db)}</td><td>${esc(r.name)}</td>
-      <td class="st-${esc(r.status)}">${esc(stand(r.art, r.status))}</td>${run ? `<td class="${r.dep_ok === false ? "bad" : ""}">${esc(r.eingespielt || "")}</td>` : ""}
-      <td class="muted">${esc((r.gruende[0] || "") + (r.gruende.length > 1 ? ` (+${r.gruende.length - 1})` : ""))}</td></tr>`).join("");
-    $$("#obj tr").forEach((tr) => tr.onclick = () => { $$("#obj tr").forEach((x) => x.classList.remove("sel")); tr.classList.add("sel"); detail(rows[Number(tr.dataset.i)]); });
+    $("#objlist").innerHTML = objTable(shown, rows);
+    wireObjTable(rows);
   };
   $("#f-art").onchange = draw; $("#f-st").onchange = draw; $("#f-q").oninput = draw;
   draw();
@@ -632,16 +862,15 @@ async function renderObjects() {
 
 function detail(r) {
   const t = T();
-  history.replaceState(null, "", `#lauf=${current.id}&tab=objekte&objekt=${encodeURIComponent(r.db + "." + r.name)}`);
-  $("#detail").innerHTML = `<h3>${esc(t.art[r.art] || r.art)} ${esc(r.db)}.${esc(r.name)} <span class="st-${esc(r.status)}">${esc(stand(r.art, r.status))}</span></h3>
-    <div class="muted">${esc(r.loc ? r.loc.file + ":" + r.loc.line : "")}</div>
+  if (current.tab === "objekte") history.replaceState(null, "", `#lauf=${current.id}&tab=objekte&objekt=${encodeURIComponent(r.db + "." + r.name)}`);
+  $("#detail").innerHTML = `<h3>${esc(t.art[r.art] || r.art)} ${esc(r.db)}.${esc(r.name)} <span class="st-${esc(r.status)}">${esc(stand(r.art, r.status))}</span>
+      ${r.dep ? " · " + depText(r) : ""}</h3>
+    <div class="muted">${esc(r.loc ? r.loc.file + ":" + r.loc.line : "")}${r.dep && r.dep.state === "ok_llm" ? " · " + esc(t.ov.calls_n(r.dep.calls, r.dep.tries)) : ""}</div>
     ${r.gruende.length ? `<ul class="reasons">${r.gruende.map((g) => `<li>${esc(g)}</li>`).join("")}</ul>` : ""}
     <div class="${r.quelle ? "split" : ""}">${r.quelle ? `<div><b>MS SQL</b><pre class="code">${esc(r.quelle)}</pre></div>` : ""}
       <div><b>Teradata</b><pre class="code">${esc(r.ziel || t.no_sql)}</pre></div></div>`;
   $("#detail").scrollIntoView({ behavior: "smooth", block: "start" });
 }
-
-const errText = (e) => (e ? (e.code ? `[${e.code}] ` : "") + e.message : "");
 
 async function renderRun() {
   const t = T(), k = t.kp, c = t.col, el = $("#tab");
@@ -735,14 +964,14 @@ function renderSettings() {
   $$("input[name=lang]").forEach((r) => r.onchange = () => { lang = r.value; localStorage.setItem("lang", lang); shell(); loadInfo(); });
   $("#logout").onclick = async () => {
     try { await api("/api/logout", { method: "POST" }, false); } catch (e) { /* schon abgemeldet */ }
-    localStorage.removeItem("token"); me = null; view = "laeufe";
+    localStorage.removeItem("token"); me = null; view = "start";
     await askToken(); await loadInfo(); await loadSources(); await loadJobs(); shell();
   };
 }
 
 // ---------------------------------------------------------------- Start
 
-$$("nav button").forEach((b) => b.onclick = () => { view = b.dataset.view; shell(); });
+$$("nav button").forEach((b) => b.onclick = () => go(b.dataset.view));
 (async () => {
   try {
     const tok = localStorage.getItem("token");
@@ -755,8 +984,8 @@ $$("nav button").forEach((b) => b.onclick = () => { view = b.dataset.view; shell
   await loadSources();
   if (!form.quelle && sources.length) form.quelle = sources[0].pfad;
   await loadJobs();
-  shell();
+  // Link auf einen Lauf (#lauf=…&tab=…) öffnet die Ergebnisse, sonst «Neuer Lauf»
   const h = new URLSearchParams(location.hash.slice(1));
-  if (h.get("lauf")) openJob(Number(h.get("lauf")), h.get("tab") || "fortschritt");
+  if (h.get("lauf")) go("ergebnisse", Number(h.get("lauf")), h.get("tab")); else shell();
   setInterval(loadJobs, 3000);
 })();

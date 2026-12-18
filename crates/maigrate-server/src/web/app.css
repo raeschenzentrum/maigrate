@@ -34,7 +34,7 @@ small, .muted { color: var(--muted); }
 .step { border-top: 1px solid var(--line); padding: 14px 0 4px; }
 .step:first-of-type { border-top: 0; padding-top: 0; }
 .step-h { display: flex; align-items: center; gap: 10px; font-weight: 600; margin-bottom: 8px; }
-.num { width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex: none; }
+.step-h .num { width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex: none; }
 
 select, input[type=text], input[type=number], textarea {
   width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
@@ -127,3 +127,42 @@ pre.code { background: var(--code); padding: 10px; border-radius: 8px; overflow:
 .login label { display: block; margin: 10px 0; color: var(--muted); font-size: 13px; }
 .login input, .settings form input { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); font: inherit; margin-top: 4px; }
 .settings form label { display: block; margin: 10px 0; color: var(--muted); font-size: 13px; }
+
+/* Neuer Lauf: Formular links, laufende Läufe rechts */
+.layout.start { grid-template-columns: minmax(420px, 560px) minmax(300px, 1fr); }
+@media (max-width: 1000px) { .layout.start { grid-template-columns: 1fr; } }
+.side { display: flex; flex-direction: column; gap: 20px; }
+.jobs .r { font-size: 12.5px; margin: 2px 0; }
+
+/* Ergebnisse: Filter nach Art des Laufs, Gruppen */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.chips button { border: 1px solid var(--line); background: var(--card); color: var(--fg); border-radius: 14px; padding: 3px 10px; font-size: 12.5px; }
+.chips button.on { border-color: var(--accent); background: var(--accent-soft); }
+.chips small { color: var(--muted); margin-left: 2px; }
+.grp-h { margin: 14px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.grp-h::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.grp-h.g-deploy::before { background: var(--ok); }
+.grp-h.g-check::before { background: var(--accent); }
+.grp-h.g-test::before { background: var(--warn); }
+
+/* Gesamtansicht */
+.scroll-x { overflow-x: auto; }
+table.ov td { white-space: nowrap; }
+table.ov th { white-space: normal; vertical-align: bottom; min-width: 64px; max-width: 110px; line-height: 1.25; }
+table.ov td.num.muted { padding-right: 17px; }
+table.ov th.band { text-align: center; color: var(--fg); border-bottom: 2px solid var(--line); }
+table.ov th.num { text-align: right; }
+table.ov tr.sum td { font-weight: 600; border-top: 2px solid var(--line); }
+.cell { background: none; border: 1px solid transparent; border-radius: 6px; padding: 2px 8px; font: inherit; font-variant-numeric: tabular-nums; color: inherit; }
+.cell:hover { border-color: var(--accent); }
+.cell.on { background: var(--accent-soft); border-color: var(--accent); }
+.drill { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
+.crumb { margin-bottom: 10px; }
+.groups { max-height: 55vh; overflow: auto; }
+.groups .g { display: grid; grid-template-columns: minmax(0, 1fr) 160px 50px; gap: 10px; align-items: center; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
+.groups .g:hover { background: var(--soft); }
+.groups .gn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; font-size: 12.5px; }
+.groups .gb { height: 6px; background: var(--soft); border-radius: 3px; overflow: hidden; }
+.groups .gb span { display: block; height: 100%; background: var(--accent); }
+.groups .num { text-align: right; font-variant-numeric: tabular-nums; }
+pre.code.tall { max-height: 75vh; }

@@ -40,6 +40,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | F6 | Oberfläche überarbeitet: Quelle aus Liste wählen oder Zip hochladen, Ordner per Häkchen statt Muster, Schritte mit Erklärungen, Einstellungen mit Sprache Deutsch/Englisch | 7 | erledigt (2026-12-17) |
 | F7 | Anmeldung mit Benutzer und Passwort (Argon2, Sitzungen 12 h), `maigrate passwort <name>`, Passwort ändern und Abmelden in der Oberfläche; vorerst nur Rolle admin | 7 | erledigt (2026-12-17) |
 | F9 | Dienst als Docker-Container (`deploy/dienst.sh`, `deploy/Dockerfile`): unabhängig von einer Sitzung, startet von selbst neu | 7 | erledigt (2026-12-17) |
+| F10 | Oberfläche aufgeteilt: Tab «Neuer Lauf» (Formular, laufende Läufe) und Tab «Ergebnisse» (Läufe nach Art gruppiert: eingespielt, geprüft, Objekttest, nur übersetzt/geplant). Im Lauf eine Gesamtansicht je Objektart (über Regeln, LLM nötig, Objekt fehlt; eingespielt ok über Regeln/mit LLM, nicht ok, LLM-Aufrufe; Objekttest) mit Drill-down: Zahl → Gruppen nach Grund bzw. fehlendem Objekt → Objekte → Quelle und Ziel | 7 | erledigt (2026-12-18) |
 | F8 | Benutzerverwaltung: weitere Benutzer und Rollen (z. B. nur lesen), anlegen und löschen in der Oberfläche | 7 | offen |
 | F2 | HTTP-Service (`maigrate serve`, Crate `maigrate-server`): Läufe als Aufträge in einer Warteschlange, Fortschritt, Ergebnisse über eine JSON-API; volle Läufe nur mit Bestätigung | 7 | erledigt (2026-12-17) |
 | F4 | CLI mit `--server <url>` als zweitem Weg (Lauf am Dienst starten, Fortschritt in der Konsole) | 7 | offen |
