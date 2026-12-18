@@ -15,6 +15,15 @@ const TEXT = {
     nl_status: { offen: "offen", angefragt: "angefragt", geliefert: "geliefert", verworfen: "verworfen" },
     nl_erfasst: "Erfasst", nl_geaendert: "geändert", nl_up: "nach oben", nl_down: "nach unten", nl_top: "ganz nach oben",
     chat_erk: "Erklären lassen (LLM)",
+    ue_help: "Ein Klick auf eine Zahl zeigt die Objekte darunter. Ein Klick auf ein Objekt zeigt den Code alt und neu mit Befunden, Rückfragen und Chat.",
+    ue_db: "Datenbank · Objekttyp", ue_fragen: "Rückfragen", ue_leer: "Keine Objekte.", ue_alle: "alle Objekte der Zahl",
+    ob_back: "← zurück zur Liste", ob_von: "{i} von {n}", ob_befunde: "Befunde", ob_keine: "Keine Befunde.", ob_fragen: "Rückfragen",
+    ob_weitere: "Gleiche Frage in {n} weiteren Objekten →", ob_chat: "Chat zu diesem Objekt", ob_mehr: "mehr",
+    ob_chat_leer: "Noch keine Fragen zu diesem Objekt. Beispiel: «Warum fehlt hier das Fehlerprotokoll?»",
+    ob_chat_help: "Das LLM sieht den Code dieses Objekts, seine Befunde und den Stand des Laufs, keine Tabelleninhalte. Vorschläge laufen erst auf Klick.",
+    ob_quelle_fehlt: "Kein MS-SQL-Quelltext.", mehr: "Mehr:",
+    s2_lade: "Inhalt der Quelle wird gelesen …", s2_db: "Datenbank", s2_sum: "Gewählt", s2_none: "Bitte mindestens eine Datenbank und einen Objekttyp wählen.",
+    sel_db: "Datenbanken", sel_art: "Objekttypen",
     cv_t: "Code", cv_show: "Code zeigen", cv_stelle: "Stelle {i} von {n}", cv_obj: "in {m} Objekten", cv_alle: "alle {n} Stellen →",
     cv_modes: { heute: "Heute", weglassen: "Weglassen", nachliefern: "Nachliefern", ersetzen: "Ersetzen" }, cv_vorschau: "Vorschau:",
     cv_ms: "MS SQL (alt)", cv_td: "Teradata (neu)", cv_lade: "Code wird gesucht …", cv_none: "Zu dieser Rückfrage gibt es keine Stelle im Code.",
@@ -55,8 +64,8 @@ const TEXT = {
     s1: "Quelle", s1_help: "Zip-Datei mit den exportierten MS-SQL-Skripten.",
     upload: "Zip hochladen …", uploading: "lade hoch …", other_path: "Anderen Pfad auf dem Server eingeben",
     path_ph: "Pfad zu Zip oder Verzeichnis auf dem Server", no_sources: "Noch keine Zip-Datei. Bitte hochladen.",
-    s2: "Umfang", whole: "Ganze Quelle", some: "Nur ausgewählte Ordner",
-    s2_help: "Häkchen entfernen bei Ordnern, die nicht übersetzt werden sollen, z. B. Ladeprozesse. Unterordner lassen sich danach einzeln wieder wählen.",
+    s2: "Datenbanken und Objekttypen",
+    s2_help: "Häkchen bei den Datenbanken (Zeilen) und Objekttypen (Spalten), die übersetzt werden sollen. mAIgrate liest dafür die ganze Quelle. So kennen Views und Procedures auch die Tabellen anderer Datenbanken.",
     files: "Dateien", loading: "lade …", all_on: "alle", all_off: "keine",
     advanced: "Erweitert: Muster (für Fachleute)",
     adv_help: "Ein Muster je Zeile. «Nur»: nur diese Dateien lesen. «Ohne»: diese weglassen. * steht für beliebige Zeichen ohne /, ** auch über Ordner hinweg. «ordner/*» = nur Dateien direkt im Ordner. Beispiel: **/3-Ladeprozesse",
@@ -80,10 +89,10 @@ const TEXT = {
     none_selected: "Kein Ordner ausgewählt.",
     runs: "Läufe", no_runs: "noch keine",
     welcome_t: "So funktioniert mAIgrate",
-    welcome: ["Links eine Quelle wählen oder eine Zip-Datei hochladen.", "Optional Ordner abwählen, die nicht dazugehören.",
-      "«Übersetzen» starten. Der Bericht zeigt, was über Regeln geht, was das LLM braucht und welche Objekte fehlen.",
+    welcome: ["Links eine Quelle wählen oder eine Zip-Datei hochladen.", "Datenbanken und Objekttypen wählen.",
+      "«Übersetzen» starten. Die Übersicht zeigt je Datenbank und Objekttyp, was über Regeln geht, was das LLM braucht, was fehlt und wo Rückfragen offen sind. Ein Klick auf eine Zahl zeigt die Objekte, ein Klick auf ein Objekt den Code alt und neu.",
       "Danach «Einspielen» mit einer Stichprobe und den «Objekttest»."],
-    tabs: { gesamt: "Gesamtansicht", objekte: "Objekte", chat: "Chat", lauf: "Statements", objekttest: "Objekttest", bericht: "Bericht", fortschritt: "Fortschritt", dateien: "Dateien" },
+    tabs: { uebersicht: "Übersicht", lauf: "Statements", objekttest: "Objekttest", bericht: "Bericht", fortschritt: "Fortschritt", dateien: "Dateien" },
     created: "erstellt", duration: "Dauer", cancel: "abbrechen",
     status: { wartet: "wartet", "läuft": "läuft", fertig: "fertig", Fehler: "Fehler", abgebrochen: "abgebrochen" },
     waiting: "wartet auf frühere Läufe", no_phases: "Übersetzen meldet nur das Ende.", messages: "Meldungen",
@@ -128,6 +137,15 @@ const TEXT = {
     nl_status: { offen: "open", angefragt: "requested", geliefert: "delivered", verworfen: "discarded" },
     nl_erfasst: "Added", nl_geaendert: "changed", nl_up: "up", nl_down: "down", nl_top: "to the top",
     chat_erk: "Explain (LLM)",
+    ue_help: "Click a number to list the objects below. Click an object to see old and new code with findings, questions and chat.",
+    ue_db: "Database · object type", ue_fragen: "Questions", ue_leer: "No objects.", ue_alle: "all objects of the number",
+    ob_back: "← back to the list", ob_von: "{i} of {n}", ob_befunde: "Findings", ob_keine: "No findings.", ob_fragen: "Questions",
+    ob_weitere: "Same question in {n} more objects →", ob_chat: "Chat about this object", ob_mehr: "more",
+    ob_chat_leer: "No questions about this object yet. Example: «Why is the error log missing here?»",
+    ob_chat_help: "The LLM sees this object's code, its findings and the run status, no table contents. Proposals only run when you click.",
+    ob_quelle_fehlt: "No MS SQL source.", mehr: "More:",
+    s2_lade: "Reading the source …", s2_db: "Database", s2_sum: "Selected", s2_none: "Select at least one database and one object type.",
+    sel_db: "Databases", sel_art: "Object types",
     cv_t: "Code", cv_show: "Show code", cv_stelle: "Site {i} of {n}", cv_obj: "in {m} objects", cv_alle: "all {n} sites →",
     cv_modes: { heute: "Today", weglassen: "Drop", nachliefern: "Deliver", ersetzen: "Replace" }, cv_vorschau: "Preview:",
     cv_ms: "MS SQL (old)", cv_td: "Teradata (new)", cv_lade: "Searching code …", cv_none: "This question has no site in the code.",
@@ -168,8 +186,8 @@ const TEXT = {
     s1: "Source", s1_help: "Zip file with the exported MS SQL scripts.",
     upload: "Upload zip …", uploading: "uploading …", other_path: "Enter another path on the server",
     path_ph: "Path to zip or folder on the server", no_sources: "No zip file yet. Please upload one.",
-    s2: "Scope", whole: "Whole source", some: "Selected folders only",
-    s2_help: "Untick folders that should not be translated, e.g. load processes. Subfolders can then be ticked again one by one.",
+    s2: "Databases and object types",
+    s2_help: "Tick the databases (rows) and object types (columns) to translate. mAIgrate reads the whole source, so views and procedures know the tables of other databases.",
     files: "files", loading: "loading …", all_on: "all", all_off: "none",
     advanced: "Advanced: patterns (for experts)",
     adv_help: "One pattern per line. “Only”: read only these files. “Without”: leave these out. * matches any characters except /, ** across folders. “folder/*” = only files directly in the folder. Example: **/3-Ladeprozesse",
@@ -193,10 +211,10 @@ const TEXT = {
     none_selected: "No folder selected.",
     runs: "Runs", no_runs: "none yet",
     welcome_t: "How mAIgrate works",
-    welcome: ["Choose a source on the left or upload a zip file.", "Optionally untick folders that do not belong.",
-      "Start “Translate”. The report shows what works by rules, what needs the LLM and which objects are missing.",
+    welcome: ["Choose a source on the left or upload a zip file.", "Choose databases and object types.",
+      "Start “Translate”. The overview shows per database and object type what works by rules, what needs the LLM, what is missing and where questions are open. Click a number for the objects, click an object for old and new code.",
       "Then “Deploy” with a sample and the “Object test”."],
-    tabs: { gesamt: "Overview", objekte: "Objects", chat: "Chat", lauf: "Statements", objekttest: "Object test", bericht: "Report", fortschritt: "Progress", dateien: "Files" },
+    tabs: { uebersicht: "Overview", lauf: "Statements", objekttest: "Object test", bericht: "Report", fortschritt: "Progress", dateien: "Files" },
     created: "created", duration: "duration", cancel: "cancel",
     status: { wartet: "waiting", "läuft": "running", fertig: "done", Fehler: "error", abgebrochen: "cancelled" },
     waiting: "waiting for earlier runs", no_phases: "Translate only reports the end.", messages: "Messages",
@@ -287,7 +305,7 @@ const api = async (path, opts = {}, retry = true) => {
 
 let info = null, jobs = [], current = null, cache = {}, view = "start", group = "all";
 let wantObjekt = new URLSearchParams(location.hash.slice(1)).get("objekt");
-const form = { quelle: localStorage.getItem("quelle") || "", scope: "whole", tree: [], off: new Set(), open: new Set(), kind: "translate" };
+const form = { quelle: localStorage.getItem("quelle") || "", inhalt: null, dbOn: new Set(), artOn: new Set(), kind: "translate" };
 
 // ---------------------------------------------------------------- Rahmen
 
@@ -302,7 +320,6 @@ function shell() {
   document.documentElement.lang = lang;
   if (view === "einstellungen") return renderSettings();
   if (view === "nachlieferung") return renderNachlieferung();
-  if (view === "stellen") return renderStellen();
   if (view === "start") {
     if (current && current.timer) clearTimeout(current.timer);
     history.replaceState(null, "", "#");
@@ -366,11 +383,7 @@ function renderForm() {
       <details id="q-other"><summary>${t.other_path}</summary><input id="q-path" type="text" placeholder="${t.path_ph}" value="${known ? "" : esc(form.quelle)}"></details>
       <div class="msg" id="up-msg"></div></div>
     <div class="step"><div class="step-h"><span class="num">2</span>${t.s2}</div>
-      <div class="choice"><label><input type="radio" name="scope" value="whole" ${form.scope === "whole" ? "checked" : ""}>${t.whole}</label>
-        <label><input type="radio" name="scope" value="some" ${form.scope === "some" ? "checked" : ""}>${t.some}</label></div>
-      <div id="tree-box" ${form.scope === "some" ? "" : "hidden"}><div class="help">${t.s2_help}</div>
-        <div class="row" style="justify-content:flex-end;gap:12px"><button class="link" id="t-all" type="button">${t.all_on}</button><button class="link" id="t-none" type="button">${t.all_off}</button></div>
-        <div class="tree" id="tree">${t.loading}</div></div>
+      <div class="help">${t.s2_help}</div><div id="inhalt"></div>
       <details id="adv" ${localStorage.getItem("nur") || localStorage.getItem("ohne") ? "open" : ""}><summary>${t.advanced}</summary>
         <div class="help">${t.adv_help}</div>
         <div class="grid2"><label>${t.only}<textarea id="nur" rows="2">${esc(localStorage.getItem("nur") || "")}</textarea></label>
@@ -396,19 +409,16 @@ function renderForm() {
     <button class="btn block" id="go" type="button">${t.start}</button>
     <div class="msg" id="form-msg"></div>`;
   wireForm();
-  if (form.scope === "some") loadTree();
+  loadInhalt();
 }
 
 function wireForm() {
   $("#q-sel").onchange = (e) => { setSource(e.target.value); renderForm(); };
   $("#q-path").onchange = (e) => { setSource(e.target.value.trim()); };
   $("#up-btn").onclick = () => $("#upload").click();
-  $$("input[name=scope]").forEach((r) => r.onchange = () => { form.scope = r.value; $("#tree-box").hidden = r.value !== "some"; if (r.value === "some") loadTree(); });
   $$("input[name=kind]").forEach((r) => r.onchange = () => { form.kind = r.value; $("#opts").hidden = !(r.value === "deploy" || r.value === "test");
     $("#o-deploy").hidden = r.value !== "deploy"; $("#o-test").hidden = r.value !== "test"; updateFull(); });
   $$("input[name=what], #vs, #ps, #ts, #dry").forEach((x) => { x.oninput = updateFull; x.onchange = updateFull; });
-  $("#t-all").onclick = () => { form.off.clear(); drawTree(); };
-  $("#t-none").onclick = () => { form.tree.forEach((n) => form.off.add(n.pfad)); drawTree(); };
   $("#go").onclick = submit;
   updateFull();
 }
@@ -416,8 +426,8 @@ function wireForm() {
 function setSource(p) {
   form.quelle = p;
   localStorage.setItem("quelle", p);
-  form.tree = []; form.off.clear();
-  if (form.scope === "some") loadTree();
+  form.inhalt = null;
+  loadInhalt();
 }
 
 $("#upload").onchange = async (e) => {
@@ -429,7 +439,7 @@ $("#upload").onchange = async (e) => {
   try {
     const r = await api(`/api/quellen?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
     await loadSources();
-    form.quelle = r.pfad; localStorage.setItem("quelle", r.pfad); form.tree = []; form.off.clear();
+    form.quelle = r.pfad; localStorage.setItem("quelle", r.pfad); form.inhalt = null;
     renderForm();
   } catch (err) {
     $("#up-msg").textContent = err.message;
@@ -438,65 +448,9 @@ $("#upload").onchange = async (e) => {
   e.target.value = "";
 };
 
-// Ordnerbaum: abgewählte Ordner werden «Ohne»-Muster
-async function loadTree() {
-  if (!form.quelle) { $("#tree").textContent = T().need_source; return; }
-  if (form.tree.length && form.tree.src === form.quelle) return drawTree();
-  $("#tree").textContent = T().loading;
-  try {
-    const list = await api(`/api/quellen/ordner?quelle=${encodeURIComponent(form.quelle)}`);
-    form.tree = list.filter((n) => n.pfad).map((n) => ({ ...n, depth: n.pfad.split("/").length }));
-    form.tree.src = form.quelle;
-    // Wurzel mit nur einem Ordner aufklappen, sonst erste Ebene
-    form.open = new Set(form.tree.filter((n) => n.depth === 1).map((n) => n.pfad));
-    const top = form.tree.filter((n) => n.depth === 1);
-    if (top.length === 1) form.tree.filter((n) => n.depth === 2).forEach((n) => form.open.add(n.pfad));
-    drawTree();
-  } catch (e) { $("#tree").textContent = e.message; }
-}
 
-// Ordnerbaum: Häkchen je Ordner. Abwählen gilt für den Ordner samt Unterordnern; einzelne
-// Unterordner lassen sich danach wieder wählen. Der Ordner darüber zeigt dann «teilweise».
-const parentOf = (p) => p.split("/").slice(0, -1).join("/");
-const sub = (p) => form.tree.filter((n) => n.pfad === p || n.pfad.startsWith(p + "/"));
-const kids = (p) => form.tree.filter((n) => parentOf(n.pfad) === p);
-const allOff = (p) => sub(p).every((n) => form.off.has(n.pfad));
-const mixed = (p) => { const s = sub(p); return s.some((n) => form.off.has(n.pfad)) && s.some((n) => !form.off.has(n.pfad)); };
-const visible = (n) => { for (let q = parentOf(n.pfad); q; q = parentOf(q)) if (!form.open.has(q)) return false; return true; };
-// Dateien direkt im Ordner (die Zahlen der API zählen Unterordner mit)
-const direct = (n) => n.dateien - kids(n.pfad).reduce((a, c) => a + c.dateien, 0);
 
-// Abgewählte Ordner als «Ohne»-Muster: ganz abgewählt → Ordner; teilweise → nur Dateien direkt darin (ordner/*)
-function excludes() {
-  const out = [];
-  const walk = (n) => {
-    if (allOff(n.pfad)) { out.push(n.pfad); return; }
-    if (form.off.has(n.pfad) && direct(n) > 0) out.push(n.pfad + "/*");
-    kids(n.pfad).forEach(walk);
-  };
-  form.tree.filter((n) => n.depth === 1).forEach(walk);
-  return out;
-}
 
-function drawTree() {
-  const el = $("#tree");
-  if (!el) return;
-  el.innerHTML = form.tree.filter(visible).map((n) => {
-    const k = kids(n.pfad).length > 0;
-    const name = n.pfad.split("/").pop();
-    return `<div class="n ${allOff(n.pfad) ? "off" : ""}" style="padding-left:${(n.depth - 1) * 16}px">
-      <button class="tg" data-t="${esc(n.pfad)}" type="button">${k ? (form.open.has(n.pfad) ? "▾" : "▸") : ""}</button>
-      <input type="checkbox" data-c="${esc(n.pfad)}" ${form.off.has(n.pfad) ? "" : "checked"}>
-      <span class="nm">${esc(name)}</span><span class="cnt">${n.dateien} ${T().files}</span></div>`;
-  }).join("");
-  $$("#tree [data-c]").forEach((c) => { c.indeterminate = mixed(c.dataset.c); });
-  $$("#tree [data-t]").forEach((b) => b.onclick = () => { const p = b.dataset.t; form.open.has(p) ? form.open.delete(p) : form.open.add(p); drawTree(); });
-  $$("#tree [data-c]").forEach((c) => c.onchange = () => {
-    // Ordner samt Unterordnern an- oder abwählen
-    sub(c.dataset.c).forEach((n) => (c.checked ? form.off.delete(n.pfad) : form.off.add(n.pfad)));
-    drawTree();
-  });
-}
 
 const val = (id) => { const e = $(id); if (!e) return null; const v = e.value.trim(); return v === "" ? null : Number(v); };
 const what = () => ($("input[name=what]:checked") || {}).value || "all";
@@ -517,12 +471,13 @@ async function submit() {
   const lines = (id) => $(id).value.split("\n").map((s) => s.trim()).filter(Boolean);
   const nur = lines("#nur");
   const ohne = lines("#ohne");
-  if (form.scope === "some") {
-    const top = form.tree.filter((n) => n.depth === 1);
-    if (top.length && top.every((n) => allOff(n.pfad))) { $("#form-msg").textContent = t.none_selected; return; }
-    ohne.push(...excludes());
-  }
   const req = { kind: form.kind, quelle, nur, ohne };
+  // Auswahl: alles gewählt = keine Einschränkung
+  if (form.inhalt && form.inhalt.src === quelle) {
+    if (!form.dbOn.size || !form.artOn.size) { $("#form-msg").textContent = t.s2_none; return; }
+    if (form.dbOn.size < form.inhalt.dbs.length) req.datenbanken = [...form.dbOn];
+    if (form.artOn.size < form.inhalt.arten.length) req.arten = [...form.artOn];
+  }
   if (form.kind === "deploy") {
     const w = what();
     req.deploy = { dry_run: $("#dry").checked, replace: $("#replace").checked, views_only: w === "views", procs_only: w === "procs",
@@ -620,21 +575,27 @@ function renderJobs() {
 
 // ---------------------------------------------------------------- Ein Lauf
 
-const TABS = ["gesamt", "objekte", "chat", "lauf", "objekttest", "bericht", "fortschritt", "dateien"];
+const TABS = ["uebersicht", "fortschritt", "lauf", "objekttest", "bericht", "dateien"];
+// Alte Links (#tab=gesamt, objekte, chat) zeigen die Übersicht
+const tabAlt = (k) => (["gesamt", "objekte", "chat"].includes(k) ? "uebersicht" : k);
 const tabsFor = (j) => TABS.filter((k) => (k !== "lauf" || ["deploy", "check"].includes(j.request.kind)) && (k !== "objekttest" || j.request.kind === "test"));
 
 async function openJob(id, tab) {
   if (current && current.timer) clearTimeout(current.timer);
-  current = { id, events: [], tab, job: null };
+  current = { id, events: [], tab: tabAlt(tab), job: null };
   cache = {};
+  ui.sel = null; ui.list = []; ui.idx = -1;
   $$("#jobs li").forEach((li) => li.classList.toggle("sel", Number(li.dataset.id) === id));
   $("#main").innerHTML = `<div class="card"><div id="jobhead"></div><div class="tabs" id="tabs"></div><div id="tab"></div></div>`;
   await poll();
   if (!current.job) return;
   const running = current.job.status === "läuft" || current.job.status === "wartet";
   const ok = tabsFor(current.job);
-  if (!current.tab || !ok.includes(current.tab)) current.tab = running ? "fortschritt" : "gesamt";
-  $("#tabs").innerHTML = ok.map((k) => `<button data-tab="${k}">${T().tabs[k]}</button>`).join("");
+  if (!current.tab || !ok.includes(current.tab)) current.tab = running ? "fortschritt" : "uebersicht";
+  // Hauptansicht vorne, der Rest klein unter «Mehr»
+  const haupt = running ? ["uebersicht", "fortschritt"] : ["uebersicht"];
+  $("#tabs").innerHTML = haupt.map((k) => `<button data-tab="${k}">${T().tabs[k]}</button>`).join("")
+    + `<span class="mehr"><span class="muted">${T().mehr}</span>${ok.filter((k) => !haupt.includes(k)).map((k) => `<button data-tab="${k}">${T().tabs[k]}</button>`).join("")}</span>`;
   $$("#tabs button").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
   showTab(current.tab);
 }
@@ -651,13 +612,15 @@ async function poll() {
   renderHead();
   if (current.tab === "fortschritt") renderProgress();
   const running = j.status === "läuft" || j.status === "wartet";
-  if (was && !running) { cache = {}; loadJobs(); openJob(id, "gesamt"); return; }
+  if (was && !running) { cache = {}; loadJobs(); openJob(id, "uebersicht"); return; }
   if (running) current.timer = setTimeout(poll, 1000);
 }
 
 function renderHead() {
   const t = T(), j = current.job, r = j.request;
   const opts = [];
+  if (r.datenbanken && r.datenbanken.length) opts.push(`${t.sel_db}: ${r.datenbanken.join(", ")}`);
+  if (r.arten && r.arten.length) opts.push(`${t.sel_art}: ${r.arten.map((a) => t.art[a] || a).join(", ")}`);
   if (r.nur.length) opts.push(t.only + " " + r.nur.join(", "));
   const short = (l) => (l.length > 3 ? `${l.length} ${lang === "de" ? "Ordner/Muster" : "folders/patterns"}` : l.map((x) => x.split("/").slice(-2).join("/")).join(", "));
   if (r.ohne.length) opts.push(t.without + " " + short(r.ohne));
@@ -683,11 +646,14 @@ function renderHead() {
 }
 
 function showTab(k) {
+  k = tabAlt(k);
   current.tab = k;
-  history.replaceState(null, "", `#lauf=${current.id}&tab=${k}`);
+  if (k !== "uebersicht") layoutBreit(false);
+  // Die Übersicht schreibt Auswahl und Objekt selbst in die Adresse
+  if (k !== "uebersicht") history.replaceState(null, "", `#lauf=${current.id}&tab=${k}`);
   $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === k));
-  ({ gesamt: renderOverall, objekte: renderObjects, lauf: renderRun, objekttest: renderTest, bericht: renderReport,
-     fortschritt: renderProgress, dateien: renderFiles, chat: renderChat })[k]();
+  ({ uebersicht: renderUebersicht, lauf: renderRun, objekttest: renderTest, bericht: renderReport,
+     fortschritt: renderProgress, dateien: renderFiles })[k]();
 }
 
 // Fortschritt: Abschnitte mit Balken, aktuelles Objekt, fertige Objekte (anklickbar), Meldungen
@@ -747,80 +713,10 @@ const actLabel = (a) => {
   return a.art;
 };
 
-async function renderChat(thinking) {
-  const t = T(), el = $("#tab");
-  if (!el.querySelector(".chat")) el.innerHTML = `<p class="muted">${t.loading}</p>`;
-  let d;
-  try { d = await api(`/api/jobs/${current.id}/chat`); } catch (e) { el.innerHTML = `<p class="bad">${esc(e.message)}</p>`; return; }
-  if (current.tab !== "chat") return;
-  if (!d.fragen.some((q) => q.id === chatCode.sel)) { const f = d.fragen.find(hatCode); chatCode.sel = f ? f.id : null; chatCode.pos = 0; chatCode.mode = "heute"; }
-  const qs = d.fragen.map((q, i) => q.id !== chatCode.sel ? `<div class="q q-${esc(q.art)} zu" data-sel="${i}"><b>${esc(q.titel)}</b>${hatCode(q) ? ` <small class="muted">· ${t.cv_show}</small>` : ""}</div>`
-    : `<div class="q q-${esc(q.art)} sel"><b>${esc(q.titel)}</b><p class="qtext">${esc(q.text)}</p><div class="qopts">
-      ${d.llm && q.erklaeren ? `<div class="qopt"><button type="button" class="btn2" data-erk="${i}">${t.chat_erk}</button></div>` : ""}
-      ${q.optionen.map((o, k) => `<div class="qopt">${o.eingabe ? `<input data-in="${i}-${k}" placeholder="${esc(o.eingabe_label || t.chat_in[o.eingabe] || "")}">` : ""}
-        <button type="button" data-q="${i}" data-o="${k}">${esc(o.label)}</button></div>`).join("")}</div></div>`).join("");
-  const msgs = d.verlauf.map((m, i) => `<div class="cmsg m-${esc(m.rolle)}"><div class="who">${esc(m.rolle === "benutzer" && m.name ? m.name : t.chat_who[m.rolle] || m.rolle)} <small class="muted">${zeit(m.zeit)}</small></div>
-      <div class="txt">${esc(m.text)}</div>
-      ${(m.aktionen || []).map((a, k) => `<button type="button" class="act" data-m="${i}" data-a="${k}">${t.chat_do}: ${esc(actLabel(a))}</button>`).join("")}
-      ${m.lauf ? `<button type="button" class="link" data-lauf="${m.lauf}">${t.chat_open} #${m.lauf}</button>` : ""}</div>`).join("");
-  const selQ = d.fragen.find((q) => q.id === chatCode.sel && hatCode(q));
-  el.innerHTML = `<div class="chat ${selQ ? "mit-code" : ""}"><div class="qs"><h3>${t.chat_q} <small class="muted">${d.fragen.length}</small></h3><div class="help">${t.chat_q_help}</div>
-      ${qs || `<p class="muted">${t.chat_q_none}</p>`}</div>
-    ${selQ ? `<div class="code"></div>` : ""}
-    <div class="conv"><h3>${t.chat_t}</h3><div class="msgs">${msgs || `<p class="muted">${esc(t.chat_empty)}</p>`}${thinking ? `<div class="cmsg m-maigrate"><span class="pulse"></span> ${t.chat_think}</div>` : ""}</div>
-      <form id="chatf"><input id="chatin" placeholder="${t.chat_ph}" autocomplete="off" ${thinking ? "disabled" : ""}><button ${thinking ? "disabled" : ""}>${t.chat_send}</button></form>
-      <div class="help">${d.llm ? t.chat_help : t.chat_nollm}</div><p id="chatmsg"></p></div></div>`;
-  const box = $(".chat .msgs"); if (box) box.scrollTop = box.scrollHeight;
-  $$(".chat [data-sel]").forEach((b) => b.onclick = () => { chatCode.sel = d.fragen[Number(b.dataset.sel)].id; chatCode.pos = 0; chatCode.mode = "heute"; renderChat(); });
-  if (selQ) {
-    const qi = d.fragen.indexOf(selQ);
-    const ersatzVon = () => { const k = selQ.optionen.findIndex((o) => o.eingabe === "sql" || o.eingabe === "target"); const i = k < 0 ? null : $(`.chat [data-in="${qi}-${k}"]`); return i ? i.value.trim() : ""; };
-    codeSpalte(selQ, ersatzVon).then((draw) => {
-      $$(`.chat [data-in^="${qi}-"]`).forEach((i) => i.oninput = () => { if (draw && chatCode.mode === "ersetzen") draw(); });
-    });
-  }
-  const run = async (aktion, frage) => {
-    try {
-      const r = await api(`/api/jobs/${current.id}/chat/aktion`, { method: "POST", body: JSON.stringify({ aktion, frage }) });
-      if (r.lauf) loadJobs();
-      renderChat();
-    } catch (e) { $("#chatmsg").innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
-  };
-  $$(".chat [data-q]").forEach((b) => b.onclick = () => {
-    const q = d.fragen[Number(b.dataset.q)], o = q.optionen[Number(b.dataset.o)];
-    const a = Object.assign({}, o.aktion);
-    if (o.eingabe) {
-      const v = $(`.chat [data-in="${b.dataset.q}-${b.dataset.o}"]`).value.trim();
-      if (!v && (o.eingabe === "sql" || o.eingabe === "target")) { $("#chatmsg").innerHTML = `<span class="bad">${t.chat_need}</span>`; return; }
-      if (v) a[o.eingabe] = v;
-    }
-    run(a, q.id);
-  });
-  $$(".chat .act").forEach((b) => b.onclick = () => run(d.verlauf[Number(b.dataset.m)].aktionen[Number(b.dataset.a)], null));
-  $$(".chat [data-lauf]").forEach((b) => b.onclick = () => { location.hash = `#lauf=${b.dataset.lauf}`; go("ergebnisse", Number(b.dataset.lauf)); });
-  const sendText = async (text) => {
-    renderChat(true);
-    try { await api(`/api/jobs/${current.id}/chat`, { method: "POST", body: JSON.stringify({ text }) }); }
-    catch (e) { /* Fehler steht im Verlauf oder unten */ }
-    if (current.tab === "chat") renderChat();
-  };
-  $$(".chat [data-erk]").forEach((b) => b.onclick = () => sendText(d.fragen[Number(b.dataset.erk)].erklaeren));
-  $("#chatf").onsubmit = async (ev) => {
-    ev.preventDefault();
-    const text = $("#chatin").value.trim();
-    if (!text) return;
-    renderChat(true);
-    try { await api(`/api/jobs/${current.id}/chat`, { method: "POST", body: JSON.stringify({ text }) }); }
-    catch (e) { /* Fehler steht im Verlauf oder unten */ }
-    if (current.tab === "chat") renderChat();
-  };
-  if (!thinking) { const i = $("#chatin"); if (i) i.focus(); }
-}
 
 // Code zu Rückfragen (U9, U16): MS SQL neben Teradata, farbig, mit Vorschau je Antwort.
 // B: dritte Spalte im Chat (eine Stelle, ‹ › blättert). C: eigene Ansicht mit allen Stellen.
 const stCache = {};
-const chatCode = { sel: null, pos: 0, mode: "heute" };
 const hatCode = (q) => q.art === "aufruf" || q.art === "fehlt";
 const fmt = (s, o) => s.replace(/\{(\w+)\}/g, (m, k) => (k in o ? o[k] : m));
 
@@ -854,121 +750,348 @@ function ersetzeObj(line, name, ziel) {
 
 const MODES = (q) => q.art === "aufruf" ? ["heute", "weglassen", "nachliefern"] : ["heute", "ersetzen", "nachliefern"];
 
-// Zwei Spalten: Quelle und Ziel einer Stelle. mode: heute | weglassen | nachliefern | ersetzen
-function diffHtml(st, q, mode, ersatz) {
-  const t = T(), short = (q.name || "").split(".").pop();
-  const row = (n, text, cls) => `<tr class="${cls || ""}"><td class="ln">${n}</td><td class="lc">${esc(text) || " "}</td></tr>`;
-  const qm = st.quelle.mark, srcCls = mode === "weglassen" ? "c-rot" : "c-gelb";
-  const src = st.quelle.zeilen.map((l, i) => row(st.quelle.start + i, l, i >= qm[0] && i <= qm[1] ? srcCls : "")).join("");
-  const stmt = st.quelle.zeilen.slice(qm[0], qm[1] + 1).map((x) => x.trim()).join(" ");
-  const z = st.ziel, rows = [];
-  let hinweis = "";
-  const func = q.objektart === "Function";
-  z.zeilen.forEach((l, i) => {
-    const n = z.start + i;
-    if (z.mark && i >= z.mark[0] && i <= z.mark[1]) {
-      if (mode === "heute") rows.push(row(n, l, "c-gelb"));
-      else if (mode === "weglassen") rows.push(row(n, l, "c-rot c-weg"));
-      else if (mode === "nachliefern") rows.push(row(n, l, "c-gruen"));
-      else {
-        const neu = ersatz ? (func ? ersetzeFunc(l, short, ersatz) : ersetzeObj(l, short, ersatz)) : null;
-        rows.push(row(n, l, "c-rot c-weg"));
-        rows.push(row("", neu ?? (ersatz ? l : t.cv_ersatz_leer), "c-gruen"));
-      }
-    } else rows.push(row(n, l, ""));
-    if (z.anker === i) {
-      if (mode === "heute") rows.push(row("", t.cv_offen + stmt, "c-gelb c-virt"));
-      else if (mode === "weglassen") rows.push(row("", t.cv_entf + stmt, "c-rot c-weg c-virt"));
-      else if (mode === "nachliefern" && st.call) rows.push(row("", "  " + st.call, "c-gruen"));
-    }
-  });
-  if (!z.zeilen.length) hinweis = t.cv_leer;
-  else if (!st.genau && z.anker == null) hinweis = t.cv_nicht;
-  else if (!st.genau) hinweis = t.cv_ungefaehr;
-  return `<div class="diff"><div class="dside"><div class="dh">${t.cv_ms} <small class="muted">${esc(st.objekt)} · ${esc(st.typ)}</small></div>
-      <div class="dcode"><table class="code-t">${src}</table></div></div>
-    <div class="dside"><div class="dh">${t.cv_td}</div><div class="dcode"><table class="code-t">${rows.join("")}</table></div>
-      ${hinweis ? `<div class="help">${hinweis}</div>` : ""}</div></div>`;
-}
 
 const legende = () => { const l = T().cv_leg; return `<span class="leg"><i class="c-rot"></i>${l.rot} <i class="c-gruen"></i>${l.gruen} <i class="c-gelb"></i>${l.gelb} <i class="c-grau"></i>${l.grau}</span>`; };
 const modeBtns = (q, mode) => `<span class="modes">${T().cv_vorschau} ${MODES(q).map((m) => `<button type="button" class="btn2 ${m === mode ? "on" : ""}" data-mode="${m}">${T().cv_modes[m]}</button>`).join("")}</span>`;
 
-// B: Code-Spalte im Chat
-async function codeSpalte(q, ersatzVon) {
-  const t = T(), box = $(".chat .code");
-  if (!box) return;
-  if (!q) { box.innerHTML = ""; return; }
-  box.innerHTML = `<h3>${t.cv_t}: ${esc(q.name)}</h3><p class="muted">${t.cv_lade}</p>`;
-  let d;
-  try { d = await stellenLaden(current.id, q); } catch (e) { box.innerHTML = `<h3>${t.cv_t}</h3><p class="bad">${esc(e.message)}</p>`; return; }
-  if (chatCode.sel !== q.id) return;
-  const draw = () => {
-    if (!d.stellen.length) { box.innerHTML = `<h3>${t.cv_t}: ${esc(q.name)}</h3><p class="muted">${t.cv_none}</p>`; return; }
-    const i = Math.min(chatCode.pos, d.stellen.length - 1), st = d.stellen[i];
-    box.innerHTML = `<h3>${t.cv_t}: ${esc(q.name)}</h3>
-      <div class="cv-nav"><button type="button" class="btn2" data-nav="-1" ${i ? "" : "disabled"}>‹</button>
-        <span>${fmt(t.cv_stelle, { i: i + 1, n: d.gesamt })} <small class="muted">${fmt(t.cv_obj, { m: d.objekte })}</small></span>
-        <button type="button" class="btn2" data-nav="1" ${i < d.stellen.length - 1 ? "" : "disabled"}>›</button>
-        <button type="button" class="link" id="cv-alle">${fmt(t.cv_alle, { n: d.gesamt })}</button></div>
-      <div class="cv-bar">${modeBtns(q, chatCode.mode)} ${legende()}</div>
-      ${diffHtml(st, q, chatCode.mode, ersatzVon())}`;
-    $$(".chat .code [data-nav]").forEach((b) => b.onclick = () => { chatCode.pos = i + Number(b.dataset.nav); draw(); });
-    $$(".chat .code [data-mode]").forEach((b) => b.onclick = () => { chatCode.mode = b.dataset.mode; draw(); });
-    $("#cv-alle").onclick = () => { stellenView = { job: current.id, art: q.art, name: q.name }; go("stellen"); };
-  };
-  draw();
-  return draw;
-}
 
 // C: alle Stellen einer Rückfrage, mit Filter und Entscheid
-let stellenView = null;
-async function renderStellen() {
-  const t = T(), sv = stellenView;
-  if (!sv) return go("ergebnisse");
-  history.replaceState(null, "", `#stellen=${sv.job}&art=${encodeURIComponent(sv.art)}&name=${encodeURIComponent(sv.name)}`);
-  $("#app").innerHTML = `<div class="card stv"><button type="button" class="link" id="stv-back">${t.cv_back}</button>
-    <h2>${esc(fmt(t.cv_kopf, { name: sv.name }))}</h2><p class="muted">${t.cv_lade}</p></div>`;
-  $("#stv-back").onclick = () => go("ergebnisse", sv.job, "chat");
-  let d, c;
-  try { [d, c] = await Promise.all([stellenLaden(sv.job, sv), api(`/api/jobs/${sv.job}/chat`)]); }
-  catch (e) { $(".stv p").outerHTML = `<p class="bad">${esc(e.message)}</p>`; return; }
-  const q = c.fragen.find((x) => x.art === sv.art && x.name === sv.name) || { art: sv.art, name: sv.name, optionen: [] };
-  let mode = "heute", db = "", filt = "", shown = 50;
-  const card = $(".stv");
-  const opts = q.optionen.map((o, k) => `<div class="qopt">${o.eingabe ? `<input data-in="${k}" placeholder="${esc(o.eingabe_label || t.chat_in[o.eingabe] || "")}">` : ""}
-      <button type="button" data-o="${k}">${esc(o.label)}</button></div>`).join("");
-  card.innerHTML = `<button type="button" class="link" id="stv-back">${t.cv_back}</button>
-    <h2>${esc(fmt(t.cv_kopf, { name: sv.name }))}</h2>
-    <p>${fmt(t.cv_anzahl, { n: d.gesamt, m: d.objekte })}</p>
-    ${q.titel ? `<div class="stv-ent"><b>${t.cv_entscheid}:</b> ${esc(q.titel)}<div class="qopts">${opts}</div></div>` : `<p class="muted">${t.cv_erledigt}</p>`}
-    <p id="stvmsg"></p>
-    <div class="cv-bar"><select id="stv-db"><option value="">${t.cv_alle_db}</option>${d.datenbanken.map((x) => `<option>${esc(x)}</option>`).join("")}</select>
-      <input id="stv-f" placeholder="${t.cv_filter}"> ${modeBtns(q, mode)} ${legende()}</div>
-    <div id="stv-list"></div>`;
-  $("#stv-back").onclick = () => go("ergebnisse", sv.job, "chat");
-  const ersatz = () => { const i = $$(".stv [data-in]").find((x) => q.optionen[Number(x.dataset.in)].eingabe !== "note"); return i ? i.value.trim() : ""; };
-  const list = () => {
-    const sel = d.stellen.filter((st) => (!db || st.db === db) && (!filt || st.objekt.toLowerCase().includes(filt)));
-    $("#stv-list").innerHTML = sel.slice(0, shown).map((st) => `<div class="stv-st">${diffHtml(st, q, mode, ersatz())}</div>`).join("")
-      + (sel.length > shown ? `<button type="button" class="btn2" id="stv-more">${fmt(t.cv_more, { n: Math.min(50, sel.length - shown) })}</button>` : "");
-    const m = $("#stv-more"); if (m) m.onclick = () => { shown += 50; list(); };
-  };
-  $("#stv-db").onchange = (e) => { db = e.target.value; shown = 50; list(); };
-  $("#stv-f").oninput = (e) => { filt = e.target.value.trim().toLowerCase(); shown = 50; list(); };
-  $$(".stv [data-mode]").forEach((b) => b.onclick = () => { mode = b.dataset.mode; $$(".stv [data-mode]").forEach((x) => x.classList.toggle("on", x === b)); list(); });
-  $$(".stv [data-in]").forEach((i) => i.oninput = () => { if (mode === "ersetzen") list(); });
-  $$(".stv [data-o]").forEach((b) => b.onclick = async () => {
-    const o = q.optionen[Number(b.dataset.o)], a = Object.assign({}, o.aktion);
-    if (o.eingabe) {
-      const v = $(`.stv [data-in="${b.dataset.o}"]`).value.trim();
-      if (!v && (o.eingabe === "sql" || o.eingabe === "target")) { $("#stvmsg").innerHTML = `<span class="bad">${t.chat_need}</span>`; return; }
-      if (v) a[o.eingabe] = v;
+
+// ---------------------------------------------------------------- Übersicht und Objektseite
+// Ablauf: Übersicht nach Datenbank und Objekttyp → Klick auf eine Zahl zeigt die Objekte →
+// Klick auf ein Objekt zeigt den Code alt und neu, farbig, mit Befunden, Rückfragen und Chat.
+
+const ui = { sel: null, list: [], idx: -1, mode: {}, chatBusy: false };
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const hasWord = (line, w) => new RegExp(`(^|[^\\w$#])${escRe(w)}($|[^\\w$#])`, "i").test(line);
+const kurzName = (m) => m.replace(/\s*\(.*\)\s*$/, "").split(".").pop();
+// Schlüssel eines Objekts wie in der Stellen-API (Quellname) und im Chat (Zielname)
+const quellKey = (r) => (r.art === "Skript" ? r.name : `${r.sdb}.${r.sname}`).toUpperCase();
+const zielKey = (r) => (r.art === "Skript" ? r.name : `${r.db}.${r.name}`);
+
+// Welche Rückfrage betrifft welches Objekt?
+function fragenZuordnen(rows, fragen) {
+  rows.forEach((r) => { r.fragen = []; });
+  for (const q of fragen) {
+    let hit;
+    if (q.art === "aufruf") {
+      const re = new RegExp(`\\bEXEC(UTE)?\\s+[\\w\\[\\].$#]*\\b${escRe(q.name)}\\b`, "i");
+      const note = ("Aufruf " + q.name + " ").toUpperCase();
+      hit = (r) => (r.quelle && re.test(r.quelle)) || r.notes.some((n) => n.toUpperCase().startsWith(note))
+        || r.missing.some((m) => /\(Procedure\)/.test(m) && kurzName(m).toUpperCase() === q.name.toUpperCase());
+    } else if (q.art === "fehlt") {
+      const k = kurzName(q.name);
+      hit = (r) => r.missing.some((m) => hasWord(m, k));
+    } else {
+      const obj = q.id.slice(q.id.indexOf(":") + 1);
+      hit = (r) => zielKey(r).toUpperCase() === obj;
     }
-    try { await api(`/api/jobs/${sv.job}/chat/aktion`, { method: "POST", body: JSON.stringify({ aktion: a, frage: q.id }) }); go("ergebnisse", sv.job, "chat"); }
-    catch (e) { $("#stvmsg").innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+    const rs = rows.filter(hit);
+    rs.forEach((r) => r.fragen.push(q));
+    q.anzahl = rs.length;
+  }
+}
+
+async function renderUebersicht() {
+  const t = T(), o = t.ov, el = $("#tab");
+  layoutBreit(false);
+  el.innerHTML = `<p class="muted">${t.loading}</p>`;
+  const [data, chat] = await Promise.all([loadRows(), api(`/api/jobs/${current.id}/chat`).catch(() => ({ fragen: [], verlauf: [], llm: false }))]);
+  if (current.tab !== "uebersicht") return;
+  if (!data) { el.innerHTML = `<p class="muted">${t.no_report}</p>`; return; }
+  current.chat = chat;
+  const { rows, run, test, dry } = data;
+  fragenZuordnen(rows, chat.fragen);
+  const cols = [["total", o.total, ""], ["rule", o.rule, "st-Ok"], ["llm", o.llm, "st-Warnung"], ["miss", o.miss, "st-Manuell"]];
+  const runCols = run ? [["ok_rule", o.ok_rule, "st-Ok"], ["ok_llm", o.ok_llm, "st-Ok"], ["rev", o.rev, "st-Hinweis"], ["bad", o.bad, "bad"], ["skip", o.skip, "muted"]] : [];
+  const testCols = test ? [["t_ok", o.t_ok, "st-Ok"], ["t_bad", o.t_bad, "bad"]] : [];
+  const all = [...cols, ...runCols, ...testCols, ["fragen", t.ue_fragen, "st-Warnung"]];
+  const dbs = [...new Set(rows.map((r) => r.sdb))];
+  const artenVon = (db) => ARTEN.filter((a) => rows.some((r) => r.sdb === db && r.art === a))
+    .concat([...new Set(rows.filter((r) => r.sdb === db).map((r) => r.art))].filter((a) => !ARTEN.includes(a)));
+  const cell = (db, art, c, cls) => {
+    const n = rows.filter((r) => (!db || r.sdb === db) && (!art || r.art === art) && CATS[c].f(r)).length;
+    const k = art === "Tabelle" && c === "llm" ? "st-Hinweis" : cls;
+    const on = ui.sel && ui.sel.db === db && ui.sel.art === art && ui.sel.c === c && !ui.sel.frage ? " on" : "";
+    return n ? `<td class="num"><button class="cell ${k}${on}" data-db="${esc(db)}" data-art="${esc(art)}" data-c="${c}">${n}</button></td>` : `<td class="num muted">·</td>`;
+  };
+  const line = (db, art, cls) => `<tr class="${cls}"><td>${art ? `<span class="ue-art">${esc(t.art[art] || art)}</span>` : db ? `<b>${esc(db)}</b>` : o.sum}</td>
+    ${all.map(([c, , k]) => cell(db, art, c, k)).join("")}</tr>`;
+  const body = dbs.map((db) => line(db, "", "ue-db") + artenVon(db).map((a) => line(db, a, "")).join("")).join("") + (dbs.length > 1 ? line("", "", "sum") : "");
+  const ab = (current.job.zusammenfassung || {}).lauf;
+  el.innerHTML = `${dry ? `<p class="box-warn">${o.planned}</p>` : ""}${ab && ab.abgebrochen ? `<p class="bad">${t.aborted}: ${esc(ab.abgebrochen)}</p>` : ""}
+    <div class="help">${t.ue_help}</div>
+    <div class="scroll-x"><table class="ov ue"><thead>
+      <tr><th></th><th colspan="4" class="band b-trans">${o.trans}</th>${run ? `<th colspan="5" class="band b-dep">${o.deploy}</th>` : ""}${test ? `<th colspan="2" class="band b-test">${o.test}</th>` : ""}<th></th></tr>
+      <tr><th>${t.ue_db}</th>${all.map(([, l]) => `<th class="num">${l}</th>`).join("")}</tr></thead>
+    <tbody>${body}</tbody></table></div>
+    <div id="ue-list"></div>`;
+  $$("#tab .cell").forEach((b) => b.onclick = () => { ui.sel = { db: b.dataset.db, art: b.dataset.art, c: b.dataset.c }; renderUebersicht(); });
+  // Auswahl aus der Adresse nur für denselben Lauf
+  const h0 = new URLSearchParams(location.hash.slice(1));
+  const h = Number(h0.get("lauf")) === current.id ? h0 : new URLSearchParams();
+  if (!ui.sel && h.get("c")) ui.sel = { db: h.get("db") || "", art: h.get("art") || "", c: h.get("c"), frage: h.get("frage") || null };
+  const want = h.get("objekt") || wantObjekt;
+  wantObjekt = null;
+  if (ui.sel) drawListe(rows); else hashUe();
+  if (want) {
+    const pool = ui.sel ? ui.list : rows;
+    let i = pool.findIndex((r) => zielKey(r).toUpperCase() === want.toUpperCase());
+    if (i < 0) { ui.list = rows; ui.sel = ui.sel || { db: "", art: "", c: "total" }; i = rows.findIndex((r) => zielKey(r).toUpperCase() === want.toUpperCase()); }
+    if (i >= 0) return openObjekt(i);
+  }
+}
+
+function hashUe(objekt) {
+  const s = ui.sel || {};
+  const p = new URLSearchParams({ lauf: current.id, tab: "uebersicht" });
+  if (s.c) { p.set("db", s.db || ""); p.set("art", s.art || ""); p.set("c", s.c); }
+  if (s.frage) p.set("frage", s.frage);
+  if (objekt) p.set("objekt", objekt);
+  history.replaceState(null, "", "#" + p.toString());
+}
+
+function selLabel() {
+  const t = T(), o = t.ov, s = ui.sel;
+  const label = { total: o.total, rule: o.rule, llm: o.llm, miss: o.miss, ok_rule: o.ok_rule, ok_llm: o.ok_llm, rev: o.rev, bad: o.bad, skip: o.skip, t_ok: o.t_ok, t_bad: o.t_bad, fragen: t.ue_fragen }[s.c] || s.c;
+  const q = s.frage && current.chat ? current.chat.fragen.find((x) => x.id === s.frage) : null;
+  return [s.db || o.sum, s.art ? t.art[s.art] || s.art : "", q ? q.titel : label].filter(Boolean).join(" › ");
+}
+
+function drawListe(rows) {
+  const t = T(), s = ui.sel;
+  ui.list = rows.filter((r) => (!s.db || r.sdb === s.db) && (!s.art || r.art === s.art) && CATS[s.c].f(r) && (!s.frage || r.fragen.some((q) => q.id === s.frage)));
+  hashUe();
+  const dep = ui.list.some((r) => r.dep), tst = ui.list.some((r) => r.test), c = t.col;
+  $("#ue-list").innerHTML = `<div class="drill"><div class="crumb"><b>${esc(selLabel())}</b> (${ui.list.length})
+      ${s.frage ? ` · <button class="link" id="ue-ohne-frage" type="button">${t.ue_alle}</button>` : ""}</div>
+    ${ui.list.length ? `<div class="scroll"><table><thead><tr><th>${c.kind}</th><th>${c.name}</th><th>${c.state}</th>${dep ? `<th>${c.deploy}</th>` : ""}${tst ? `<th>${t.test_t}</th>` : ""}
+      <th>${t.ue_fragen}</th><th>${c.reason}</th></tr></thead><tbody class="objs">
+      ${ui.list.slice(0, 2000).map((r, i) => `<tr class="click" data-i="${i}"><td>${esc(t.art[r.art] || r.art)}</td><td>${esc(r.art === "Skript" ? r.name : r.sdb + "." + r.sname)}</td>
+        <td class="${stCls(r)}">${esc(stand(r.art, r.status))}</td>${dep ? `<td>${depText(r)}</td>` : ""}
+        ${tst ? `<td>${r.test ? (r.test.ok ? `<span class="st-Ok">ok</span>` : `<span class="bad">${t.kp.t_err}</span>`) : ""}</td>` : ""}
+        <td class="num">${r.fragen.length ? `<span class="pill warn">${r.fragen.length}</span>` : ""}</td>
+        <td class="muted">${esc((r.gruende[0] || "") + (r.gruende.length > 1 ? ` (+${r.gruende.length - 1})` : ""))}</td></tr>`).join("")}</tbody></table></div>`
+      : `<p class="muted">${t.ue_leer}</p>`}</div>`;
+  const b = $("#ue-ohne-frage"); if (b) b.onclick = () => { ui.sel.frage = null; drawListe(rows); };
+  $$("#ue-list tbody.objs tr").forEach((tr) => tr.onclick = () => openObjekt(Number(tr.dataset.i)));
+}
+
+function layoutBreit(on) { const l = $(".layout"); if (l) l.classList.toggle("breit", on); }
+
+// Zeile im Ziel-Code: die gleiche Zeile wie im Ausschnitt, nächste zur erwarteten Stelle
+function zeileFinden(lines, text, erwartet) {
+  const t = (text || "").trim();
+  let best = -1;
+  lines.forEach((l, i) => { if (l.trim() === t && (best < 0 || Math.abs(i - erwartet) < Math.abs(best - erwartet))) best = i; });
+  return best >= 0 ? best : null;
+}
+
+// Markierungen für den ganzen Code eines Objekts
+function markierungen(r, srcL, tgtL, stellen) {
+  const fx = { src: new Map(), tgt: new Map(), ins: new Map() };
+  const setze = (m, i, cls) => { if (i == null || i < 0) return; const prio = { "c-rot": 3, "c-gruen": 2, "c-gelb": 1 }; const alt = m.get(i); if (!alt || prio[cls.split(" ")[0]] >= prio[alt.split(" ")[0]]) m.set(i, cls); };
+  // fehlende Objekte: gelb, wo der Name steht
+  const namen = [...new Set(r.missing.map(kurzName))];
+  srcL.forEach((l, i) => { if (namen.some((n) => hasWord(l, n))) setze(fx.src, i, "c-gelb"); });
+  tgtL.forEach((l, i) => {
+    if (namen.some((n) => hasWord(l, n))) setze(fx.tgt, i, "c-gelb");
+    if (/--\s*TODO/i.test(l)) setze(fx.tgt, i, "c-gelb");
   });
-  list();
+  // Fehler aus Teradata oder Objekttest: rot, wo ein Name aus der Meldung steht
+  const errs = [r.dep && r.dep.state === "bad" ? r.dep.err : "", r.test && !r.test.ok ? r.test.err : ""].filter(Boolean).join(" ");
+  const tok = [...errs.matchAll(/'([^']{3,})'/g)].map((m) => m[1].split(".").pop()).filter((x) => /^[\w$#]+$/.test(x));
+  if (tok.length) tgtL.forEach((l, i) => { if (tok.some((x) => hasWord(l, x))) setze(fx.tgt, i, "c-rot"); });
+  // Rückfragen: Stellen mit Vorschau je Antwort
+  for (const { q, sts } of stellen) {
+    const mode = ui.mode[q.id] || "heute", short = kurzName(q.name || "");
+    for (const st of sts) {
+      const qm = st.quelle.mark;
+      for (let k = qm[0]; k <= qm[1]; k++) setze(fx.src, st.quelle.start - 1 + k, mode === "weglassen" ? "c-rot" : "c-gelb");
+      const stmt = st.quelle.zeilen.slice(qm[0], qm[1] + 1).map((x) => x.trim()).join(" ");
+      const z = st.ziel;
+      if (z.mark) {
+        const i = zeileFinden(tgtL, z.zeilen[z.mark[0]], z.start - 1 + z.mark[0]);
+        if (i == null) continue;
+        if (mode === "heute") setze(fx.tgt, i, "c-gelb");
+        else if (mode === "weglassen") setze(fx.tgt, i, "c-rot c-weg");
+        else if (mode === "nachliefern") setze(fx.tgt, i, "c-gruen");
+        else {
+          const ersatz = (ui.ersatz && ui.ersatz[q.id]) || "";
+          const neu = ersatz ? (q.objektart === "Function" ? ersetzeFunc(tgtL[i], short, ersatz) : ersetzeObj(tgtL[i], short, ersatz)) : null;
+          setze(fx.tgt, i, "c-rot c-weg");
+          fx.ins.set(i, [...(fx.ins.get(i) || []), { text: neu ?? (ersatz ? tgtL[i] : T().cv_ersatz_leer), cls: "c-gruen" }]);
+        }
+      } else if (z.anker != null) {
+        const i = zeileFinden(tgtL, z.zeilen[z.anker], z.start - 1 + z.anker);
+        if (i == null) continue;
+        const add = (text, cls) => fx.ins.set(i, [...(fx.ins.get(i) || []), { text, cls }]);
+        if (mode === "heute") add(T().cv_offen + stmt, "c-gelb c-virt");
+        else if (mode === "weglassen") add(T().cv_entf + stmt, "c-rot c-weg c-virt");
+        else if (mode === "nachliefern" && st.call) add("  " + st.call, "c-gruen");
+      }
+    }
+  }
+  return fx;
+}
+
+function codeTabelle(lines, marks, ins) {
+  const row = (n, text, cls) => `<tr class="${cls || ""}"><td class="ln">${n}</td><td class="lc">${esc(text) || " "}</td></tr>`;
+  return `<table class="code-t">${lines.map((l, i) => row(i + 1, l, marks.get(i)) + ((ins && ins.get(i)) || []).map((x) => row("", x.text, x.cls)).join("")).join("")}</table>`;
+}
+
+async function openObjekt(idx) {
+  const t = T(), el = $("#tab");
+  ui.idx = idx;
+  const r = ui.list[idx];
+  if (!r) return renderUebersicht();
+  layoutBreit(true);
+  hashUe(zielKey(r));
+  if (r.art === "Skript" && r.quelle == null) {
+    try { const d = await api(`/api/jobs/${current.id}/quelltext?datei=${encodeURIComponent(r.loc.file)}`); r.quelle = d.text; } catch (e) { r.quelle = ""; }
+  }
+  // Stellen der Rückfragen mit Code, nur dieses Objekt
+  const stellen = [];
+  for (const q of r.fragen.filter(hatCode)) {
+    try {
+      const d = await stellenLaden(current.id, q);
+      stellen.push({ q, sts: d.stellen.filter((s) => s.objekt.toUpperCase() === quellKey(r)), d });
+    } catch (e) { /* ohne Vorschau */ }
+  }
+  if (ui.idx !== idx || current.tab !== "uebersicht") return;
+  const srcL = (r.quelle || "").split("\n"), tgtL = (r.ziel || "").split("\n");
+  const fx = markierungen(r, srcL, tgtL, stellen);
+  const befund = (g) => {
+    const cls = /^(Teradata|Objekttest)/.test(g) ? "c-rot" : /^(fehlt|LLM|offen)|fehlt:/.test(g) || /^Zeile \d+ (fehlt|offen)/.test(g) ? "c-gelb" : "";
+    return `<li class="${cls}">${esc(g)}</li>`;
+  };
+  const fragen = r.fragen.map((q) => {
+    const mode = ui.mode[q.id] || "heute";
+    const st = stellen.find((s) => s.q === q);
+    const [kurz, ...rest] = (q.text || "").split("\n\n");
+    return `<div class="q q-${esc(q.art)}" data-q="${esc(q.id)}"><b>${esc(q.titel)}</b><p class="qtext">${esc(kurz)}</p>
+      ${rest.length ? `<details><summary>${t.ob_mehr}</summary><p class="qtext">${esc(rest.join("\n\n"))}</p></details>` : ""}
+      ${hatCode(q) && st && st.sts.length ? `<div class="cv-bar">${modeBtns(q, mode)}</div>` : ""}
+      <div class="qopts">${q.optionen.map((o, k) => `<div class="qopt">${o.eingabe ? `<input data-in="${k}" placeholder="${esc(o.eingabe_label || t.chat_in[o.eingabe] || "")}" value="${esc((o.eingabe === "sql" || o.eingabe === "target") && ui.ersatz ? ui.ersatz[q.id] || "" : "")}">` : ""}
+        <button type="button" data-o="${k}">${esc(o.label)}</button></div>`).join("")}
+        ${current.chat.llm && q.erklaeren ? `<div class="qopt"><button type="button" class="btn2" data-erk="1">${t.chat_erk}</button></div>` : ""}</div>
+      ${q.anzahl > 1 ? `<button type="button" class="link" data-weitere="1">${fmt(t.ob_weitere, { n: q.anzahl - 1 })}</button>` : ""}</div>`;
+  }).join("");
+  const n = ui.list.length;
+  el.innerHTML = `<div class="ob-nav"><button type="button" class="link" id="ob-back">${t.ob_back}: ${esc(selLabel())}</button>
+      <span class="ob-step"><button type="button" class="btn2" data-step="-1" ${idx ? "" : "disabled"}>‹</button> ${fmt(t.ob_von, { i: idx + 1, n })}
+      <button type="button" class="btn2" data-step="1" ${idx < n - 1 ? "" : "disabled"}>›</button></span></div>
+    <h3>${esc(t.art[r.art] || r.art)} ${esc(r.art === "Skript" ? r.name : r.sdb + "." + r.sname)} <span class="${stCls(r)}">${esc(stand(r.art, r.status))}</span>
+      ${r.dep ? " · " + depText(r) : ""} <small class="muted">→ ${esc(r.db)}.${esc(r.art === "Skript" ? "" : r.name)}</small></h3>
+    <div class="ob-grid"><div class="ob-code">
+      <div class="cv-bar">${legende()}</div>
+      <div class="diff"><div class="dside"><div class="dh">${t.cv_ms}</div><div class="dcode ob-pane" id="ob-src">${r.quelle ? codeTabelle(srcL, fx.src) : `<p class="muted" style="padding:6px">${t.ob_quelle_fehlt}</p>`}</div></div>
+        <div class="dside"><div class="dh">${t.cv_td}</div><div class="dcode ob-pane" id="ob-tgt">${codeTabelle(tgtL, fx.tgt, fx.ins)}</div></div></div></div>
+    <div class="ob-side">
+      <h4>${t.ob_befunde}</h4>${r.gruende.length ? `<ul class="befunde">${r.gruende.map(befund).join("")}</ul>` : `<p class="muted">${t.ob_keine}</p>`}
+      ${r.art === "Tabelle" && r.status === "Warnung" ? `<div class="box-info">${t.tbl_note}</div>` : ""}
+      ${r.dep && r.dep.review && r.dep.review.length ? `<div class="box-info"><b>${t.rev_t}</b><ul>${r.dep.review.map((b) => `<li>${esc(b)}</li>`).join("")}</ul></div>` : ""}
+      ${fragen ? `<h4>${t.ob_fragen}</h4>${fragen}` : ""}<p id="obmsg"></p>
+      <h4>${t.ob_chat}</h4><div id="ob-chat"></div></div></div>`;
+  // erste Markierung sichtbar machen
+  for (const id of ["#ob-src", "#ob-tgt"]) {
+    const p = $(id), m = p && p.querySelector("tr.c-rot, tr.c-gelb, tr.c-gruen");
+    if (m) p.scrollTop = Math.max(0, m.offsetTop - 80);
+  }
+  $("#ob-back").onclick = () => { hashUe(); renderUebersicht().then(() => { const l = $("#ue-list"); if (l) l.scrollIntoView({ block: "start" }); }); };
+  $$(".ob-step [data-step]").forEach((b) => b.onclick = () => openObjekt(idx + Number(b.dataset.step)));
+  $$(".ob-side .q").forEach((card) => {
+    const q = r.fragen.find((x) => x.id === card.dataset.q);
+    card.querySelectorAll("[data-mode]").forEach((b) => b.onclick = () => { ui.mode[q.id] = b.dataset.mode; openObjekt(idx); });
+    card.querySelectorAll("[data-in]").forEach((i) => i.oninput = () => {
+      const o = q.optionen[Number(i.dataset.in)];
+      if (o.eingabe === "sql" || o.eingabe === "target") { ui.ersatz = ui.ersatz || {}; ui.ersatz[q.id] = i.value.trim(); }
+    });
+    card.querySelectorAll("[data-in]").forEach((i) => i.onchange = () => { if ((ui.mode[q.id] || "") === "ersetzen") openObjekt(idx); });
+    card.querySelectorAll("[data-o]").forEach((b) => b.onclick = async () => {
+      const o = q.optionen[Number(b.dataset.o)], a = Object.assign({}, o.aktion);
+      if (o.eingabe) {
+        const v = card.querySelector(`[data-in="${b.dataset.o}"]`).value.trim();
+        if (!v && (o.eingabe === "sql" || o.eingabe === "target")) { $("#obmsg").innerHTML = `<span class="bad">${t.chat_need}</span>`; return; }
+        if (v) a[o.eingabe] = v;
+      }
+      try {
+        const res = await api(`/api/jobs/${current.id}/chat/aktion`, { method: "POST", body: JSON.stringify({ aktion: a, frage: q.id }) });
+        if (res.lauf) loadJobs();
+        current.chat = await api(`/api/jobs/${current.id}/chat`);
+        fragenZuordnen(cache.rows.rows, current.chat.fragen);
+        openObjekt(idx);
+      } catch (e) { $("#obmsg").innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+    });
+    const erk = card.querySelector("[data-erk]"); if (erk) erk.onclick = () => objChatSenden(r, q.erklaeren);
+    const w = card.querySelector("[data-weitere]"); if (w) w.onclick = () => { ui.sel = { db: "", art: "", c: "fragen", frage: q.id }; renderUebersicht(); };
+  });
+  objChat(r);
+}
+
+// Chat zum Objekt: Verlauf mit diesem Objekt, Fragen gehen mit dem Code ans LLM
+function objChat(r) {
+  const t = T(), box = $("#ob-chat");
+  if (!box) return;
+  const key = zielKey(r);
+  const v = (current.chat.verlauf || []).map((m, i) => ({ m, i })).filter(({ m }) => m.objekt === key);
+  box.innerHTML = `<div class="msgs">${v.map(({ m, i }) => `<div class="cmsg m-${esc(m.rolle)}"><div class="who">${esc(m.rolle === "benutzer" && m.name ? m.name : t.chat_who[m.rolle] || m.rolle)} <small class="muted">${zeit(m.zeit)}</small></div>
+      <div class="txt">${esc(m.text)}</div>${(m.aktionen || []).map((a, k) => `<button type="button" class="act" data-m="${i}" data-a="${k}">${t.chat_do}: ${esc(actLabel(a))}</button>`).join("")}
+      ${m.lauf ? `<button type="button" class="link" data-lauf="${m.lauf}">${t.chat_open} #${m.lauf}</button>` : ""}</div>`).join("")
+      || `<p class="muted">${esc(current.chat.llm ? t.ob_chat_leer : t.chat_nollm)}</p>`}${ui.chatBusy ? `<div class="cmsg m-maigrate"><span class="pulse"></span> ${t.chat_think}</div>` : ""}</div>
+    <form id="ob-chatf"><input id="ob-chatin" placeholder="${t.chat_ph}" autocomplete="off" ${ui.chatBusy ? "disabled" : ""}><button ${ui.chatBusy ? "disabled" : ""}>${t.chat_send}</button></form>
+    <div class="help">${current.chat.llm ? t.ob_chat_help : ""}</div>`;
+  const m = box.querySelector(".msgs"); m.scrollTop = m.scrollHeight;
+  box.querySelectorAll(".act").forEach((b) => b.onclick = async () => {
+    try {
+      const res = await api(`/api/jobs/${current.id}/chat/aktion`, { method: "POST", body: JSON.stringify({ aktion: current.chat.verlauf[Number(b.dataset.m)].aktionen[Number(b.dataset.a)], frage: null }) });
+      if (res.lauf) loadJobs();
+      current.chat = await api(`/api/jobs/${current.id}/chat`);
+      objChat(r);
+    } catch (e) { $("#obmsg").innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+  });
+  box.querySelectorAll("[data-lauf]").forEach((b) => b.onclick = () => { location.hash = `#lauf=${b.dataset.lauf}`; go("ergebnisse", Number(b.dataset.lauf)); });
+  $("#ob-chatf").onsubmit = (ev) => { ev.preventDefault(); const x = $("#ob-chatin").value.trim(); if (x) objChatSenden(r, x); };
+}
+
+async function objChatSenden(r, text) {
+  ui.chatBusy = true; objChat(r);
+  try { await api(`/api/jobs/${current.id}/chat`, { method: "POST", body: JSON.stringify({ text, objekt: zielKey(r) }) }); } catch (e) { /* steht im Verlauf */ }
+  ui.chatBusy = false;
+  try { current.chat = await api(`/api/jobs/${current.id}/chat`); } catch (e) { /* alter Stand */ }
+  if (current.tab === "uebersicht" && ui.list[ui.idx] === r) objChat(r);
+}
+
+// ---------------------------------------------------------------- Start: Datenbanken und Objekttypen
+async function loadInhalt() {
+  const el = $("#inhalt");
+  if (!el) return;
+  if (!form.quelle) { el.textContent = T().need_source; return; }
+  if (form.inhalt && form.inhalt.src === form.quelle) return drawInhalt();
+  el.innerHTML = `<p class="muted"><span class="pulse"></span> ${T().s2_lade}</p>`;
+  try {
+    const d = await api(`/api/quellen/inhalt?quelle=${encodeURIComponent(form.quelle)}`);
+    form.inhalt = { src: form.quelle, dbs: d.datenbanken };
+    const arten = new Set(); d.datenbanken.forEach((x) => Object.keys(x.arten).forEach((a) => arten.add(a)));
+    form.inhalt.arten = ARTEN.filter((a) => arten.has(a)).concat([...arten].filter((a) => !ARTEN.includes(a)));
+    form.dbOn = new Set(d.datenbanken.map((x) => x.name));
+    form.artOn = new Set(form.inhalt.arten);
+    drawInhalt();
+  } catch (e) { el.innerHTML = `<p class="bad">${esc(e.message)}</p>`; }
+}
+
+function drawInhalt() {
+  const t = T(), el = $("#inhalt"), d = form.inhalt;
+  if (!el || !d) return;
+  const sum = (a) => d.dbs.filter((x) => form.dbOn.has(x.name)).reduce((s, x) => s + (x.arten[a] || 0), 0);
+  el.innerHTML = `<div class="scroll-x"><table class="inh"><thead><tr><th><label><input type="checkbox" id="db-all" ${form.dbOn.size === d.dbs.length ? "checked" : ""}> ${t.s2_db}</label></th>
+      ${d.arten.map((a) => `<th class="num"><label><input type="checkbox" data-art="${esc(a)}" ${form.artOn.has(a) ? "checked" : ""}> ${esc(t.art[a] || a)}</label></th>`).join("")}</tr></thead>
+    <tbody>${d.dbs.map((x) => `<tr class="${form.dbOn.has(x.name) ? "" : "off"}"><td><label><input type="checkbox" data-db="${esc(x.name)}" ${form.dbOn.has(x.name) ? "checked" : ""}> ${esc(x.name)}</label></td>
+      ${d.arten.map((a) => `<td class="num ${form.artOn.has(a) ? "" : "off"}">${x.arten[a] || "·"}</td>`).join("")}</tr>`).join("")}
+      <tr class="sum"><td>${t.s2_sum}</td>${d.arten.map((a) => `<td class="num ${form.artOn.has(a) ? "" : "off"}">${form.artOn.has(a) ? sum(a) : "·"}</td>`).join("")}</tr></tbody></table></div>`;
+  $("#db-all").onchange = (e) => { form.dbOn = new Set(e.target.checked ? d.dbs.map((x) => x.name) : []); drawInhalt(); };
+  $$("#inhalt [data-db]").forEach((c) => c.onchange = () => { c.checked ? form.dbOn.add(c.dataset.db) : form.dbOn.delete(c.dataset.db); drawInhalt(); });
+  $$("#inhalt [data-art]").forEach((c) => c.onchange = () => { c.checked ? form.artOn.add(c.dataset.art) : form.artOn.delete(c.dataset.art); drawInhalt(); });
 }
 
 // Nachliefer-Liste (U9, U16): priorisierbar, mit Status und Notiz
@@ -1067,27 +1190,30 @@ async function loadRows(fresh) {
   const run = (await file("einspielen.json")) || (await file("pruefung.json"));
   const test = await file("objekttest.json");
   const rows = [];
-  const add = (r) => rows.push(Object.assign({ missing: [], llm: [], manual: [], dep: null, test: null }, r));
+  const add = (r) => rows.push(Object.assign({ missing: [], llm: [], manual: [], notes: [], fragen: [], dep: null, test: null }, r));
   // Tabellen: «Warnung» heisst hier «wird angelegt, mit Hinweis», kein Fehler
-  for (const t of b.tables || []) add({ art: "Tabelle", db: t.database, name: t.name, status: t.status,
+  const srcDb = {};
+  for (const d of b.databases || []) srcDb[d.name.toUpperCase()] = d.source;
+  for (const t of b.tables || []) add({ art: "Tabelle", db: t.database, name: t.name, sdb: t.source_database, sname: t.source_name, status: t.status,
     manual: (t.messages || []).filter((m) => m.level !== "Info").map((m) => m.text),
     llm: (t.messages || []).filter((m) => m.level === "Warnung").map((m) => m.text.replace(/ (UX|IX|X)_\w+ /, " … ")),
     gruende: (t.messages || []).map((m) => (m.level === "Info" ? "Info: " : m.level === "Warnung" ? "Hinweis: " : "") + m.text).concat(t.deferred || []),
     ziel: t.ddl, quelle: t.source_sql || null, loc: t.loc });
-  for (const v of b.views || []) add({ art: "View", db: v.database, name: v.name, status: v.status, missing: v.missing, llm: v.llm_reasons,
+  for (const v of b.views || []) add({ art: "View", db: v.database, name: v.name, sdb: v.source_database, sname: v.source_name, status: v.status, missing: v.missing, llm: v.llm_reasons,
     gruende: [...v.llm_reasons.map((r) => "LLM: " + r), ...v.missing.map((m) => "fehlt: " + m)], ziel: v.sql, quelle: v.source_sql, loc: v.loc });
-  for (const p of b.procs || []) add({ art: "Procedure", db: p.database, name: p.name, status: p.status, missing: p.missing, llm: p.llm_reasons,
+  for (const p of b.procs || []) add({ art: "Procedure", db: p.database, name: p.name, sdb: p.source_database, sname: p.source_name, notes: p.notes, status: p.status, missing: p.missing, llm: p.llm_reasons,
     gruende: [...p.llm_reasons.map((r) => "LLM: " + r), ...p.missing.map((m) => "fehlt: " + m), ...p.notes.map((n) => "Hinweis: " + n)], ziel: p.sql, quelle: p.source_sql, loc: p.loc });
-  for (const o of b.objects || []) add({ art: o.kind, db: o.database, name: o.name, status: o.status, missing: o.missing, llm: o.llm_reasons, manual: o.manual,
+  for (const o of b.objects || []) add({ art: o.kind, db: o.database, name: o.name, sdb: o.source_database, sname: o.source_name, notes: o.notes, status: o.status, missing: o.missing, llm: o.llm_reasons, manual: o.manual,
     gruende: [...o.manual, ...o.missing.map((m) => "fehlt: " + m), ...o.llm_reasons.map((r) => "offen: " + r), ...o.notes.map((n) => "Hinweis: " + n)],
     ziel: o.sql.join(";\n\n"), quelle: o.source_sql, loc: o.loc });
   for (const s of b.scripts || []) {
-    const g = [], miss = new Set(), llm = new Set();
+    const g = [], miss = new Set(), llm = new Set(), notes = [];
     s.batches.forEach((x) => {
       x.missing.forEach((m) => { miss.add(m); g.push(`Zeile ${x.loc.line} fehlt: ${m}`); });
       x.llm_reasons.forEach((r) => { llm.add(r); g.push(`Zeile ${x.loc.line} offen: ${r}`); });
+      (x.notes || []).forEach((n) => notes.push(n));
     });
-    add({ art: "Skript", db: s.database, name: s.file.split("/").pop(), status: s.status, gruende: g, missing: [...miss], llm: [...llm],
+    add({ art: "Skript", db: s.database, name: s.file.split("/").pop(), sdb: srcDb[s.database.toUpperCase()] || s.database, notes, status: s.status, gruende: g, missing: [...miss], llm: [...llm],
       ziel: s.batches.map((x) => `-- Batch ab Zeile ${x.loc.line}${x.mode === "procedure" ? " (temporäre Procedure)" : ""}\n` + x.sql.join("\n")).join("\n\n"),
       quelle: null, loc: { file: s.file, line: 1 } });
   }
@@ -1150,89 +1276,13 @@ const CATS = {
   skip: { f: (r) => r.dep && r.dep.state === "skip", g: (r) => [r.dep.err || "–"], by: "g_reason" },
   t_ok: { f: (r) => r.test && r.test.ok, g: (r) => [r.db], by: "g_db" },
   t_bad: { f: (r) => r.test && !r.test.ok, g: (r) => [errGroup(r.test.err)], by: "g_err" },
+  fragen: { f: (r) => r.fragen && r.fragen.length > 0, g: (r) => r.fragen.map((q) => q.titel), by: "g_reason" },
 };
 // Fehlermeldungen ohne Objektnamen gruppieren: Code und Anfang der Meldung
 const errGroup = (e) => (e || "–").replace(/'[^']*'/g, "'…'").replace(/\b\w+\.\w+\b/g, "…").slice(0, 110);
 
-async function renderOverall() {
-  const t = T(), o = t.ov, el = $("#tab");
-  el.innerHTML = `<p class="muted">${t.loading}</p>`;
-  const data = await loadRows();
-  if (!data) { el.innerHTML = `<p class="muted">${t.no_report}</p>`; return; }
-  const { rows, run, test, dry } = data;
-  const arten = ARTEN.filter((a) => rows.some((r) => r.art === a)).concat([...new Set(rows.map((r) => r.art))].filter((a) => !ARTEN.includes(a)));
-  const cols = [["total", o.total, ""], ["rule", o.rule, "st-Ok"], ["llm", o.llm, "st-Warnung"], ["miss", o.miss, "st-Manuell"]];
-  const runCols = run ? [["run", o.run, ""], ["ok_rule", o.ok_rule, "st-Ok"], ["ok_llm", o.ok_llm, "st-Ok"], ["rev", o.rev, "st-Hinweis"], ["bad", o.bad, "bad"], ["skip", o.skip, "muted"]] : [];
-  const testCols = test ? [["t_ok", o.t_ok, "st-Ok"], ["t_bad", o.t_bad, "bad"]] : [];
-  const cell = (art, c, cls) => {
-    const n = rows.filter((r) => (!art || r.art === art) && CATS[c].f(r)).length;
-    const k = art === "Tabelle" && c === "llm" ? "st-Hinweis" : cls;
-    return n ? `<td class="num"><button class="cell ${k}" data-art="${esc(art || "")}" data-c="${c}">${n}</button></td>` : `<td class="num muted">·</td>`;
-  };
-  const calls = (art) => {
-    const n = rows.filter((r) => (!art || r.art === art) && r.dep).reduce((s, r) => s + r.dep.calls, 0);
-    return `<td class="num ${n ? "" : "muted"}">${n || "·"}</td>`;
-  };
-  const line = (art) => `<tr class="${art ? "" : "sum"}"><td>${art ? esc(t.art[art] || art) : o.sum}</td>${cols.map(([c, , cls]) => cell(art, c, cls)).join("")}
-    ${runCols.length ? runCols.map(([c, , cls]) => cell(art, c, cls)).join("") + calls(art) : ""}${testCols.map(([c, , cls]) => cell(art, c, cls)).join("")}</tr>`;
-  const ab = (current.job.zusammenfassung || {}).lauf;
-  const order = ((current.job.zusammenfassung || {})["übersetzung"] || {}).reihenfolge || [];
-  const chain = order.length > 1 ? `<h3>${t.lineage}</h3><div class="chain">${order.map((d, i) => `<span class="db" style="--h:${Math.round(275 - 90 * i / Math.max(1, order.length - 1))}">${esc(d)}</span>`).join(`<span class="arr">→</span>`)}</div>` : "";
-  el.innerHTML = `${dry ? `<p class="box-warn">${o.planned}</p>` : ""}${chain}${ab && ab.abgebrochen ? `<p class="bad">${t.aborted}: ${esc(ab.abgebrochen)}</p>` : ""}<h3>${o.by_kind}</h3><div class="help">${o.click}</div>
-    <div class="scroll-x"><table class="ov"><thead>
-      <tr><th></th><th colspan="4" class="band b-trans">${o.trans}</th>${run ? `<th colspan="6" class="band b-dep">${o.deploy}</th>` : ""}${test ? `<th colspan="2" class="band b-test">${o.test}</th>` : ""}</tr>
-      <tr><th>${t.col.kind}</th>${cols.map(([, l]) => `<th class="num">${l}</th>`).join("")}${runCols.map(([, l]) => `<th class="num">${l}</th>`).join("")}${run ? `<th class="num">${o.calls}</th>` : ""}
-      ${testCols.map(([, l]) => `<th class="num">${l}</th>`).join("")}</tr></thead>
-    <tbody>${arten.map(line).join("")}${line("")}</tbody></table></div>
-    <div id="drill"></div>`;
-  $$("#tab .cell").forEach((b) => b.onclick = () => {
-    $$("#tab .cell").forEach((x) => x.classList.remove("on")); b.classList.add("on");
-    drill(rows, b.dataset.art, b.dataset.c);
-  });
-  const h = new URLSearchParams(location.hash.slice(1));
-  if (h.get("c")) { const b = $(`#tab .cell[data-art="${CSS.escape(h.get("art") || "")}"][data-c="${CSS.escape(h.get("c"))}"]`); if (b) b.click(); }
-}
 
-// Drill-down: Kategorie → Gruppen (nach Grund, fehlendem Objekt, Fehler …) → Objekte → Code
-function drill(rows, art, c, grp) {
-  const t = T(), o = t.ov, cat = CATS[c];
-  const sel = rows.filter((r) => (!art || r.art === art) && cat.f(r));
-  const label = { total: o.total, rule: o.rule, llm: o.llm, miss: o.miss, run: o.run, ok_rule: o.ok_rule, ok_llm: o.ok_llm, rev: o.rev, bad: o.bad, skip: o.skip, t_ok: o.t_ok, t_bad: o.t_bad }[c];
-  history.replaceState(null, "", `#lauf=${current.id}&tab=gesamt&art=${encodeURIComponent(art)}&c=${c}`);
-  const groups = new Map();
-  for (const r of sel) for (const g of new Set(cat.g(r))) { if (!groups.has(g)) groups.set(g, []); groups.get(g).push(r); }
-  const gl = [...groups.entries()].sort((a, b) => b[1].length - a[1].length || String(a[0]).localeCompare(String(b[0])));
-  const max = gl.length ? gl[0][1].length : 1;
-  const head = `<b>${esc(art ? t.art[art] || art : o.sum)}</b> › <b>${esc(label)}</b> (${sel.length}) › `;
-  const crumb = grp === undefined
-    ? `<div class="crumb">${head}${o.by} ${o[cat.by]} · <button class="link" id="d-all" type="button">${o.all_objs}</button></div>`
-    : `<div class="crumb">${head}<button class="link" id="d-back" type="button">${o.by} ${o[cat.by]}</button> › <b>${esc(grp === null ? o.all_objs : grp)}</b></div>`;
-  let body;
-  if (grp === undefined) {
-    body = `<div class="groups">${gl.map(([g, rs], i) => `<div class="g click" data-i="${i}"><span class="gn">${esc(g)}</span>
-      <span class="gb"><span style="width:${(100 * rs.length / max).toFixed(1)}%"></span></span><span class="num">${rs.length}</span></div>`).join("")}</div>`;
-  } else {
-    const list = grp === null ? sel : groups.get(grp) || [];
-    body = objTable(list, rows);
-  }
-  $("#drill").innerHTML = `<div class="drill">${crumb}${body}<div id="detail"></div></div>`;
-  if ($("#d-all")) $("#d-all").onclick = () => drill(rows, art, c, null);
-  if ($("#d-back")) $("#d-back").onclick = () => drill(rows, art, c);
-  $$("#drill .g").forEach((d) => d.onclick = () => drill(rows, art, c, gl[Number(d.dataset.i)][0]));
-  wireObjTable(rows);
-  $("#drill").scrollIntoView({ behavior: "smooth", block: "start" });
-}
 
-function objTable(list, rows) {
-  const t = T(), c = t.col;
-  const dep = list.some((r) => r.dep), tst = list.some((r) => r.test);
-  return `<div class="scroll"><table><thead><tr><th>${c.kind}</th><th>${c.db}</th><th>${c.name}</th><th>${c.state}</th>
-    ${dep ? `<th>${c.deploy}</th>` : ""}${tst ? `<th>${t.test_t}</th>` : ""}<th>${c.reason}</th></tr></thead><tbody class="objs">
-    ${list.slice(0, 1500).map((r) => `<tr class="click" data-i="${rows.indexOf(r)}"><td>${esc(t.art[r.art] || r.art)}</td><td>${esc(r.db)}</td><td>${esc(r.name)}</td>
-      <td class="${stCls(r)}">${esc(stand(r.art, r.status))}</td>${dep ? `<td>${depText(r)}</td>` : ""}
-      ${tst ? `<td>${r.test ? (r.test.ok ? `<span class="st-Ok">ok</span>` : `<span class="bad">${t.kp.t_err}</span>`) : ""}</td>` : ""}
-      <td class="muted">${esc((r.gruende[0] || "") + (r.gruende.length > 1 ? ` (+${r.gruende.length - 1})` : ""))}</td></tr>`).join("")}</tbody></table></div>`;
-}
 
 function depText(r) {
   if (!r.dep) return "";
@@ -1241,41 +1291,7 @@ function depText(r) {
     bad: `<span class="bad">${o.bad}</span>`, skip: `<span class="muted">${o.skip}</span>` }[r.dep.state];
 }
 
-function wireObjTable(rows) {
-  $$("tbody.objs tr").forEach((tr) => tr.onclick = () => {
-    $$("tbody.objs tr").forEach((x) => x.classList.remove("sel")); tr.classList.add("sel");
-    detail(rows[Number(tr.dataset.i)]);
-  });
-}
 
-async function renderObjects() {
-  const t = T(), el = $("#tab");
-  el.innerHTML = `<p class="muted">${t.loading}</p>`;
-  const data = await loadRows();
-  if (!data) { el.innerHTML = `<p class="muted">${t.no_report}</p>`; return; }
-  const { rows, run } = data;
-  const arten = [...new Set(rows.map((r) => r.art))];
-  el.innerHTML = `<div class="filters">
-      <select id="f-art"><option value="">${t.all_kinds}</option>${arten.map((a) => `<option value="${esc(a)}">${esc(t.art[a] || a)}</option>`).join("")}</select>
-      <select id="f-st"><option value="">${t.any_state}</option><option value="Ok">${t.st_ok}</option><option value="Warnung">${t.st_warn}</option><option value="Manuell">${t.st_man}</option>
-        ${run ? `<option value="E-ok">${t.deployed}</option><option value="E-bad">${t.dep_bad}</option>` : ""}</select>
-      <input id="f-q" type="text" placeholder="${t.search}"><span class="muted" id="f-n"></span></div>
-    <div id="objlist"></div><div id="detail"></div>`;
-  const draw = () => {
-    const a = $("#f-art").value, st = $("#f-st").value, q = $("#f-q").value.toLowerCase();
-    const shown = rows.filter((r) => (!a || r.art === a)
-      && (!st || (st === "E-ok" ? r.dep && r.dep.state.startsWith("ok") : st === "E-bad" ? r.dep && r.dep.state === "bad" : r.status === st))
-      && (!q || (r.db + "." + r.name + " " + r.gruende.join(" ")).toLowerCase().includes(q)));
-    $("#f-n").textContent = `${shown.length} ${t.of} ${rows.length}`;
-    $("#objlist").innerHTML = objTable(shown, rows);
-    wireObjTable(rows);
-  };
-  $("#f-art").onchange = draw; $("#f-st").onchange = draw; $("#f-q").oninput = draw;
-  draw();
-  const hit = wantObjekt && rows.find((r) => r.db + "." + r.name === wantObjekt);
-  wantObjekt = null;
-  if (hit) detail(hit);
-}
 
 function detail(r) {
   const t = T();
@@ -1411,7 +1427,6 @@ $$("nav button").forEach((b) => b.onclick = () => go(b.dataset.view));
   const h = new URLSearchParams(location.hash.slice(1));
   if (h.get("lauf")) go("ergebnisse", Number(h.get("lauf")), h.get("tab"));
   else if (h.has("nachlieferung")) go("nachlieferung");
-  else if (h.get("stellen")) { stellenView = { job: Number(h.get("stellen")), art: h.get("art"), name: h.get("name") }; go("stellen"); }
   else shell();
   setInterval(loadJobs, 3000);
 })();

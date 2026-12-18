@@ -30,6 +30,21 @@ pub struct Config {
     /// Gezielter Lauf (C1, aus dem Chat), nicht aus der Datei.
     #[serde(skip)]
     pub gezielt: Gezielt,
+    /// Auswahl beim Start: nur diese Datenbanken und Objektarten, nicht aus der Datei.
+    #[serde(skip)]
+    pub auswahl: Auswahl,
+}
+
+/// Auswahl beim Start eines Laufs. Übersetzt wird die ganze Quelle, weil Views und
+/// Procedures die Tabellen anderer Datenbanken kennen müssen. Ergebnis, Bericht und
+/// Einspielen enthalten danach nur die gewählten Objekte.
+#[derive(Debug, Clone, Default)]
+pub struct Auswahl {
+    /// Quell-Datenbanken; leer = alle.
+    pub datenbanken: Vec<String>,
+    /// `Tabelle`, `View`, `Procedure`, `Function`, `Trigger`, `Synonym`, `Sequence`, `Skript`;
+    /// leer = alle.
+    pub arten: Vec<String>,
 }
 
 /// Gezielter Lauf: nur bestimmte Views und Procedures neu einspielen (C1).

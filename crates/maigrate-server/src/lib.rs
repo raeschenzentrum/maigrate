@@ -12,7 +12,7 @@ mod chat;
 mod nachlieferung;
 mod stellen;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
@@ -55,6 +55,12 @@ pub struct JobRequest {
     /// Beim gezielten Lauf das LLM auch für Objekte nehmen, die über Regeln gehen.
     #[serde(default)]
     pub llm_erzwingen: bool,
+    /// Auswahl beim Start: nur diese Quell-Datenbanken (leer = alle).
+    #[serde(default)]
+    pub datenbanken: Vec<String>,
+    /// Auswahl beim Start: nur diese Objektarten (leer = alle).
+    #[serde(default)]
+    pub arten: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -204,6 +210,10 @@ fn run_job(shared: &Arc<Shared>, id: u64) {
         objekte: req.objekte.clone(),
         hinweis: req.hinweis.clone(),
         llm_erzwingen: req.llm_erzwingen,
+    };
+    cfg.auswahl = maigrate_core::config::Auswahl {
+        datenbanken: req.datenbanken.clone(),
+        arten: req.arten.clone(),
     };
     // Neu übersetzen heisst: nicht die gespeicherte Antwort des LLM nehmen
     cfg.llm.fresh = !req.objekte.is_empty();
@@ -544,6 +554,40 @@ fn find_zips(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Datenbanken und Objektarten einer Quelle, für die Auswahl beim Start. Dafür übersetzt
+/// mAIgrate die Quelle einmal nach den Regeln (ohne LLM, ohne Teradata). Das Ergebnis bleibt
+/// im Speicher, bis sich die Datei ändert.
+fn inhalt(sh: &Shared, pfad: &str) -> Result<Value> {
+    static CACHE: Mutex<Option<HashMap<String, (u64, Value)>>> = Mutex::new(None);
+    let p = Path::new(pfad);
+    let mtime = std::fs::metadata(p)?
+        .modified()?
+        .duration_since(UNIX_EPOCH)?
+        .as_secs();
+    if let Some((t, v)) = CACHE.lock().unwrap().get_or_insert_default().get(pfad)
+        && *t == mtime
+    {
+        return Ok(v.clone());
+    }
+    let tr = maigrate_core::runner::translate(p, &sh.cfg)?;
+    let mut dbs: Vec<Value> = Vec::new();
+    for (db, art, n) in tr.inhalt() {
+        match dbs.last_mut() {
+            Some(d) if d["name"] == db.as_str() => {
+                d["arten"][&art] = json!(n);
+            }
+            _ => dbs.push(json!({"name": db, "arten": {art: n}})),
+        }
+    }
+    let v = json!({"datenbanken": dbs});
+    CACHE
+        .lock()
+        .unwrap()
+        .get_or_insert_default()
+        .insert(pfad.to_owned(), (mtime, v.clone()));
+    Ok(v)
+}
+
 /// Quellen für die Auswahl: hochgeladene Zips und Zips aus `[server] quellen_ordner`.
 fn quellen(sh: &Shared) -> Vec<Value> {
     let up = sh.dir.join("quellen");
@@ -760,6 +804,20 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
             let pfad = std::fs::canonicalize(&p).unwrap_or(p).display().to_string();
             respond_json(req, 201, &json!({"pfad": pfad, "name": name}))
         }
+        (Method::Get, ["api", "quellen", "inhalt"]) => {
+            let q = param("quelle").unwrap_or_default();
+            // Nur Quellen aus der Liste: hochgeladen oder aus [server] quellen_ordner
+            let bekannt = quellen(sh)
+                .iter()
+                .any(|x| x["pfad"].as_str() == Some(q.trim()));
+            if !bekannt {
+                return respond_json(req, 400, &json!({"fehler": "Quelle unbekannt"}));
+            }
+            match inhalt(sh, q.trim()) {
+                Ok(v) => respond_json(req, 200, &v),
+                Err(e) => respond_json(req, 400, &json!({"fehler": format!("{e:#}")})),
+            }
+        }
         (Method::Get, ["api", "quellen", "ordner"]) => {
             let Some(q) = param("quelle") else {
                 return respond_json(req, 400, &json!({"fehler": "Quelle fehlt"}));
@@ -900,6 +958,22 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
                            "llm": !sh.cfg.llm.url.is_empty()});
             respond_json(req, 200, &v)
         }
+        // Quelltext einer Datei aus der Quelle des Laufs (Skripte haben ihn nicht im Bericht)
+        (Method::Get, ["api", "jobs", id, "quelltext"]) => {
+            let id: u64 = id.parse().unwrap_or(0);
+            let Some(job) = sh.with_job(id, |j| j.clone()) else {
+                return respond_json(req, 404, &json!({"fehler": "Lauf nicht gefunden"}));
+            };
+            let datei = param("datei").unwrap_or_default();
+            let f = maigrate_core::source::open(Path::new(job.request.quelle.trim()))
+                .and_then(|s| s.files())
+                .ok()
+                .and_then(|v| v.into_iter().find(|f| f.path == datei));
+            match f {
+                Some(f) => respond_json(req, 200, &json!({"text": f.text})),
+                None => respond_json(req, 404, &json!({"fehler": "Datei nicht in der Quelle"})),
+            }
+        }
         // Code zu einer Rückfrage: alle Stellen, MS SQL neben Teradata
         (Method::Get, ["api", "jobs", id, "stellen"]) => {
             let id: u64 = id.parse().unwrap_or(0);
@@ -939,7 +1013,10 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
             let Some(job) = sh.with_job(id, |j| j.clone()) else {
                 return respond_json(req, 404, &json!({"fehler": "Lauf nicht gefunden"}));
             };
-            let a = chat::ask(sh, &job, &text, user.as_deref().unwrap_or(""));
+            let objekt = v["objekt"]
+                .as_str()
+                .filter(|o| !o.is_empty() && o.len() <= 300);
+            let a = chat::ask(sh, &job, &text, user.as_deref().unwrap_or(""), objekt);
             respond_json(req, 200, &a)
         }
         (Method::Post, ["api", "jobs", id, "chat", "aktion"]) => {
@@ -1004,6 +1081,8 @@ mod tests {
             objekte: vec![],
             hinweis: String::new(),
             llm_erzwingen: false,
+            datenbanken: vec![],
+            arten: vec![],
         }
     }
 

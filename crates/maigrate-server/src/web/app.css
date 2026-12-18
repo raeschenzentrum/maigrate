@@ -133,7 +133,7 @@ pre.code { background: var(--code); padding: 10px; border-radius: 8px; overflow:
 .settings form label { display: block; margin: 10px 0; color: var(--muted); font-size: 13px; }
 
 /* Neuer Lauf: Formular links, laufende Läufe rechts */
-.layout.start { grid-template-columns: minmax(420px, 560px) minmax(300px, 1fr); }
+.layout.start { grid-template-columns: minmax(420px, 760px) minmax(300px, 1fr); }
 @media (max-width: 1000px) { .layout.start { grid-template-columns: 1fr; } }
 .side { display: flex; flex-direction: column; gap: 20px; }
 .jobs .r { font-size: 12.5px; margin: 2px 0; }
@@ -328,3 +328,42 @@ tr.c-virt td.lc { font-style: italic; }
 .stv #stv-f { width: 240px; }
 .stv-st { margin: 14px 0; padding-top: 10px; border-top: 1px solid var(--line); }
 .stv .dcode { max-height: none; }
+
+/* Übersicht nach Datenbank und Objekttyp, Objektseite */
+.layout.breit { grid-template-columns: 1fr; }
+.layout.breit > aside { display: none; }
+.tabs .mehr { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; font-size: .9em; }
+.tabs .mehr button { padding: 6px 8px; }
+table.ue tr.ue-db td { border-top: 2px solid var(--line); background: var(--soft); }
+table.ue .ue-art { padding-left: 16px; display: inline-block; }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.ob-nav { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.ob-step { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.ob-grid { display: grid; grid-template-columns: minmax(0, 2.4fr) minmax(320px, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1100px) { .ob-grid { grid-template-columns: 1fr; } }
+.ob-pane { max-height: 72vh; }
+.ob-code table.code-t td.lc { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ob-side h4 { margin: 10px 0 4px; }
+.ob-side .befunde { margin: 0; padding-left: 0; list-style: none; }
+.ob-side .befunde li { padding: 3px 8px; border-radius: 4px; margin: 2px 0; font-size: .92em; overflow-wrap: anywhere; }
+.ob-side .q { border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+.ob-side .q-fehler { border-left-color: var(--bad); } .ob-side .q-pruefen { border-left-color: var(--violet); }
+.ob-side .q-fehlt, .ob-side .q-aufruf { border-left-color: var(--warn); }
+.ob-side .q b, .ob-side .qtext { overflow-wrap: anywhere; }
+.ob-side .qtext { white-space: pre-wrap; margin: 4px 0; }
+.ob-side .qopts { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.ob-side .qopt { display: flex; gap: 6px; }
+.ob-side .qopt input { flex: 1; min-width: 0; }
+#ob-chat .msgs { max-height: 40vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 4px 2px; }
+#ob-chat .cmsg { border-radius: 10px; padding: 8px 10px; max-width: 95%; }
+#ob-chat .m-benutzer { align-self: flex-end; background: var(--accent-soft); }
+#ob-chat .m-maigrate { align-self: flex-start; background: var(--grey-soft); }
+#ob-chat .m-entscheid { align-self: center; background: var(--ok-soft); font-size: .92em; }
+#ob-chat .who { font-weight: 600; font-size: .85em; margin-bottom: 2px; }
+#ob-chat .txt { white-space: pre-wrap; overflow-wrap: anywhere; }
+#ob-chat .act { display: block; margin-top: 6px; }
+#ob-chat form { display: flex; gap: 6px; margin-top: 8px; }
+#ob-chat form input { flex: 1; }
+table.inh { width: 100%; }
+table.inh label { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-weight: inherit; }
+table.inh tr.off td, table.inh td.off { opacity: .45; }

@@ -163,8 +163,11 @@ fn exec_end(lines: &[&str], i: usize) -> usize {
 }
 
 /// Anker in Teradata: Index der Zeile, nach der die Stelle läge.
-fn anker(src: &[&str], at: usize, tgt: &[&str]) -> Option<usize> {
+/// `weg`: Zeilen der Quelle, die in Teradata fehlen (andere Aufrufe desselben Namens). Sie
+/// zählen nicht, sonst zieht z. B. ihr Datenbankname den Anker auf eine falsche Zeile.
+fn anker(src: &[&str], at: usize, tgt: &[&str], weg: &HashSet<usize>) -> Option<usize> {
     let ctx: Vec<(usize, HashSet<String>)> = (1..=KONTEXT.min(at))
+        .filter(|k| !weg.contains(&(at - k)))
         .map(|k| (KONTEXT + 1 - k, words(src[at - k])))
         .collect();
     let mut best = (0, 0);
@@ -380,6 +383,14 @@ pub fn stellen(bericht: &Value, quelle: &Path, art: &str, name: &str) -> Value {
         let tpos: Vec<usize> = (0..tgt.len())
             .filter(|&k| has_word(&code_only(tgt[k]), short))
             .collect();
+        let mut weg: HashSet<usize> = HashSet::new();
+        if aufruf {
+            for k in 0..src.len() {
+                if is_exec(src[k], short) {
+                    weg.extend(k..=exec_end(&src, k));
+                }
+            }
+        }
         let mut n_hit = 0;
         let mut i = 0;
         while i < src.len() {
@@ -404,7 +415,7 @@ pub fn stellen(bericht: &Value, quelle: &Path, art: &str, name: &str) -> Value {
             n_hit += 1;
             let (ziel, genau_b) = match genau {
                 Some(k) => (snippet(&tgt, k, k), true),
-                _ => match anker(&src, i, &tgt) {
+                _ => match anker(&src, i, &tgt, &weg) {
                     Some(k) => {
                         let s = k.saturating_sub(RAND);
                         let e2 = (k + RAND + 1).min(tgt.len());
@@ -493,5 +504,26 @@ mod tests {
         assert!(z["zeilen"][k].as_str().unwrap().contains("V_QUELLE;"));
         assert_eq!(s["call"], "CALL MG_ADM.ZP_LOG(v_ERR, v_ROW_ANZ, 'INSERT');");
         assert_eq!(s["genau"], false);
+    }
+
+    #[test]
+    fn anker_ohne_andere_aufrufe() {
+        // Zweiter Aufruf: der erste fehlt in Teradata und darf den Anker nicht über seinen
+        // Datenbanknamen auf die Zeile mit ADM ziehen
+        let src = "CREATE PROCEDURE dbo.P AS\nSET @D = [ADM].[dbo].[F] ()\nINSERT INTO dbo.T_ZIEL\nSELECT * FROM dbo.V_QUELLE\nIF (@ERR <> 0)\nBEGIN\nEXECUTE [ADM].[dbo].[ZP_LOG] @ERR\nRETURN(-1)\nEND\nELSE IF (@N = 0)\nBEGIN\nEXECUTE [ADM].[dbo].[ZP_LOG] @ERR\nRETURN(-2)\nEND";
+        let tgt = "REPLACE PROCEDURE MG_X.P ()\nBEGIN\n  SET v_D = ADM.dbo.F ();\n  INSERT INTO MG_X.T_ZIEL\n    SELECT * FROM MG_X.V_QUELLE;\nEND;";
+        let b = json!({
+            "procs": [{"source_database": "X", "source_name": "P", "source_sql": src, "sql": tgt, "missing": []}],
+        });
+        let v = stellen(&b, Path::new("/gibt/es/nicht"), "aufruf", "ZP_LOG");
+        assert_eq!(v["gesamt"], 2);
+        for s in v["stellen"].as_array().unwrap() {
+            let z = &s["ziel"];
+            let k = z["anker"].as_u64().unwrap() as usize;
+            assert!(
+                z["zeilen"][k].as_str().unwrap().contains("V_QUELLE;"),
+                "{z}"
+            );
+        }
     }
 }

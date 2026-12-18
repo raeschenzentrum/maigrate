@@ -19,7 +19,9 @@ use crate::{report, source};
 /// Quelle lesen (mit Filter aus `[source]`) und nach den Regeln übersetzen.
 pub fn translate(quelle: &Path, cfg: &Config) -> Result<Translation> {
     let src = source::open_filtered(quelle, &cfg.source)?;
-    crate::pipeline::translate(src.as_ref(), cfg)
+    let mut tr = crate::pipeline::translate(src.as_ref(), cfg)?;
+    tr.auswahl(&cfg.auswahl);
+    Ok(tr)
 }
 
 /// Übersetzen und Ziel-SQL samt Bericht schreiben.

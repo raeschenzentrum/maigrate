@@ -322,7 +322,9 @@ pub fn fragen(sh: &Shared, job: &Job) -> Vec<Value> {
     // 1. Aufrufe, die vorläufig wegfallen
     for (name, r) in &rb.file.procedure.calls {
         let note = r.note.clone().unwrap_or_default();
-        if r.action == "drop" && vorlaeufig(&note) {
+        // Nur, wenn der Lauf Aufrufe davon enthält: sonst gibt es nichts zu zeigen
+        let n_calls = call_of(name).map_or(0, |c| c["aufrufe"].as_u64().unwrap_or(0));
+        if r.action == "drop" && vorlaeufig(&note) && n_calls > 0 {
             let d = proc_detail(name, Some(&note), call_of(name), miss_of(name));
             out.push(with_detail(json!({
                 "id": format!("call:{}", name.to_uppercase()),
@@ -542,12 +544,68 @@ Object names for neu_uebersetzen are target names as in the run (e.g. MG_DB.NAME
 Write the answer first, then the AKTION lines. Never invent object names.";
 
 /// Antwort auf eine Frage im Chat.
-pub fn ask(sh: &Arc<Shared>, job: &Job, text: &str, user: &str) -> Value {
+/// Code und Befunde eines Objekts aus dem Bericht, als Kontext fürs LLM. `objekt`: Zielname
+/// `DB.NAME`, bei Skripten der Dateiname.
+fn objekt_kontext(sh: &Shared, id: u64, objekt: &str) -> Option<String> {
+    let b = result_json(sh, id, "bericht.json")?;
+    let cut = |s: &str| -> String {
+        if s.chars().count() > 6000 {
+            s.chars().take(6000).collect::<String>() + "\n…"
+        } else {
+            s.to_owned()
+        }
+    };
+    let list = |v: &Value| -> String {
+        v.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|x| x.as_str())
+            .collect::<Vec<_>>()
+            .join("; ")
+    };
+    for key in ["views", "procs", "objects", "tables"] {
+        for o in b[key].as_array().into_iter().flatten() {
+            let n = format!(
+                "{}.{}",
+                o["database"].as_str().unwrap_or_default(),
+                o["name"].as_str().unwrap_or_default()
+            );
+            if !n.eq_ignore_ascii_case(objekt) {
+                continue;
+            }
+            let ziel = match &o["sql"] {
+                Value::Array(a) => a
+                    .iter()
+                    .filter_map(|x| x.as_str())
+                    .collect::<Vec<_>>()
+                    .join(";\n"),
+                v => v
+                    .as_str()
+                    .or(o["ddl"].as_str())
+                    .unwrap_or_default()
+                    .to_owned(),
+            };
+            return Some(format!(
+                "Object {n}, status {}.\nMissing objects: {}\nNo rule for: {}\nNotes: {}\n\nMS SQL source:\n{}\n\nTeradata translation:\n{}",
+                o["status"].as_str().unwrap_or_default(),
+                list(&o["missing"]),
+                list(&o["llm_reasons"]),
+                list(&o["notes"]),
+                cut(o["source_sql"].as_str().unwrap_or_default()),
+                cut(&ziel)
+            ));
+        }
+    }
+    None
+}
+
+pub fn ask(sh: &Arc<Shared>, job: &Job, text: &str, user: &str, objekt: Option<&str>) -> Value {
     let status = status_text(job);
+    let obj = objekt.map(|o| json!(o)).unwrap_or(Value::Null);
     push(
         sh,
         job.id,
-        json!({"rolle": "benutzer", "name": user, "text": text, "zeit": now()}),
+        json!({"rolle": "benutzer", "name": user, "text": text, "zeit": now(), "objekt": obj}),
     );
     let t = text.trim().trim_end_matches('?').to_lowercase();
     let (antwort, aktionen) = if ["status", "stand", "fortschritt", "wo stehen wir"]
@@ -580,6 +638,7 @@ pub fn ask(sh: &Arc<Shared>, job: &Job, text: &str, user: &str) -> Value {
             .as_array()
             .into_iter()
             .flatten()
+            .filter(|e| e["objekt"] == obj)
             .rev()
             .take(8)
             .collect::<Vec<_>>()
@@ -593,8 +652,12 @@ pub fn ask(sh: &Arc<Shared>, job: &Job, text: &str, user: &str) -> Value {
                 )
             })
             .collect();
+        let ctx = objekt
+            .and_then(|o| objekt_kontext(sh, job.id, o))
+            .map(|c| format!("The user looks at this object:\n{c}\n\n"))
+            .unwrap_or_default();
         let user_msg = format!(
-            "Status of the run:\n{status}\n\nOpen questions of mAIgrate:\n{}\n\nConversation so far:\n{}\n\nQuestion of the user:\n{text}",
+            "{ctx}Status of the run:\n{status}\n\nOpen questions of mAIgrate:\n{}\n\nConversation so far:\n{}\n\nQuestion of the user:\n{text}",
             if qs.is_empty() {
                 "none".into()
             } else {
@@ -607,7 +670,7 @@ pub fn ask(sh: &Arc<Shared>, job: &Job, text: &str, user: &str) -> Value {
             Err(e) => (format!("{status}\n\nLLM nicht erreichbar: {e:#}"), vec![]),
         }
     };
-    let entry = json!({"rolle": "maigrate", "text": antwort, "aktionen": aktionen, "zeit": now()});
+    let entry = json!({"rolle": "maigrate", "text": antwort, "aktionen": aktionen, "zeit": now(), "objekt": obj});
     push(sh, job.id, entry.clone());
     entry
 }
@@ -758,6 +821,8 @@ pub fn act(
                 objekte: objs.clone(),
                 hinweis: aktion["hinweis"].as_str().unwrap_or("").trim().to_owned(),
                 llm_erzwingen: aktion["llm"].as_bool().unwrap_or(true),
+                datenbanken: job.request.datenbanken.clone(),
+                arten: job.request.arten.clone(),
             };
             let id = super::enqueue(sh, r).map_err(|e| anyhow::anyhow!(e))?;
             neu = Some(id);

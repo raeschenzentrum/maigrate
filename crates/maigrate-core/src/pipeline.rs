@@ -36,6 +36,77 @@ pub struct Translation {
     pub db_order: Vec<String>,
 }
 
+impl Translation {
+    /// Quell-Datenbank zu einer Ziel-Datenbank.
+    fn source_db(&self, target: &str) -> String {
+        self.databases
+            .iter()
+            .find(|d| d.name.eq_ignore_ascii_case(target))
+            .map_or_else(|| target.to_owned(), |d| d.source.clone())
+    }
+
+    /// Objekte je Quell-Datenbank und Art: `(Datenbank, Art, Anzahl)`, sortiert.
+    pub fn inhalt(&self) -> Vec<(String, String, usize)> {
+        let mut m: BTreeMap<(String, String), usize> = BTreeMap::new();
+        let mut add =
+            |db: &str, art: &str| *m.entry((db.to_owned(), art.to_owned())).or_default() += 1;
+        for t in &self.tables {
+            add(&t.source_database, "Tabelle");
+        }
+        for v in &self.views {
+            add(&v.source_database, "View");
+        }
+        for p in &self.procs {
+            add(&p.source_database, "Procedure");
+        }
+        for o in &self.objects {
+            add(&o.source_database, o.kind.label());
+        }
+        for s in &self.scripts {
+            add(&self.source_db(&s.database), "Skript");
+        }
+        m.into_iter().map(|((d, a), n)| (d, a, n)).collect()
+    }
+
+    /// Nur die gewählten Datenbanken und Arten behalten (siehe [`crate::config::Auswahl`]).
+    pub fn auswahl(&mut self, a: &crate::config::Auswahl) {
+        let db_ok = |db: &str| {
+            a.datenbanken.is_empty() || a.datenbanken.iter().any(|x| x.eq_ignore_ascii_case(db))
+        };
+        let art_ok =
+            |art: &str| a.arten.is_empty() || a.arten.iter().any(|x| x.eq_ignore_ascii_case(art));
+        if a.datenbanken.is_empty() && a.arten.is_empty() {
+            return;
+        }
+        let script_dbs: Vec<String> = self
+            .scripts
+            .iter()
+            .map(|s| self.source_db(&s.database))
+            .collect();
+        let mut i = 0;
+        self.scripts.retain(|_| {
+            let ok = art_ok("Skript") && db_ok(&script_dbs[i]);
+            i += 1;
+            ok
+        });
+        self.tables
+            .retain(|t| art_ok("Tabelle") && db_ok(&t.source_database));
+        self.views
+            .retain(|v| art_ok("View") && db_ok(&v.source_database));
+        self.procs
+            .retain(|p| art_ok("Procedure") && db_ok(&p.source_database));
+        self.objects
+            .retain(|o| art_ok(o.kind.label()) && db_ok(&o.source_database));
+        self.databases.retain(|d| db_ok(&d.source));
+        let keep: Vec<String> = self
+            .databases
+            .iter()
+            .map(|d| d.name.to_uppercase())
+            .collect();
+        self.db_order.retain(|d| keep.contains(&d.to_uppercase()));
+    }
+}
+
 pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
     let files = source.files()?;
     let mut encodings = BTreeMap::new();
