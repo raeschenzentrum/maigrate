@@ -9,6 +9,7 @@
 
 pub mod auth;
 mod chat;
+mod merkliste;
 mod nachlieferung;
 mod stellen;
 
@@ -21,6 +22,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, bail};
 use maigrate_core::Config;
 use maigrate_core::deploy::DeployOptions;
+use maigrate_core::herkunft::Herkunft;
 use maigrate_core::progress::{Event, Progress};
 use maigrate_core::runner;
 use serde::{Deserialize, Serialize};
@@ -556,17 +558,23 @@ fn find_zips(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
 
 /// Was die Oberfläche über eine Quelle wissen muss, bevor ein Lauf startet.
 struct QuellInfo {
-    mtime: u64,
+    /// Änderungszeit der Quelle und der lokalen Regeln.
+    stand: (u64, u64),
+    tr: maigrate_core::Translation,
     /// Datenbanken mit Anzahl je Objektart, für die Auswahl.
     inhalt: Value,
     /// Lineage der ganzen Quelle; die Oberfläche filtert auf die Auswahl.
-    lineage: Value,
-    /// MS-SQL-Code je Objekt der Lineage.
-    code: HashMap<String, String>,
+    lineage: Herkunft,
+}
+
+fn mtime(p: &Path) -> Result<u64> {
+    let t = std::fs::metadata(p)?.modified()?;
+    Ok(t.duration_since(UNIX_EPOCH)?.as_secs())
 }
 
 /// Inhalt und Lineage einer Quelle. Dafür übersetzt mAIgrate die Quelle einmal nach den Regeln
-/// (ohne LLM, ohne Teradata). Das Ergebnis bleibt im Speicher, bis sich die Datei ändert.
+/// (ohne LLM, ohne Teradata). Das Ergebnis bleibt im Speicher, bis sich die Datei oder die
+/// lokalen Regeln ändern.
 fn quell_info(sh: &Shared, pfad: &str) -> Result<Arc<QuellInfo>> {
     static CACHE: Mutex<Option<HashMap<String, Arc<QuellInfo>>>> = Mutex::new(None);
     // Nur Quellen aus der Liste: hochgeladen oder aus [server] quellen_ordner
@@ -574,16 +582,14 @@ fn quell_info(sh: &Shared, pfad: &str) -> Result<Arc<QuellInfo>> {
         bail!("Quelle unbekannt");
     }
     let p = Path::new(pfad);
-    let mtime = std::fs::metadata(p)?
-        .modified()?
-        .duration_since(UNIX_EPOCH)?
-        .as_secs();
+    let regeln = Path::new(&sh.cfg.rules.dir).join("rules.toml");
+    let stand = (mtime(p)?, mtime(&regeln).unwrap_or(0));
     if let Some(i) = CACHE.lock().unwrap().get_or_insert_default().get(pfad)
-        && i.mtime == mtime
+        && i.stand == stand
     {
         return Ok(i.clone());
     }
-    let (tr, h) = maigrate_core::runner::translate_mit_herkunft(p, &sh.cfg)?;
+    let (tr, lineage) = maigrate_core::runner::translate_mit_herkunft(p, &sh.cfg)?;
     let mut dbs: Vec<Value> = Vec::new();
     for (db, art, n) in tr.inhalt() {
         match dbs.last_mut() {
@@ -594,10 +600,10 @@ fn quell_info(sh: &Shared, pfad: &str) -> Result<Arc<QuellInfo>> {
         }
     }
     let info = Arc::new(QuellInfo {
-        mtime,
+        stand,
+        tr,
         inhalt: json!({"datenbanken": dbs}),
-        lineage: serde_json::to_value(&h)?,
-        code: h.code,
+        lineage,
     });
     CACHE
         .lock()
@@ -605,6 +611,72 @@ fn quell_info(sh: &Shared, pfad: &str) -> Result<Arc<QuellInfo>> {
         .get_or_insert_default()
         .insert(pfad.to_owned(), info.clone());
     Ok(info)
+}
+
+/// Teradata-Code eines Laufs je `DB.NAME`: die Übersetzung, bei Einspiel-Läufen die
+/// eingespielte Fassung (z. B. vom LLM).
+fn lauf_code(sh: &Shared, id: u64) -> HashMap<String, Vec<String>> {
+    let lies = |n: &str| -> Value {
+        std::fs::read_to_string(sh.job_dir(id).join("ergebnis").join(n))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    };
+    let mut m = HashMap::new();
+    let (b, e) = (lies("bericht.json"), lies("einspielen.json"));
+    for liste in [
+        &b["views"],
+        &b["procs"],
+        &b["objects"],
+        &e["views"],
+        &e["procs"],
+    ] {
+        for o in liste.as_array().into_iter().flatten() {
+            let sql: Vec<String> = match &o["sql"] {
+                Value::String(s) if !s.is_empty() => vec![s.clone()],
+                Value::Array(a) => a
+                    .iter()
+                    .filter_map(|x| x.as_str().map(str::to_owned))
+                    .collect(),
+                _ => continue,
+            };
+            let name = format!(
+                "{}.{}",
+                o["database"].as_str().unwrap_or_default(),
+                o["name"].as_str().unwrap_or_default()
+            );
+            m.insert(name.to_uppercase(), sql);
+        }
+    }
+    m
+}
+
+/// Lineage des Ziels: aus dem Code eines fertigen Laufs mit derselben Quelle, sonst aus der
+/// Übersetzung nach den heutigen Regeln. Behalten wird nur die zuletzt gefragte.
+fn ziel_lineage(sh: &Shared, pfad: &str, lauf: Option<u64>) -> Result<Arc<Herkunft>> {
+    type Letzte = Option<(String, Arc<QuellInfo>, Arc<Herkunft>)>;
+    static LETZTE: Mutex<Letzte> = Mutex::new(None);
+    let info = quell_info(sh, pfad)?;
+    let mut key = String::new();
+    if let Some(id) = lauf {
+        let Some(j) = sh.with_job(id, |j| j.clone()) else {
+            bail!("Lauf {id} nicht gefunden");
+        };
+        if j.request.quelle.trim() != pfad {
+            bail!("Lauf {id} hat eine andere Quelle");
+        }
+        key = format!("{id}/{}", j.beendet.unwrap_or(0));
+    }
+    if let Some((k, i, h)) = LETZTE.lock().unwrap().as_ref()
+        && *k == key
+        && Arc::ptr_eq(i, &info)
+    {
+        return Ok(h.clone());
+    }
+    let code = lauf.map(|id| lauf_code(sh, id)).unwrap_or_default();
+    let h = Arc::new(maigrate_core::herkunft::ziel(&info.tr, &code));
+    *LETZTE.lock().unwrap() = Some((key, info, h.clone()));
+    Ok(h)
 }
 
 /// Quellen für die Auswahl: hochgeladene Zips und Zips aus `[server] quellen_ordner`.
@@ -823,19 +895,32 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
             let pfad = std::fs::canonicalize(&p).unwrap_or(p).display().to_string();
             respond_json(req, 201, &json!({"pfad": pfad, "name": name}))
         }
-        (Method::Get, ["api", "quellen", was @ ("inhalt" | "lineage" | "code")]) => {
+        (Method::Get, ["api", "quellen", "inhalt"]) => {
+            match quell_info(sh, param("quelle").unwrap_or_default().trim()) {
+                Ok(i) => respond_json(req, 200, &i.inhalt),
+                Err(e) => respond_json(req, 400, &json!({"fehler": format!("{e:#}")})),
+            }
+        }
+        // Lineage der Quelle oder des Ziels (`seite=ziel`, wahlweise mit `lauf`)
+        (Method::Get, ["api", "quellen", was @ ("lineage" | "code")]) => {
             let q = param("quelle").unwrap_or_default();
-            match quell_info(sh, q.trim()) {
-                Ok(i) => match *was {
-                    "inhalt" => respond_json(req, 200, &i.inhalt),
-                    "lineage" => respond_json(req, 200, &i.lineage),
-                    _ => match i.code.get(&param("id").unwrap_or_default()) {
-                        Some(c) => respond_json(req, 200, &json!({"text": c})),
-                        None => {
-                            respond_json(req, 404, &json!({"fehler": "Objekt nicht im Export"}))
-                        }
-                    },
-                },
+            let q = q.trim();
+            let antwort = |h: &Herkunft| -> (u16, Value) {
+                if *was == "lineage" {
+                    return (200, json!(h));
+                }
+                match h.code.get(&param("id").unwrap_or_default()) {
+                    Some(c) => (200, json!({"text": c})),
+                    None => (404, json!({"fehler": "Objekt nicht im Export"})),
+                }
+            };
+            let r = if param("seite").as_deref() == Some("ziel") {
+                ziel_lineage(sh, q, param("lauf").and_then(|l| l.parse().ok())).map(|h| antwort(&h))
+            } else {
+                quell_info(sh, q).map(|i| antwort(&i.lineage))
+            };
+            match r {
+                Ok((code, v)) => respond_json(req, code, &v),
                 Err(e) => respond_json(req, 400, &json!({"fehler": format!("{e:#}")})),
             }
         }
@@ -966,6 +1051,59 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
             };
             match r {
                 Ok(l) => respond_json(req, 200, &json!({"eintraege": l})),
+                Err(e) => respond_json(req, 400, &json!({"fehler": format!("{e:#}")})),
+            }
+        }
+        // Merkliste: was beim Durchsehen auffällt
+        (Method::Get, ["api", "merkliste"]) => {
+            match merkliste::load(&PathBuf::from(&sh.cfg.rules.dir)) {
+                Ok(l) => respond_json(req, 200, &json!({"eintraege": l})),
+                Err(e) => respond_json(req, 500, &json!({"fehler": format!("{e:#}")})),
+            }
+        }
+        (Method::Get, ["api", "merkliste.md"]) => {
+            match merkliste::load(&PathBuf::from(&sh.cfg.rules.dir)) {
+                Ok(l) => respond_text(
+                    req,
+                    200,
+                    "text/markdown; charset=utf-8",
+                    merkliste::markdown(&l).into_bytes(),
+                ),
+                Err(e) => respond_json(req, 500, &json!({"fehler": format!("{e:#}")})),
+            }
+        }
+        (Method::Post, ["api", "merkliste"]) => {
+            let mut body = String::new();
+            req.as_reader().read_to_string(&mut body)?;
+            let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+            let dir = PathBuf::from(&sh.cfg.rules.dir);
+            let wann = format!(
+                "{}, {}",
+                chat::today(),
+                user.as_deref().unwrap_or("ohne Anmeldung")
+            );
+            let id = v["id"].as_u64().unwrap_or(0);
+            let r = if v["neu"].is_object() {
+                serde_json::from_value(v["neu"].clone())
+                    .map_err(anyhow::Error::from)
+                    .and_then(|e| merkliste::add(&dir, e, &wann))
+            } else if v["loeschen"] == true {
+                merkliste::remove(&dir, id).map(|_| (id, false))
+            } else {
+                merkliste::update(
+                    &dir,
+                    id,
+                    v["status"].as_str(),
+                    v["notiz"].as_str(),
+                    v["nach"].as_u64().map(|n| n as usize),
+                    &wann,
+                )
+                .map(|_| (id, false))
+            };
+            match r.and_then(|(id, neu)| Ok((id, neu, merkliste::load(&dir)?))) {
+                Ok((id, neu, l)) => {
+                    respond_json(req, 200, &json!({"id": id, "neu": neu, "eintraege": l}))
+                }
                 Err(e) => respond_json(req, 400, &json!({"fehler": format!("{e:#}")})),
             }
         }

@@ -396,3 +396,14 @@ table.inh tr.off td, table.inh td.off { opacity: .45; }
 .a-Tabelle .lk { fill: var(--accent); } .a-View .lk { fill: var(--teal); } .a-Procedure .lk { fill: var(--orange); } .a-Function .lk { fill: var(--violet); } .a-Skript .lk { fill: var(--warn); }
 .l1 { font-size: 12px; font-weight: 600; fill: var(--fg); } .l2 { font-size: 10.5px; fill: var(--muted); } .lh { font-size: 11px; font-weight: 600; fill: var(--muted); }
 .lm-more { cursor: pointer; } .lm-more rect { fill: none; stroke: var(--line); } .lm-more text { font-size: 12px; fill: var(--accent); }
+
+/* Merkliste */
+.mkmenu { position: fixed; z-index: 20; min-width: 220px; max-width: min(620px, 94vw); background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px rgba(16, 24, 40, .22); padding: 4px; }
+.mkmenu button { display: block; width: 100%; text-align: left; background: none; color: var(--fg); border: 0; border-radius: 5px; padding: 7px 10px; font: inherit; overflow-wrap: anywhere; cursor: pointer; }
+.mkmenu button:hover, .mkmenu button:focus { background: var(--accent-soft); outline: none; }
+.mktoast { position: fixed; z-index: 19; right: 20px; bottom: 20px; width: min(420px, 92vw); background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--ok); border-radius: 8px; box-shadow: 0 8px 28px rgba(16, 24, 40, .22); padding: 10px 12px; overflow-wrap: anywhere; }
+.mktoast form { display: flex; gap: 6px; margin-top: 8px; } .mktoast input { flex: 1; min-width: 0; }
+.mkn { overflow-wrap: anywhere; }
+.mk-add { gap: 8px; margin: 10px 0; } .mk-add input { flex: 1; min-width: 180px; }
+.nl { margin: 20px 24px; }
+.mk-add { display: flex; } .mk-add button { flex: none; }

@@ -38,7 +38,7 @@ pub struct Translation {
 
 impl Translation {
     /// Quell-Datenbank zu einer Ziel-Datenbank.
-    fn source_db(&self, target: &str) -> String {
+    pub fn source_db(&self, target: &str) -> String {
         self.databases
             .iter()
             .find(|d| d.name.eq_ignore_ascii_case(target))

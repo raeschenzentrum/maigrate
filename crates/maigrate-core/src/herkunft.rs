@@ -1,7 +1,7 @@
-//! Lineage der Quelle: welches Objekt liest, schreibt oder ruft welches andere.
+//! Lineage der Quelle und des Ziels: welches Objekt liest, schreibt oder ruft welches andere.
 //!
-//! Gelesen wird der MS-SQL-Code, nicht die Übersetzung. So zählen auch Aufrufe, die nach den
-//! Regeln wegfallen, und Objekte, die im Export fehlen. Die Kanten zeigen in Richtung der
+//! [`herkunft`] liest den MS-SQL-Code, [`ziel`] den übersetzten Teradata-Code. In der Quelle
+//! zählen darum auch Aufrufe, die nach den Regeln wegfallen, im Ziel nicht mehr. Die Kanten zeigen in Richtung der
 //! Daten: gelesene Tabelle → View → Procedure → geschriebene Tabelle. Aufrufe von Procedures
 //! zeigen vom Aufrufer zum Aufgerufenen.
 //!
@@ -18,9 +18,13 @@ use crate::source::SourceFile;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Knoten {
-    /// `DB.SCHEMA.NAME` gross geschrieben, bei Skripten der Pfad der Datei.
+    /// `DB.SCHEMA.NAME` (Ziel: `DB.NAME`) gross geschrieben, bei Skripten der Pfad der Datei.
     pub id: String,
     pub db: String,
+    /// Quell-Datenbank, für die Auswahl; in der Lineage der Quelle gleich `db`.
+    pub qdb: String,
+    /// Id desselben Objekts auf der anderen Seite (Quelle ↔ Ziel).
+    pub partner: String,
     pub name: String,
     /// `Tabelle`, `View`, `Procedure`, `Function`, …, `Skript`; bei fehlenden Objekten die
     /// Vermutung aus der Verwendung.
@@ -29,6 +33,8 @@ pub struct Knoten {
     pub fehlt: bool,
     /// Enthält dynamisches SQL; Verweise darin fehlen.
     pub dynamisch: bool,
+    /// Ziel: der Code enthält noch `-- TODO`, ist also nicht fertig übersetzt.
+    pub todo: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -45,7 +51,7 @@ pub struct Herkunft {
     pub knoten: Vec<Knoten>,
     /// `(von, nach, Art)` als Index in `knoten`.
     pub kanten: Vec<(usize, usize, Kante)>,
-    /// MS-SQL-Code je Knoten, für die Anzeige.
+    /// Code je Knoten, für die Anzeige.
     #[serde(skip)]
     pub code: HashMap<String, String>,
 }
@@ -141,11 +147,17 @@ const KEINE_ALIAS: &[&str] = &[
 
 struct Leser<'a> {
     kat: &'a Katalog,
+    /// Bekannte Schemas, im Ziel die bekannten Datenbanken: `x.f(…)` ist nur dann ein Aufruf.
     schemas: &'a HashSet<String>,
+    /// Nur Ziel: Quell-Datenbank → Ziel-Datenbank. Gesetzt heisst Teradata-Code mit
+    /// zweiteiligen Namen; dreiteilige sind Verweise, die nicht übersetzt sind.
+    td: Option<&'a HashMap<String, String>>,
     db: String,
     schema: String,
     out: BTreeSet<Verweis>,
     dynamisch: bool,
+    /// Im Code selbst angelegte Procedures (Ziel: temporäre Procedure eines Skripts).
+    eigene: HashSet<String>,
 }
 
 impl Leser<'_> {
@@ -187,10 +199,27 @@ impl Leser<'_> {
         };
         // Ganzer Name, sonst ohne letzten Teil (Spalte: DB.dbo.TABELLE.SPALTE), sonst dbo
         let mut kand = vec![drei(parts)];
-        if !sicher && n >= 3 {
+        if let Some(dbs) = self.td {
+            let leer = String::new;
+            kand = match n {
+                1 => vec![(self.db.clone(), leer(), parts[0].clone())],
+                // alias.spalte, z. B. in EXTRACT(YEAR FROM d.SPALTE)
+                2 if !self.schemas.contains(&parts[0].to_uppercase()) => return false,
+                2 => vec![(parts[0].clone(), leer(), parts[1].clone())],
+                // Nicht übersetzter Verweis DB.dbo.NAME, oder Spalte DB.TABELLE.SPALTE
+                _ => {
+                    let q = &parts[n - 3];
+                    let d = dbs.get(&q.to_uppercase()).unwrap_or(q);
+                    vec![
+                        (d.clone(), leer(), parts[n - 1].clone()),
+                        (q.clone(), leer(), parts[n - 2].clone()),
+                    ]
+                }
+            };
+        } else if !sicher && n >= 3 {
             kand.push(drei(&parts[..n - 1]));
         }
-        if n == 1 && !self.schema.eq_ignore_ascii_case("dbo") {
+        if n == 1 && self.td.is_none() && !self.schema.eq_ignore_ascii_case("dbo") {
             kand.push((self.db.clone(), "dbo".into(), parts[0].clone()));
         }
         for d in &kand {
@@ -221,7 +250,10 @@ impl Leser<'_> {
         }
         let d = &kand[0];
         let system = matches!(d.1.to_uppercase().as_str(), "SYS" | "INFORMATION_SCHEMA")
-            || matches!(d.0.to_uppercase().as_str(), "MASTER" | "MSDB" | "TEMPDB")
+            || matches!(
+                d.0.to_uppercase().as_str(),
+                "MASTER" | "MSDB" | "TEMPDB" | "DBC" | "SYSLIB" | "TD_SYSFNLIB" | "SYSUDTLIB"
+            )
             || (kante == Kante::Ruft && {
                 let u = d.2.to_lowercase();
                 u.starts_with("sp_") || u.starts_with("xp_")
@@ -306,8 +338,14 @@ impl Leser<'_> {
                 {
                     from.retain(|d| *d != tiefe);
                 }
-                if kw("EXEC") || kw("EXECUTE") {
+                let call = self.td.is_some() && kw("CALL");
+                if call || kw("EXEC") || kw("EXECUTE") {
                     let mut j = i + 1;
+                    if self.td.is_some() && t.get(j).is_some_and(|y| y.is_kw("IMMEDIATE")) {
+                        self.dynamisch = true;
+                        i = j + 1;
+                        continue;
+                    }
                     if t.get(j).is_some_and(|y| y.is_sym('(')) {
                         self.dynamisch = true;
                         i = j;
@@ -336,11 +374,29 @@ impl Leser<'_> {
                         continue;
                     }
                 }
-                let naechstes = |k: &str| t.get(i + 1).is_some_and(|y| y.is_kw(k));
+
                 // DDL und Fremdschlüssel: der Name danach ist kein Datenfluss
                 let vor = |k: &str| i > 0 && t[i - 1].is_kw(k);
-                let ddl = if kw("REFERENCES")
+                let naechstes = |k: &str| t.get(i + 1).is_some_and(|y| y.is_kw(k));
+                // Teradata: CREATE MULTISET TABLE t AS (SELECT …) schreibt, ohne AS nicht
+                let td_tabelle = self.td.is_some() && kw("TABLE");
+                if td_tabelle
+                    && let Some((p, e)) = name_at(t, i + 1)
+                    && t.get(e).is_some_and(|y| y.is_kw("AS"))
+                {
+                    self.verweis(&p, true, Kante::Schreibt, "Tabelle/View");
+                    i = e;
+                    continue;
+                }
+                let ddl = if kw("REFERENCES") && naechstes("WITH") {
+                    // Teradata: REFERENCES WITH [NO] CHECK OPTION tabelle
+                    (i + 1..t.len().min(i + 6))
+                        .find(|&k| t[k].is_kw("OPTION"))
+                        .map(|k| k + 1)
+                } else if kw("REFERENCES")
+                    || td_tabelle
                     || (kw("TABLE") && (vor("CREATE") || vor("ALTER") || vor("DROP")))
+                    || (self.td.is_some() && (kw("PROCEDURE") || kw("VIEW")))
                 {
                     Some(i + 1)
                 } else if kw("INDEX") && !vor("DROP") {
@@ -351,7 +407,11 @@ impl Leser<'_> {
                 } else {
                     None
                 };
-                if let Some((_, e)) = ddl.and_then(|z| name_at(t, z)) {
+                if let Some((p, e)) = ddl.and_then(|z| name_at(t, z)) {
+                    if kw("PROCEDURE") {
+                        self.eigene
+                            .insert(p.last().map(|n| n.to_uppercase()).unwrap_or_default());
+                    }
                     i = e;
                     continue;
                 }
@@ -448,103 +508,171 @@ impl Leser<'_> {
     }
 }
 
+/// Ein Objekt, wie es in die Lineage kommt.
+struct Obj {
+    id: String,
+    db: String,
+    qdb: String,
+    partner: String,
+    /// Im Ziel leer.
+    schema: String,
+    name: String,
+    art: String,
+    /// Code für die Anzeige.
+    code: String,
+    /// Code zum Lesen, je Statement mit eigenem Kopf.
+    teile: Vec<String>,
+}
+
+fn id(d: &str, s: &str, n: &str) -> String {
+    if s.is_empty() {
+        format!("{d}.{n}").to_uppercase()
+    } else {
+        format!("{d}.{s}.{n}").to_uppercase()
+    }
+}
+
+/// Quell- und Zielname eines Objekts: Datenbank, Schema, Name und Datenbank, Name.
+type Namen<'a> = (&'a str, &'a str, &'a str, &'a str, &'a str);
+
+/// Alle Objekte ausser Skripten mit Quell- und Zielcode.
+fn objekte(tr: &Translation) -> Vec<(Namen<'_>, &'static str, &str, Vec<String>)> {
+    let mut v: Vec<(Namen, &'static str, &str, Vec<String>)> = Vec::new();
+    macro_rules! n {
+        ($o:expr) => {
+            (
+                $o.source_database.as_str(),
+                $o.source_schema.as_str(),
+                $o.source_name.as_str(),
+                $o.database.as_str(),
+                $o.name.as_str(),
+            )
+        };
+    }
+    for t in &tr.tables {
+        v.push((n!(t), "Tabelle", &t.source_sql, vec![t.ddl.clone()]));
+    }
+    for x in &tr.views {
+        v.push((n!(x), "View", &x.source_sql, vec![x.sql.clone()]));
+    }
+    for x in &tr.procs {
+        v.push((n!(x), "Procedure", &x.source_sql, vec![x.sql.clone()]));
+    }
+    for x in &tr.objects {
+        v.push((n!(x), x.kind.label(), &x.source_sql, x.sql.clone()));
+    }
+    v
+}
+
+fn skript_name(file: &str) -> String {
+    file.rsplit('/').next().unwrap_or(file).to_owned()
+}
+
 /// Lineage der Quelle. `files`: Dateien der Quelle, für den Text der Skripte.
 pub fn herkunft(tr: &Translation, files: &[SourceFile]) -> Herkunft {
-    struct Obj {
-        id: String,
-        db: String,
-        schema: String,
-        name: String,
-        art: String,
-        code: String,
-    }
-    let id3 = |d: &str, s: &str, n: &str| format!("{d}.{s}.{n}").to_uppercase();
-    let mut objs: Vec<Obj> = Vec::new();
-    let mut add = |d: &str, s: &str, n: &str, art: &str, code: &str| {
-        objs.push(Obj {
-            id: id3(d, s, n),
+    let mut objs: Vec<Obj> = objekte(tr)
+        .into_iter()
+        .map(|((d, s, n, zd, zn), art, code, _)| Obj {
+            id: id(d, s, n),
             db: d.into(),
+            qdb: d.into(),
+            partner: id(zd, "", zn),
             schema: s.into(),
             name: n.into(),
             art: art.into(),
             code: code.into(),
-        });
-    };
-    for t in &tr.tables {
-        add(
-            &t.source_database,
-            &t.source_schema,
-            &t.source_name,
-            "Tabelle",
-            &t.source_sql,
-        );
-    }
-    for v in &tr.views {
-        add(
-            &v.source_database,
-            &v.source_schema,
-            &v.source_name,
-            "View",
-            &v.source_sql,
-        );
-    }
-    for p in &tr.procs {
-        add(
-            &p.source_database,
-            &p.source_schema,
-            &p.source_name,
-            "Procedure",
-            &p.source_sql,
-        );
-    }
-    for o in &tr.objects {
-        add(
-            &o.source_database,
-            &o.source_schema,
-            &o.source_name,
-            o.kind.label(),
-            &o.source_sql,
-        );
-    }
-    let mut kat: Katalog = HashMap::new();
-    let mut schemas: HashSet<String> = HashSet::from(["DBO".to_owned()]);
-    for o in &objs {
-        kat.insert(
-            (
-                o.db.to_uppercase(),
-                o.schema.to_uppercase(),
-                o.name.to_uppercase(),
-            ),
-            o.art.clone(),
-        );
-        schemas.insert(o.schema.to_uppercase());
-    }
+            teile: vec![code.into()],
+        })
+        .collect();
+    let mut schemas: HashSet<String> = objs.iter().map(|o| o.schema.to_uppercase()).collect();
+    schemas.insert("DBO".into());
     let text: HashMap<&str, &str> = files
         .iter()
         .map(|f| (f.path.as_str(), f.text.as_str()))
         .collect();
-    let quell_db: HashMap<String, &str> = tr
-        .databases
-        .iter()
-        .map(|d| (d.name.to_uppercase(), d.source.as_str()))
-        .collect();
     for s in &tr.scripts {
+        let db = tr.source_db(&s.database);
+        let code = text.get(s.file.as_str()).copied().unwrap_or_default();
         objs.push(Obj {
             id: s.file.clone(),
-            db: quell_db
-                .get(&s.database.to_uppercase())
-                .map_or_else(|| s.database.clone(), |d| (*d).to_owned()),
+            db: db.clone(),
+            qdb: db,
+            partner: s.file.clone(),
             schema: "dbo".into(),
-            name: s.file.rsplit('/').next().unwrap_or(&s.file).to_owned(),
+            name: skript_name(&s.file),
             art: "Skript".into(),
-            code: text
-                .get(s.file.as_str())
-                .copied()
-                .unwrap_or_default()
-                .to_owned(),
+            code: code.to_owned(),
+            teile: vec![code.to_owned()],
         });
     }
+    baue(objs, schemas, None)
+}
 
+/// Lineage des Ziels aus dem Teradata-Code. `code`: Fassungen, die statt der Übersetzung
+/// gelten (z. B. aus einem Lauf), je `DB.NAME` gross geschrieben.
+pub fn ziel(tr: &Translation, code: &HashMap<String, Vec<String>>) -> Herkunft {
+    let mut objs: Vec<Obj> = objekte(tr)
+        .into_iter()
+        .map(|((d, s, n, zd, zn), art, _, sql)| {
+            let key = id(zd, "", zn);
+            let teile = code.get(&key).cloned().unwrap_or(sql);
+            Obj {
+                id: key,
+                db: zd.into(),
+                qdb: d.into(),
+                partner: id(d, s, n),
+                schema: String::new(),
+                name: zn.into(),
+                art: art.into(),
+                code: teile.join(";\n\n"),
+                teile,
+            }
+        })
+        .collect();
+    for s in &tr.scripts {
+        let teile: Vec<String> = s.batches.iter().flat_map(|b| b.sql.clone()).collect();
+        objs.push(Obj {
+            id: s.file.clone(),
+            db: s.database.clone(),
+            qdb: tr.source_db(&s.database),
+            partner: s.file.clone(),
+            schema: String::new(),
+            name: skript_name(&s.file),
+            art: "Skript".into(),
+            code: teile.join("\n\n"),
+            teile,
+        });
+    }
+    let dbs: HashMap<String, String> = tr
+        .databases
+        .iter()
+        .map(|d| (d.source.to_uppercase(), d.name.clone()))
+        .collect();
+    let bekannt = objs
+        .iter()
+        .map(|o| o.db.to_uppercase())
+        .chain(dbs.values().map(|d| d.to_uppercase()))
+        .collect();
+    baue(objs, bekannt, Some(&dbs))
+}
+
+fn baue(
+    objs: Vec<Obj>,
+    schemas: HashSet<String>,
+    td: Option<&HashMap<String, String>>,
+) -> Herkunft {
+    let kat: Katalog = objs
+        .iter()
+        .filter(|o| o.art != "Skript")
+        .map(|o| {
+            let k = (
+                o.db.to_uppercase(),
+                o.schema.to_uppercase(),
+                o.name.to_uppercase(),
+            );
+            (k, o.art.clone())
+        })
+        .collect();
     let mut h = Herkunft::default();
     let mut index: BTreeMap<String, usize> = BTreeMap::new();
     let mut roh: Vec<(String, BTreeSet<Verweis>)> = Vec::new();
@@ -552,22 +680,24 @@ pub fn herkunft(tr: &Translation, files: &[SourceFile]) -> Herkunft {
         let mut l = Leser {
             kat: &kat,
             schemas: &schemas,
+            td,
             db: o.db.clone(),
             schema: o.schema.clone(),
             out: BTreeSet::new(),
             dynamisch: false,
+            eigene: HashSet::new(),
         };
         if o.art != "Tabelle" {
-            for b in lex(&o.code) {
+            for b in o.teile.iter().flat_map(|c| lex(c)) {
                 let t = &b.tokens;
                 if o.art == "Skript" {
                     if t.first().is_some_and(|x| x.is_kw("USE")) && t.len() >= 2 {
                         l.db = t[1].text.clone();
                     }
                     // Definitionen in derselben Datei sind eigene Objekte
-                    let def = t
-                        .first()
-                        .is_some_and(|x| x.is_kw("CREATE") || x.is_kw("ALTER"))
+                    let def = td.is_none()
+                        && t.first()
+                            .is_some_and(|x| x.is_kw("CREATE") || x.is_kw("ALTER"))
                         && t.iter().take(4).any(|x| {
                             ["VIEW", "PROCEDURE", "PROC", "FUNCTION", "TRIGGER"]
                                 .iter()
@@ -595,6 +725,16 @@ pub fn herkunft(tr: &Translation, files: &[SourceFile]) -> Herkunft {
                     })
                     .and_then(|k| name_at(t, k + 1).map(|(_, e)| e))
                     .unwrap_or(0);
+                // Teradata: REPLACE TRIGGER x AFTER UPDATE ON t REFERENCING …
+                if td.is_some()
+                    && o.art == "Trigger"
+                    && let Some(k) = (kopf..t.len()).find(|&k| t[k].is_kw("ON"))
+                    && let Some((p, e)) = name_at(t, k + 1)
+                {
+                    l.verweis(&p, true, Kante::Liest, "Tabelle/View");
+                    l.lies(&t[e..]);
+                    continue;
+                }
                 let quelle = match o.art.as_str() {
                     "Trigger" => t.get(kopf).is_some_and(|x| x.is_kw("ON")),
                     "Synonym" => t.get(kopf).is_some_and(|x| x.is_kw("FOR")),
@@ -610,33 +750,41 @@ pub fn herkunft(tr: &Translation, files: &[SourceFile]) -> Herkunft {
                 l.lies(&t[kopf..]);
             }
         }
+        let eigene = std::mem::take(&mut l.eigene);
+        l.out.retain(|r| !(r.fehlt && eigene.contains(&r.ziel.2)));
         if !index.contains_key(&o.id) {
             index.insert(o.id.clone(), h.knoten.len());
             h.knoten.push(Knoten {
                 id: o.id.clone(),
                 db: o.db,
+                qdb: o.qdb,
+                partner: o.partner,
                 name: o.name,
                 art: o.art,
                 fehlt: false,
                 dynamisch: l.dynamisch,
+                todo: td.is_some() && o.code.contains("-- TODO"),
             });
             h.code.insert(o.id.clone(), o.code);
         }
         roh.push((o.id, l.out));
     }
     let mut kanten: BTreeSet<(usize, usize, Kante)> = BTreeSet::new();
-    for (id, refs) in roh {
-        let ich = index[&id];
+    for (von, refs) in roh {
+        let ich = index[&von];
         for r in refs {
-            let z = id3(&r.ziel.0, &r.ziel.1, &r.ziel.2);
+            let z = id(&r.ziel.0, &r.ziel.1, &r.ziel.2);
             let du = *index.entry(z.clone()).or_insert_with(|| {
                 h.knoten.push(Knoten {
                     id: z,
+                    qdb: r.db.clone(),
                     db: r.db,
+                    partner: String::new(),
                     name: r.name,
                     art: r.art,
                     fehlt: r.fehlt,
                     dynamisch: false,
+                    todo: false,
                 });
                 h.knoten.len() - 1
             });
@@ -673,10 +821,12 @@ mod tests {
         let mut l = Leser {
             kat: &kat,
             schemas: &schemas,
+            td: None,
             db: "A".into(),
             schema: "dbo".into(),
             out: BTreeSet::new(),
             dynamisch: false,
+            eigene: HashSet::new(),
         };
         for b in lex(code) {
             l.lies(&b.tokens);
@@ -746,5 +896,88 @@ mod tests {
         // Namen in Texten und Systemobjekte zählen nicht
         let (v, _) = lies("SELECT 'dbo.T1' FROM sys.objects; EXEC sp_rename 'a', 'b'");
         assert!(v.is_empty(), "{v:?}");
+    }
+
+    fn ziel_lies(code: &str) -> (Vec<String>, bool) {
+        let mut kat = Katalog::new();
+        for (d, n, a) in [
+            ("MG_A", "T1", "Tabelle"),
+            ("MG_A", "V1", "View"),
+            ("MG_B", "T3", "Tabelle"),
+            ("MG_A", "F1", "Function"),
+            ("MG_A", "P1", "Procedure"),
+        ] {
+            kat.insert((d.into(), String::new(), n.into()), a.into());
+        }
+        let dbs = HashSet::from(["MG_A".to_owned(), "MG_B".to_owned()]);
+        let td = HashMap::from([
+            ("A".to_owned(), "MG_A".to_owned()),
+            ("B".to_owned(), "MG_B".to_owned()),
+        ]);
+        let mut l = Leser {
+            kat: &kat,
+            schemas: &dbs,
+            td: Some(&td),
+            db: "MG_A".into(),
+            schema: String::new(),
+            out: BTreeSet::new(),
+            dynamisch: false,
+            eigene: HashSet::new(),
+        };
+        for b in lex(code) {
+            l.lies(&b.tokens);
+        }
+        let mut v: Vec<String> = l
+            .out
+            .iter()
+            .map(|r| {
+                format!(
+                    "{:?} {}.{}{}",
+                    r.kante,
+                    r.ziel.0,
+                    r.ziel.2,
+                    if r.fehlt { "?" } else { "" }
+                )
+            })
+            .collect();
+        v.sort();
+        (v, l.dynamisch)
+    }
+
+    #[test]
+    fn teradata_code() {
+        // EXTRACT(… FROM alias.spalte) ist keine Tabelle, INTO v_x keine Schreibstelle
+        let (v, _) = ziel_lies(
+            "INSERT INTO MG_B.T3 (a) SELECT EXTRACT(YEAR FROM d.A), MG_A.F1(d.B), TRIM(BOTH ' ' FROM d.C) FROM MG_A.V1 AS d; SELECT MAX(a) INTO v_max FROM MG_A.T1; CALL MG_A.P1(v_max);",
+        );
+        assert_eq!(
+            v,
+            [
+                "Function MG_A.F1",
+                "Liest MG_A.T1",
+                "Liest MG_A.V1",
+                "Ruft MG_A.P1",
+                "Schreibt MG_B.T3"
+            ]
+        );
+        // Nicht übersetzte dreiteilige Namen fehlen, unter der Ziel-Datenbank, wenn es sie gibt
+        let (v, d) = ziel_lies(
+            "CREATE MULTISET TABLE MG_B.NEU AS (SELECT * FROM A.dbo.WEG JOIN X.dbo.FERN ON 1 = 1) WITH DATA; SET v = B.dbo.F9 ('x'); EXECUTE IMMEDIATE v_sql;",
+        );
+        assert_eq!(
+            v,
+            [
+                "Function MG_B.F9?",
+                "Liest MG_A.WEG?",
+                "Liest X.FERN?",
+                "Schreibt MG_B.NEU?"
+            ]
+        );
+        assert!(d);
+        // Temporäre Procedure eines Skripts, DDL und Systemtabellen sind kein Verweis
+        let (v, _) = ziel_lies(
+            "REPLACE PROCEDURE MG_A.X () BEGIN UPDATE t FROM MG_A.T1 AS t SET a = 1; END; DROP PROCEDURE MG_A.X; CREATE TABLE MG_A.N (a INT); ALTER TABLE MG_A.N ADD CONSTRAINT f FOREIGN KEY (a) REFERENCES WITH NO CHECK OPTION MG_B.T3 (a); SELECT 1 FROM DBC.TablesV",
+        );
+        assert_eq!(v, ["Liest MG_A.T1", "Schreibt MG_A.T1"]);
     }
 }

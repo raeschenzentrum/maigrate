@@ -6,8 +6,16 @@
 const TEXT = {
   de: {
     nav_runs: "Läufe", nav_settings: "Einstellungen",
-    nav_start: "Neuer Lauf", nav_results: "Ergebnisse", nav_nl: "Nachlieferung", nav_lin: "Lineage",
-    li: { t: "Lineage der Quelle", help: "Gelesen aus dem MS-SQL-Code, nur für Deine Auswahl. Die Pfeile zeigen in Richtung der Daten: gelesene Tabelle → View → Procedure → geschriebene Tabelle.",
+    nav_start: "Neuer Lauf", nav_results: "Ergebnisse", nav_nl: "Nachlieferung", nav_lin: "Lineage", nav_mk: "Merkliste",
+    mk: { t: "Merkliste", help: "Skripte, Objekte und Code-Stellen, die Dir beim Durchsehen auffallen. Rechtsklick auf einen Namen, ein Objekt oder Code setzt ihn auf die Liste. Die Reihenfolge ist die Priorität. Die Liste liegt bei den lokalen Regeln (merkliste.json), nicht im Repo.",
+      empty: "Die Liste ist leer.", cols: ["Nr", "Eintrag", "Art", "Notiz", "Status", ""], add: "Aufnehmen", add_ph: "Name eines Skripts oder Objekts …", note_ph: "Notiz, z. B. warum", done: "auch erledigte zeigen",
+      st: { offen: "offen", erledigt: "erledigt" }, open: "Öffnen", show: "Code zeigen", del_q: "Eintrag entfernen?", art: { Code: "Code", Name: "Name", Datenbank: "Datenbank" },
+      m_obj: "{n} auf die Merkliste", m_name: "Name {n} auf die Merkliste", m_sel: "Markierten Code auf die Merkliste", m_txt: "Markierten Text auf die Merkliste", m_line: "Zeile {n} auf die Merkliste", m_copy: "Kopieren",
+      ok: "Auf der Merkliste: {n}", dup: "Steht schon auf der Merkliste: {n}", z: "Zeile", zn: "Zeilen" },
+    li: { t: "Lineage der Quelle", tz: "Lineage des Ziels", seite: { quelle: "Quelle (MS SQL)", ziel: "Ziel (Teradata)" }, runz: "Lineage des Ziels", objz: "im Ziel", lauf: "Code aus Lauf #{n}", ohneLauf: "Code nach den heutigen Regeln, ohne Lauf",
+      helpz: "Gelesen aus dem übersetzten Teradata-Code, nur für Deine Auswahl. Weggelassene Aufrufe gibt es hier nicht mehr. Verweise auf fehlende Objekte zeigt das Häkchen «ausserhalb der Auswahl». Die Pfeile zeigen in Richtung der Daten.",
+      todo: "Dieses Objekt ist noch nicht fertig übersetzt (-- TODO im Code). Seine Verweise können unvollständig sein.", codez: "Teradata-Code",
+      help: "Gelesen aus dem MS-SQL-Code, nur für Deine Auswahl. Die Pfeile zeigen in Richtung der Daten: gelesene Tabelle → View → Procedure → geschriebene Tabelle.",
       open: "Lineage der Auswahl ansehen →", run: "Lineage der Quelle", obj: "Lineage dieses Objekts", change: "Auswahl ändern", all: "alles", dbs: "Datenbanken", lade: "Lineage wird gelesen …",
       search: "Objekt suchen …", none: "Nichts gefunden.", outside: "auch Objekte ausserhalb der Auswahl", outn: "{n} Verweise führen aus der Auswahl hinaus (nicht gewählt oder fehlt im Zip).", calls: "Procedure-Aufrufe",
       depth: "Stufen", alle: "alle", more: "+{n} weitere", pre: "Woher", post: "Wohin", focus: "Objekt", empty: "In der Auswahl gibt es keine Verweise von oder zu diesem Objekt.", leer: "Zur Auswahl gehören keine Objekte.",
@@ -134,8 +142,16 @@ const TEXT = {
   },
   en: {
     nav_runs: "Runs", nav_settings: "Settings",
-    nav_start: "New run", nav_results: "Results", nav_nl: "Delivery", nav_lin: "Lineage",
-    li: { t: "Source lineage", help: "Read from the MS SQL code, only for your selection. Arrows follow the data: table read → view → procedure → table written.",
+    nav_start: "New run", nav_results: "Results", nav_nl: "Delivery", nav_lin: "Lineage", nav_mk: "Watch list",
+    mk: { t: "Watch list", help: "Scripts, objects and code you notice while browsing. Right-click a name, an object or code to add it. The order is the priority. The list lives next to the local rules (merkliste.json), not in the repo.",
+      empty: "The list is empty.", cols: ["No", "Entry", "Kind", "Note", "Status", ""], add: "Add", add_ph: "Name of a script or object …", note_ph: "Note, e.g. why", done: "show done too",
+      st: { offen: "open", erledigt: "done" }, open: "Open", show: "Show code", del_q: "Remove entry?", art: { Code: "Code", Name: "Name", Datenbank: "Database" },
+      m_obj: "Add {n} to the watch list", m_name: "Add name {n} to the watch list", m_sel: "Add selected code to the watch list", m_txt: "Add selected text to the watch list", m_line: "Add line {n} to the watch list", m_copy: "Copy",
+      ok: "On the watch list: {n}", dup: "Already on the watch list: {n}", z: "line", zn: "lines" },
+    li: { t: "Source lineage", tz: "Target lineage", seite: { quelle: "Source (MS SQL)", ziel: "Target (Teradata)" }, runz: "Target lineage", objz: "in the target", lauf: "Code from run #{n}", ohneLauf: "Code by today's rules, without a run",
+      helpz: "Read from the translated Teradata code, only for your selection. Dropped calls no longer exist here. References to missing objects show with the tick «outside the selection». Arrows follow the data.",
+      todo: "This object is not fully translated yet (-- TODO in the code). Its references may be incomplete.", codez: "Teradata code",
+      help: "Read from the MS SQL code, only for your selection. Arrows follow the data: table read → view → procedure → table written.",
       open: "Show lineage of the selection →", run: "Source lineage", obj: "Lineage of this object", change: "Change selection", all: "everything", dbs: "Databases", lade: "Reading lineage …",
       search: "Find object …", none: "Nothing found.", outside: "also objects outside the selection", outn: "{n} references leave the selection (not selected or missing in the zip).", calls: "Procedure calls",
       depth: "Levels", alle: "all", more: "+{n} more", pre: "From", post: "To", focus: "Object", empty: "Within the selection nothing refers to or from this object.", leer: "The selection contains no objects.",
@@ -329,11 +345,13 @@ function shell() {
   $("#nav-einstellungen").textContent = t.nav_settings;
   $("#nav-nachlieferung").textContent = t.nav_nl;
   $("#nav-lineage").textContent = t.nav_lin;
+  $("#nav-merkliste").textContent = t.nav_mk;
   $$("nav button").forEach((b) => b.classList.toggle("on", b.dataset.view === view));
   document.documentElement.lang = lang;
   if (view === "einstellungen") return renderSettings();
   if (view === "nachlieferung") return renderNachlieferung();
   if (view === "lineage") return renderLineage();
+  if (view === "merkliste") return renderMerkliste();
   if (view === "start") {
     if (current && current.timer) clearTimeout(current.timer);
     history.replaceState(null, "", "#");
@@ -657,7 +675,9 @@ function renderHead() {
     <div class="muted">${t.created} ${zeit(j.erstellt)}${j.gestartet ? ` · ${t.duration} ${dauer(j.gestartet, j.beendet)}` : ""}
     ${j.status === "wartet" ? ` <button class="link" id="cancel">${t.cancel}</button>` : ""}</div>
     ${j.fehler ? `<p class="bad">${esc(j.fehler)}</p>` : ""}
-    ${r.kind === "translate" || j.status === "fertig" ? `<button class="link" id="run-lin" type="button">${t.li.run} →</button>` : ""}`;
+    ${r.kind === "translate" || j.status === "fertig" ? `<button class="link" id="run-lin" type="button">${t.li.run} →</button>${r.kind === "test" ? "" : ` · <button class="link" id="run-linz" type="button">${t.li.runz} →</button>`}` : ""}`;
+  const rz = $("#run-linz");
+  if (rz) rz.onclick = () => { linSetzen(r.quelle, r.datenbanken, r.arten, null, "ziel", j.id); go("lineage"); };
   const rl = $("#run-lin");
   if (rl) rl.onclick = () => { linSetzen(r.quelle, r.datenbanken, r.arten); go("lineage"); };
   const c = $("#cancel");
@@ -854,6 +874,8 @@ async function renderUebersicht() {
   wantObjekt = null;
   if (ui.sel) drawListe(rows); else hashUe();
   if (want) {
+    // Ohne gewählte Zahl: das Objekt in der Liste aller Objekte öffnen
+    if (!ui.sel) { ui.sel = { db: "", art: "", c: "total" }; ui.list = rows; }
     const pool = ui.sel ? ui.list : rows;
     let i = pool.findIndex((r) => zielKey(r).toUpperCase() === want.toUpperCase());
     if (i < 0) { ui.list = rows; ui.sel = ui.sel || { db: "", art: "", c: "total" }; i = rows.findIndex((r) => zielKey(r).toUpperCase() === want.toUpperCase()); }
@@ -886,7 +908,7 @@ function drawListe(rows) {
       ${s.frage ? ` · <button class="link" id="ue-ohne-frage" type="button">${t.ue_alle}</button>` : ""}</div>
     ${ui.list.length ? `<div class="scroll"><table><thead><tr><th>${c.kind}</th><th>${c.name}</th><th>${c.state}</th>${dep ? `<th>${c.deploy}</th>` : ""}${tst ? `<th>${t.test_t}</th>` : ""}
       <th>${t.ue_fragen}</th><th>${c.reason}</th></tr></thead><tbody class="objs">
-      ${ui.list.slice(0, 2000).map((r, i) => `<tr class="click" data-i="${i}"><td>${esc(t.art[r.art] || r.art)}</td><td>${esc(r.art === "Skript" ? r.name : r.sdb + "." + r.sname)}</td>
+      ${ui.list.slice(0, 2000).map((r, i) => `<tr class="click" data-i="${i}"${mk(mkZeile(r))}><td>${esc(t.art[r.art] || r.art)}</td><td>${esc(r.art === "Skript" ? r.name : r.sdb + "." + r.sname)}</td>
         <td class="${stCls(r)}">${esc(stand(r.art, r.status))}</td>${dep ? `<td>${depText(r)}</td>` : ""}
         ${tst ? `<td>${r.test ? (r.test.ok ? `<span class="st-Ok">ok</span>` : `<span class="bad">${t.kp.t_err}</span>`) : ""}</td>` : ""}
         <td class="num">${r.fragen.length ? `<span class="pill warn">${r.fragen.length}</span>` : ""}</td>
@@ -1000,19 +1022,22 @@ async function openObjekt(idx) {
   el.innerHTML = `<div class="ob-nav"><button type="button" class="link" id="ob-back">${t.ob_back}: ${esc(selLabel())}</button>
       <span class="ob-step"><button type="button" class="btn2" data-step="-1" ${idx ? "" : "disabled"}>‹</button> ${fmt(t.ob_von, { i: idx + 1, n })}
       <button type="button" class="btn2" data-step="1" ${idx < n - 1 ? "" : "disabled"}>›</button></span></div>
-    <h3>${esc(t.art[r.art] || r.art)} ${esc(r.art === "Skript" ? r.name : r.sdb + "." + r.sname)} <span class="${stCls(r)}">${esc(stand(r.art, r.status))}</span>
+    <h3${mk(mkZeile(r))}>${esc(t.art[r.art] || r.art)} ${esc(r.art === "Skript" ? r.name : r.sdb + "." + r.sname)} <span class="${stCls(r)}">${esc(stand(r.art, r.status))}</span>
       ${r.dep ? " · " + depText(r) : ""} <small class="muted">→ ${esc(r.db)}.${esc(r.art === "Skript" ? "" : r.name)}</small>
-      <button type="button" class="link" id="ob-lin">${t.li.obj} →</button></h3>
+      <button type="button" class="link" id="ob-lin">${t.li.obj} →</button> · <button type="button" class="link" id="ob-linz">${t.li.objz} →</button></h3>
     <div class="ob-grid"><div class="ob-code">
       <div class="cv-bar">${legende()}</div>
-      <div class="diff"><div class="dside"><div class="dh">${t.cv_ms}</div><div class="dcode ob-pane" id="ob-src">${r.quelle ? codeTabelle(srcL, fx.src) : `<p class="muted" style="padding:6px">${t.ob_quelle_fehlt}</p>`}</div></div>
-        <div class="dside"><div class="dh">${t.cv_td}</div><div class="dcode ob-pane" id="ob-tgt">${codeTabelle(tgtL, fx.tgt, fx.ins)}</div></div></div></div>
+      <div class="diff"><div class="dside"><div class="dh">${t.cv_ms}</div><div class="dcode ob-pane" id="ob-src"${mk(Object.assign(mkZeile(r), { seite: "MS SQL" }))}>${r.quelle ? codeTabelle(srcL, fx.src) : `<p class="muted" style="padding:6px">${t.ob_quelle_fehlt}</p>`}</div></div>
+        <div class="dside"><div class="dh">${t.cv_td}</div><div class="dcode ob-pane" id="ob-tgt"${mk(Object.assign(mkZeile(r), { seite: "Teradata" }))}>${codeTabelle(tgtL, fx.tgt, fx.ins)}</div></div></div></div>
     <div class="ob-side">
       <h4>${t.ob_befunde}</h4>${r.gruende.length ? `<ul class="befunde">${r.gruende.map(befund).join("")}</ul>` : `<p class="muted">${t.ob_keine}</p>`}
       ${r.art === "Tabelle" && r.status === "Warnung" ? `<div class="box-info">${t.tbl_note}</div>` : ""}
       ${r.dep && r.dep.review && r.dep.review.length ? `<div class="box-info"><b>${t.rev_t}</b><ul>${r.dep.review.map((b) => `<li>${esc(b)}</li>`).join("")}</ul></div>` : ""}
       ${fragen ? `<h4>${t.ob_fragen}</h4>${fragen}` : ""}<p id="obmsg"></p>
       <h4>${t.ob_chat}</h4><div id="ob-chat"></div></div></div>`;
+  // Neues Objekt: oben beginnen, auch wenn die Liste weit unten stand
+  const neu = `${current.id}:${zielKey(r)}`;
+  if (ui.gezeigt !== neu) { ui.gezeigt = neu; scrollTo(0, 0); }
   // erste Markierung sichtbar machen
   for (const id of ["#ob-src", "#ob-tgt"]) {
     const p = $(id), m = p && p.querySelector("tr.c-rot, tr.c-gelb, tr.c-gruen");
@@ -1023,7 +1048,12 @@ async function openObjekt(idx) {
     linSetzen(q.quelle, q.datenbanken, q.arten, r.art === "Skript" ? r.loc.file : `${r.sdb}.${r.sschema || "dbo"}.${r.sname}`.toUpperCase());
     go("lineage");
   };
-  $("#ob-back").onclick = () => { hashUe(); renderUebersicht().then(() => { const l = $("#ue-list"); if (l) l.scrollIntoView({ block: "start" }); }); };
+  $("#ob-linz").onclick = () => {
+    const q = current.job.request;
+    linSetzen(q.quelle, q.datenbanken, q.arten, r.art === "Skript" ? r.loc.file : `${r.db}.${r.name}`.toUpperCase(), "ziel", q.kind === "test" ? null : current.id);
+    go("lineage");
+  };
+  $("#ob-back").onclick = () => { ui.gezeigt = null; hashUe(); renderUebersicht().then(() => { const l = $("#ue-list"); if (l) l.scrollIntoView({ block: "start" }); }); };
   $$(".ob-step [data-step]").forEach((b) => b.onclick = () => openObjekt(idx + Number(b.dataset.step)));
   $$(".ob-side .q").forEach((card) => {
     const q = r.fragen.find((x) => x.id === card.dataset.q);
@@ -1089,13 +1119,15 @@ async function objChatSenden(r, text) {
 
 // ---------------------------------------------------------------- Lineage der Quelle
 // Zwei Stufen: Datenbanken der Auswahl, dann ein Objekt mit Vorgängern und Nachfolgern.
-const lin = { quelle: "", dbs: [], arten: [], focus: null, db: null, aussen: false, ruft: true, tiefe: 2, offen: new Set(), g: null };
-function linSetzen(quelle, dbs, arten, focus) {
-  Object.assign(lin, { quelle, dbs: dbs || [], arten: arten || [], focus: focus || null, db: null, offen: new Set() });
+const lin = { quelle: "", dbs: [], arten: [], focus: null, db: null, aussen: false, ruft: true, tiefe: 2, offen: new Set(), g: null, seite: "quelle", lauf: null };
+// `seite`: quelle oder ziel; `lauf`: Ziel-Code aus diesem Lauf statt nach den heutigen Regeln
+function linSetzen(quelle, dbs, arten, focus, seite, lauf) {
+  Object.assign(lin, { quelle, dbs: dbs || [], arten: arten || [], focus: focus || null, db: null, offen: new Set(), seite: seite || "quelle", lauf: lauf || null });
 }
+const linApi = () => `quelle=${encodeURIComponent(lin.quelle)}${lin.seite === "ziel" ? `&seite=ziel${lin.lauf ? `&lauf=${lin.lauf}` : ""}` : ""}`;
 function linAusFormular() {
   const i = form.inhalt, alleDb = !i || form.dbOn.size === i.dbs.length, alleArt = !i || form.artOn.size === i.arten.length;
-  linSetzen(form.quelle, alleDb ? [] : [...form.dbOn], alleArt ? [] : [...form.artOn]);
+  linSetzen(form.quelle, alleDb ? [] : [...form.dbOn], alleArt ? [] : [...form.artOn], null, lin.seite);
 }
 const natCmp = (a, b) => a.localeCompare(b, "en", { numeric: true });
 
@@ -1103,40 +1135,61 @@ async function renderLineage() {
   const t = T(), l = t.li;
   if (!lin.quelle) linAusFormular();
   const name = lin.quelle.split("/").pop();
-  $("#app").innerHTML = `<div class="card lin"><h2>${l.t}</h2><div class="help">${l.help}</div>
+  $("#app").innerHTML = `<div class="card lin"><h2>${lin.seite === "ziel" ? l.tz : l.t}</h2>
+    <div class="modes">${["quelle", "ziel"].map((s) => `<button type="button" class="btn2 ${s === lin.seite ? "on" : ""}" data-seite="${s}">${l.seite[s]}</button>`).join("")}</div>
+    <div class="help">${lin.seite === "ziel" ? l.helpz : l.help}</div>
     <div class="lin-sel"><b>${esc(name || t.need_source)}</b> · ${l.dbs}: ${esc(lin.dbs.join(", ") || l.all)} · ${t.sel_art}: ${esc(lin.arten.map((a) => t.art[a] || a).join(", ") || l.all)}
-      <button type="button" class="link" id="lin-change">${l.change}</button></div>
+      ${lin.seite === "ziel" ? ` · ${lin.lauf ? fmt(l.lauf, { n: lin.lauf }) : l.ohneLauf}` : ""} <button type="button" class="link" id="lin-change">${l.change}</button></div>
     <div id="lin-body">${lin.quelle ? `<p class="muted"><span class="pulse"></span> ${l.lade}</p>` : ""}</div></div>`;
   $("#lin-change").onclick = () => go("start");
   if (!lin.quelle) return;
-  if (!lin.g || lin.g.src !== lin.quelle) {
-    const src = lin.quelle;
+  // Beim Wechsel der Seite bleiben Objekt und Datenbank gewählt
+  $$(".lin [data-seite]").forEach((b) => b.onclick = () => {
+    if (b.dataset.seite === lin.seite) return;
+    const g = lin.g, k = g && lin.focus != null ? g.k[g.id.get(lin.focus)] : null, d = g && lin.db ? g.k.find((x) => x.db === lin.db && x.partner) : null;
+    lin.wechsel = { focus: k && k.partner ? k.partner : null, qdb: d ? d.qdb : null };
+    Object.assign(lin, { seite: b.dataset.seite, focus: null, db: null, offen: new Set() });
+    renderLineage();
+  });
+  const src = linApi();
+  if (!lin.g || lin.g.src !== src) {
     try {
-      const d = await api(`/api/quellen/lineage?quelle=${encodeURIComponent(src)}`);
+      const d = await api(`/api/quellen/lineage?${src}`);
       const g = { src, k: d.knoten, e: d.kanten, rein: d.knoten.map(() => []), raus: d.knoten.map(() => []), id: new Map() };
       d.knoten.forEach((k, i) => g.id.set(k.id, i));
       d.kanten.forEach((e) => { g.raus[e[0]].push(e); g.rein[e[1]].push(e); });
+      if (view !== "lineage" || linApi() !== src) return;
       lin.g = g;
-    } catch (e) { if ($("#lin-body")) $("#lin-body").innerHTML = `<p class="bad">${esc(e.message)}</p>`; return; }
-    if (view !== "lineage" || lin.quelle !== src) return;
+    } catch (e) { if ($("#lin-body") && linApi() === src) $("#lin-body").innerHTML = `<p class="bad">${esc(e.message)}</p>`; return; }
+  }
+  if (lin.wechsel) {
+    const w = lin.wechsel, d = w.qdb && lin.g.k.find((x) => x.qdb === w.qdb && x.partner);
+    lin.focus = w.focus; lin.db = d ? d.db : null; lin.wechsel = null;
   }
   linDraw();
 }
 
-const linIn = (k) => !k.fehlt && (!lin.dbs.length || lin.dbs.includes(k.db)) && (!lin.arten.length || lin.arten.includes(k.art));
+const linIn = (k) => !k.fehlt && (!lin.dbs.length || lin.dbs.includes(k.qdb)) && (!lin.arten.length || lin.arten.includes(k.art));
 const linShow = (i) => lin.aussen || linIn(lin.g.k[i]);
 const linEdge = (e) => (lin.ruft || e[2] !== "ruft") && linShow(e[0]) && linShow(e[1]) && (linIn(lin.g.k[e[0]]) || linIn(lin.g.k[e[1]]));
 const linVoll = (k) => (k.art === "Skript" ? k.name : `${k.db}.${k.name}`);
 
-function linDraw() {
-  const t = T(), l = t.li, g = lin.g;
+// Adresse der Lineage mit der heutigen Auswahl
+function linHash(focus, offen) {
   const p = new URLSearchParams({ lineage: "", quelle: lin.quelle });
   if (lin.dbs.length) p.set("db", lin.dbs.join("|"));
   if (lin.arten.length) p.set("art", lin.arten.join("|"));
-  if (lin.db) p.set("offen", lin.db);
+  if (offen) p.set("offen", offen);
   if (lin.aussen) p.set("aussen", "1");
-  if (lin.focus) p.set("objekt", lin.focus);
-  history.replaceState(null, "", "#" + p.toString());
+  if (lin.seite === "ziel") p.set("seite", "ziel");
+  if (lin.lauf) p.set("lin_lauf", lin.lauf);
+  if (focus) p.set("objekt", focus);
+  return "#" + p.toString();
+}
+
+function linDraw() {
+  const t = T(), l = t.li, g = lin.g;
+  history.replaceState(null, "", linHash(lin.focus, lin.db));
   const aus = g.e.filter((e) => linIn(g.k[e[0]]) !== linIn(g.k[e[1]])).length;
   const f = lin.focus == null ? undefined : g.id.get(lin.focus);
   $("#lin-body").innerHTML = `<div class="lin-bar"><span class="lin-find"><input type="text" id="lin-q" placeholder="${l.search}" autocomplete="off"><div id="lin-hits" hidden></div></span>
@@ -1214,7 +1267,7 @@ function linDbs() {
     k.weg.push(punkte.get(k.b));
     k.weg.forEach((q, n) => { if (n) { k.weg[n - 1].nach.push(q); q.vor.push(k.weg[n - 1]); } });
   }
-  const B = 186, GX = 58, GY = 16, hoch = (s) => s.reduce((q, p) => q + p.h + GY, -GY);
+  const B = Math.max(186, Math.min(300, 20 + 8.1 * Math.max(...ord.map((n) => n.length)))), GX = 58, GY = 16, hoch = (s) => s.reduce((q, p) => q + p.h + GY, -GY);
   const hoehe = Math.max(...spalten.map(hoch)) + 70;
   const stapeln = (s) => { let y = (hoehe - 20 - hoch(s)) / 2; for (const q of s) { q.y = y; q.m = y + q.h / 2; y += q.h + GY; } };
   spalten.forEach(stapeln);
@@ -1261,7 +1314,7 @@ function linDbs() {
   const da = new Set(g.k.filter((k) => !k.fehlt).map((k) => k.db));
   const box = ord.map((n) => {
     const d = dbs.get(n), p = pos.get(n), wo = da.has(n) ? l.aussen : l.fehlt, z = ARTEN.filter((a) => d.arten[a]).map((a) => `${d.arten[a]} ${kurz[a] || a}`).join(" · ");
-    return `<g class="lb ${d.aussen ? "aus" : "da"} ${lin.db === n ? "on" : ""}" data-n="${esc(n)}" transform="translate(${p.x} ${p.y})"><title>${esc(n)}${d.aussen ? " · " + wo : ""}</title>
+    return `<g class="lb ${d.aussen ? "aus" : "da"} ${lin.db === n ? "on" : ""}" data-n="${esc(n)}"${mk({ name: n, art: "Datenbank", link: linHash(null, n) })} transform="translate(${p.x} ${p.y})"><title>${esc(n)}${d.aussen ? " · " + wo : ""}</title>
       <rect width="${B}" height="${p.h}" rx="8"/><text x="9" y="${p.h / 2 - 4}" class="l1">${esc(n)}</text><text x="9" y="${p.h / 2 + 13}" class="l2">${esc(d.aussen ? wo : z)}</text></g>`;
   }).join("");
   main.innerHTML = `<div class="help">${l.dbclick} T = ${esc(t.art.Tabelle || "Tabelle")}, V = View, P = Procedure, S = ${esc(t.art.Skript || "Skript")}.</div>
@@ -1277,7 +1330,7 @@ function linListe() {
   const r = g.k.map((k, i) => ({ k, i, a: g.rein[i].filter(linEdge).length, b: g.raus[i].filter(linEdge).length })).filter(({ k, i }) => k.db === lin.db && linShow(i))
     .sort((x, y) => ARTEN.indexOf(x.k.art) - ARTEN.indexOf(y.k.art) || natCmp(x.k.name, y.k.name));
   $("#lin-liste").innerHTML = `<div class="crumb"><b>${esc(lin.db)}</b> (${r.length})</div><div class="scroll"><table><thead><tr><th>${t.col.kind}</th><th>${t.col.name}</th><th class="num">${l.n_in}</th><th class="num">${l.n_out}</th></tr></thead>
-    <tbody>${r.map(({ k, i, a, b }) => `<tr class="click" data-i="${i}"><td>${esc(t.art[k.art] || k.art)}</td><td>${esc(k.name)}${k.fehlt ? ` <span class="pill warn">${l.fehlt}</span>` : ""}</td><td class="num">${a || "·"}</td><td class="num">${b || "·"}</td></tr>`).join("")}</tbody></table></div>`;
+    <tbody>${r.map(({ k, i, a, b }) => `<tr class="click" data-i="${i}"${mk(mkKnoten(k))}><td>${esc(t.art[k.art] || k.art)}</td><td>${esc(k.name)}${k.fehlt ? ` <span class="pill warn">${l.fehlt}</span>` : ""}</td><td class="num">${a || "·"}</td><td class="num">${b || "·"}</td></tr>`).join("")}</tbody></table></div>`;
   $$("#lin-liste [data-i]").forEach((x) => x.onclick = () => linFokus(Number(x.dataset.i)));
 }
 
@@ -1327,16 +1380,16 @@ function linObjekt(f) {
   const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
   const box = [...pos.entries()].map(([key, p]) => {
     const k = g.k[p.i], aus = !linIn(k);
-    return `<g class="lb a-${esc(k.art.replace(/\W/g, "_"))} ${aus ? "aus" : "da"} ${p.i === f ? "on" : ""}" data-n="${key}" data-i="${p.i}" transform="translate(${p.x} ${p.y})"><title>${esc(linVoll(k))} · ${esc(t.art[k.art] || k.art)}${k.fehlt ? " · " + l.fehlt : aus ? " · " + l.aussen : ""}</title>
+    return `<g class="lb a-${esc(k.art.replace(/\W/g, "_"))} ${aus ? "aus" : "da"} ${p.i === f ? "on" : ""}" data-n="${key}" data-i="${p.i}"${mk(mkKnoten(k))} transform="translate(${p.x} ${p.y})"><title>${esc(linVoll(k))} · ${esc(t.art[k.art] || k.art)}${k.fehlt ? " · " + l.fehlt : aus ? " · " + l.aussen : ""}</title>
       <rect width="${B}" height="${H}" rx="6"/><rect class="lk" width="4" height="${H}"/><text x="11" y="17" class="l1">${esc(cut(k.name, 37))}</text><text x="11" y="32" class="l2">${esc(cut(`${k.fehlt ? l.fehlt : t.art[k.art] || k.art} · ${k.db}`, 48))}</text></g>`;
   }).join("");
   const kopf = spalten.map((c) => `<text class="lh" x="${8 + c.x * (B + GX)}" y="14">${c.seite === "f" ? l.focus : `${c.seite === "v" ? l.pre : l.post} ${Number(c.key.slice(1)) + 1} (${c.s.length})`}</text>`).join("");
   const k = g.k[f];
   main.innerHTML = `<button type="button" class="link" id="lin-back">${l.back}</button>
-    <h3>${esc(t.art[k.art] || k.art)} ${esc(linVoll(k))}</h3>${k.dynamisch ? `<p class="box-warn">${l.dyn}</p>` : ""}${vor.length || nach.length ? "" : `<p class="muted">${l.empty}</p>`}
+    <h3${mk(mkKnoten(k))}>${esc(t.art[k.art] || k.art)} ${esc(linVoll(k))}</h3>${k.dynamisch ? `<p class="box-warn">${l.dyn}</p>` : ""}${k.todo ? `<p class="box-warn">${l.todo}</p>` : ""}${vor.length || nach.length ? "" : `<p class="muted">${l.empty}</p>`}
     <div class="lin-scroll" id="lin-sc"><svg class="lg" width="${breite}" height="${hoehe}">${LIN_DEFS}${kopf}${pfad.join("")}${box}
       ${mehr.map((m) => `<g class="lm-more" data-mehr="${m.key}" transform="translate(${m.x} ${m.y})"><rect width="${B}" height="${H - 8}" rx="6"/><text x="11" y="20">${fmt(l.more, { n: m.n })}</text></g>`).join("")}</svg></div>
-    <h3>${l.code}</h3><div class="help"><span class="leg"><i class="c-gelb"></i>${l.c_in} <i class="c-gruen"></i>${l.c_out}</span></div><div class="dcode" id="lin-code"><p class="muted">…</p></div>`;
+    <h3>${lin.seite === "ziel" ? l.codez : l.code}</h3><div class="help"><span class="leg"><i class="c-gelb"></i>${l.c_in} <i class="c-gruen"></i>${l.c_out}</span></div><div class="dcode" id="lin-code"${mk(Object.assign(mkKnoten(k), { seite: lin.seite === "ziel" ? "Teradata" : "MS SQL" }))}><p class="muted">…</p></div>`;
   const svg = main.querySelector("svg.lg"), sc = $("#lin-sc");
   linHover(svg);
   sc.scrollLeft = 4 + vor.length * (B + GX) + B / 2 - sc.clientWidth / 2;
@@ -1350,7 +1403,7 @@ function linObjekt(f) {
 async function linCode(f) {
   const l = T().li, g = lin.g, k = g.k[f];
   let text = "";
-  if (!k.fehlt) try { text = (await api(`/api/quellen/code?quelle=${encodeURIComponent(lin.quelle)}&id=${encodeURIComponent(k.id)}`)).text; } catch (e) { /* kein Code */ }
+  if (!k.fehlt) try { text = (await api(`/api/quellen/code?${linApi()}&id=${encodeURIComponent(k.id)}`)).text; } catch (e) { /* kein Code */ }
   if (!$("#lin-code") || lin.focus !== k.id) return;
   if (!text) { $("#lin-code").innerHTML = `<p class="muted" style="padding:6px">${l.nocode}</p>`; return; }
   const lines = text.split("\n"), marks = new Map();
@@ -1395,6 +1448,156 @@ function drawInhalt() {
   $("#db-all").onchange = (e) => { form.dbOn = new Set(e.target.checked ? d.dbs.map((x) => x.name) : []); drawInhalt(); };
   $$("#inhalt [data-db]").forEach((c) => c.onchange = () => { c.checked ? form.dbOn.add(c.dataset.db) : form.dbOn.delete(c.dataset.db); drawInhalt(); });
   $$("#inhalt [data-art]").forEach((c) => c.onchange = () => { c.checked ? form.artOn.add(c.dataset.art) : form.artOn.delete(c.dataset.art); drawInhalt(); });
+}
+
+// ---------------------------------------------------------------- Merkliste
+// Rechtsklick auf Objekte, Namen und Code. Elemente mit `data-mk` nennen ihr Objekt; Code
+// darin kann zeilenweise oder als Markierung auf die Liste.
+const mk = (o) => ` data-mk="${esc(JSON.stringify(o))}"`;
+const mkZeile = (r) => ({ name: r.art === "Skript" ? r.name : `${r.sdb}.${r.sname}`, art: r.art, ort: r.loc ? r.loc.file : "",
+  link: "#" + new URLSearchParams({ lauf: current.id, tab: "uebersicht", objekt: zielKey(r) }) });
+const mkKnoten = (k) => ({ name: linVoll(k), art: k.fehlt ? "Name" : k.art, ort: k.art === "Skript" ? k.id : "", link: linHash(k.id, null) });
+
+// Objektname unter dem Mauszeiger, z. B. `DB.dbo.NAME` oder `Skript_2018-01-31.sql`
+function wortBei(x, y, code) {
+  let node, off;
+  if (document.caretPositionFromPoint) { const c = document.caretPositionFromPoint(x, y); if (c) { node = c.offsetNode; off = c.offset; } }
+  else if (document.caretRangeFromPoint) { const c = document.caretRangeFromPoint(x, y); if (c) { node = c.startContainer; off = c.startOffset; } }
+  if (!node || node.nodeType !== 3) return "";
+  // Der Punkt muss wirklich im Text liegen, nicht daneben
+  const rg = document.createRange(); rg.selectNodeContents(node);
+  if (![...rg.getClientRects()].some((b) => x >= b.left - 2 && x <= b.right + 2 && y >= b.top - 2 && y <= b.bottom + 2)) return "";
+  const re = code ? /\[[^\]\n]+\](\.*(\[[^\]\n]+\]|[\w$#]+))*|[\w$#äöüÄÖÜ]+(\.+(\[[^\]\n]+\]|[\w$#äöüÄÖÜ]+))*/g : /[\w$#äöüÄÖÜ[\].-]+/g;
+  for (const m of node.data.matchAll(re)) {
+    if (off < m.index || off > m.index + m[0].length) continue;
+    const w = m[0].replace(/[[\]]/g, "").replace(/^[.-]+|[.-]+$/g, "");
+    return w.length > 3 && /[_.]/.test(w) && /[A-Za-z]{2}/.test(w) ? w : "";
+  }
+  return "";
+}
+
+// Markierte oder angeklickte Code-Zeilen
+function codeBei(ev, zelle) {
+  const sel = getSelection(), tr = (n) => { const e = n && (n.nodeType === 1 ? n : n.parentElement); return e && e.closest(".code-t tr"); };
+  const nr = (r) => { const n = r.querySelector(".ln"); return n ? n.textContent.trim() : ""; };
+  if (!sel.isCollapsed && sel.rangeCount) {
+    const rg = sel.getRangeAt(0), a = tr(rg.startContainer), b = tr(rg.endContainer);
+    if (a && b && a.parentNode === b.parentNode && a.closest(".code-t").contains(zelle)) {
+      if (a === b) return { code: sel.toString().trim(), von: nr(a), bis: nr(a), markiert: true };
+      const alle = [...a.parentNode.children], teil = alle.slice(alle.indexOf(a), alle.indexOf(b) + 1);
+      const nrs = teil.map(nr).filter(Boolean);
+      return { code: teil.map((r) => r.querySelector(".lc").textContent.replace(/\u00a0/g, "")).join("\n"), von: nrs[0] || "", bis: nrs[nrs.length - 1] || "", markiert: true };
+    }
+  }
+  const r = zelle.closest("tr");
+  return r && nr(r) ? { code: r.querySelector(".lc").textContent.trim(), von: nr(r), bis: nr(r), markiert: false } : null;
+}
+
+let mkMenu = null;
+function mkZu() { if (mkMenu) { mkMenu.remove(); mkMenu = null; } }
+document.addEventListener("click", (e) => { if (mkMenu && !mkMenu.contains(e.target)) mkZu(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") mkZu(); });
+// Nachscrollen direkt nach dem Klick schliesst das Menü nicht
+let mkZeit = 0;
+document.addEventListener("scroll", () => { if (Date.now() - mkZeit > 250) mkZu(); }, true);
+document.addEventListener("contextmenu", (ev) => {
+  mkZu();
+  // Mit Umschalttaste und in Eingabefeldern bleibt das Menü des Browsers
+  if (ev.shiftKey || !ev.target.closest || !ev.target.closest("#app") || ev.target.closest("input, textarea, select")) return;
+  const t = T().mk, el = ev.target.closest("[data-mk]"), obj = el ? JSON.parse(el.dataset.mk) : null, zelle = ev.target.closest(".code-t .lc, .code-t .ln");
+  const items = [], kurz = (n) => (n.length > 60 ? n.slice(0, 58) + "…" : n), txt = getSelection().toString().trim();
+  const c = zelle && obj ? codeBei(ev, zelle) : null;
+  if (c && c.code) {
+    const ort = c.von ? `${c.von === c.bis ? t.z : t.zn} ${c.von}${c.von === c.bis ? "" : "–" + c.bis}` : "";
+    items.push([c.markiert ? t.m_sel : fmt(t.m_line, { n: c.von }), { name: obj.name, art: "Code", ort, seite: obj.seite || "", code: c.code, link: obj.link }]);
+  } else if (txt && !zelle) items.push([t.m_txt, { name: kurz(txt.split("\n")[0]), art: "Name", code: txt.length > 60 || txt.includes("\n") ? txt : "", link: location.hash }]);
+  const wort = wortBei(ev.clientX, ev.clientY, !!zelle);
+  if (wort && !(obj && obj.name.toLowerCase().endsWith(wort.toLowerCase()) && !zelle) && !(txt && !zelle)) items.push([fmt(t.m_name, { n: kurz(wort) }), { name: wort, art: "Name", link: (obj && obj.link) || location.hash }]);
+  if (obj) items.push([fmt(t.m_obj, { n: kurz(obj.name) }), { name: obj.name, art: obj.art, ort: obj.ort || "", link: obj.link }]);
+  if (!items.length) return;
+  ev.preventDefault();
+  mkMenu = document.createElement("div");
+  mkMenu.className = "mkmenu"; mkMenu.setAttribute("role", "menu");
+  mkMenu.innerHTML = items.map(([l], i) => `<button type="button" role="menuitem" data-i="${i}">${esc(l)}</button>`).join("") + (txt ? `<button type="button" role="menuitem" data-copy="1">${t.m_copy}</button>` : "");
+  mkZeit = Date.now();
+  document.body.append(mkMenu);
+  mkMenu.style.left = Math.max(4, Math.min(ev.clientX, innerWidth - mkMenu.offsetWidth - 8)) + "px";
+  mkMenu.style.top = Math.max(4, Math.min(ev.clientY, innerHeight - mkMenu.offsetHeight - 8)) + "px";
+  mkMenu.querySelectorAll("[data-i]").forEach((b) => b.onclick = () => { mkZu(); merken(items[Number(b.dataset.i)][1]); });
+  const k = mkMenu.querySelector("[data-copy]"); if (k) k.onclick = () => { document.execCommand("copy"); mkZu(); };
+  mkMenu.querySelector("button").focus({ preventScroll: true });
+});
+
+// Eintrag anlegen; danach kurz ein Feld für die Notiz anbieten
+async function merken(e) {
+  const t = T().mk;
+  $$(".mktoast").forEach((x) => x.remove());
+  const box = document.createElement("div");
+  box.className = "mktoast"; box.setAttribute("role", "status");
+  document.body.append(box);
+  let zeitgeber;
+  const weg = (ms) => { clearTimeout(zeitgeber); zeitgeber = setTimeout(() => box.remove(), ms); };
+  try {
+    const r = await api("/api/merkliste", { method: "POST", body: JSON.stringify({ neu: e }) });
+    const x = r.eintraege.find((y) => y.id === r.id);
+    box.innerHTML = `<b>${esc(fmt(r.neu ? t.ok : t.dup, { n: e.name + (e.art === "Code" && e.ort ? ", " + e.ort : "") }))}</b><form><input type="text" placeholder="${t.note_ph}" value="${esc(x.notiz)}"><button class="btn2">OK</button></form>`;
+    const i = box.querySelector("input");
+    i.onfocus = () => clearTimeout(zeitgeber); i.onblur = () => weg(4000);
+    box.querySelector("form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      try { await api("/api/merkliste", { method: "POST", body: JSON.stringify({ id: r.id, notiz: i.value }) }); box.remove(); }
+      catch (err) { box.insertAdjacentHTML("beforeend", `<span class="bad">${esc(err.message)}</span>`); }
+      if (view === "merkliste") renderMerkliste();
+    };
+    weg(8000);
+  } catch (err) { box.innerHTML = `<span class="bad">${esc(err.message)}</span>`; weg(8000); }
+}
+
+let mkAlle = false;
+async function renderMerkliste() {
+  const tt = T(), t = tt.mk;
+  history.replaceState(null, "", "#merkliste");
+  $("#app").innerHTML = `<div class="card nl mkl"><h2>${t.t}</h2><div class="help">${t.help}</div><p class="muted">${tt.loading}</p></div>`;
+  let d;
+  try { d = await api("/api/merkliste"); } catch (e) { $(".mkl p").outerHTML = `<p class="bad">${esc(e.message)}</p>`; return; }
+  if (view !== "merkliste") return;
+  const offen = new Set();
+  const draw = (list) => {
+    const rows = list.map((e, i) => ({ e, i })).filter(({ e }) => mkAlle || e.status !== "erledigt");
+    // Nachbarn in der gezeigten Liste, damit ↑ und ↓ auch bei ausgeblendeten stimmen
+    const nach = (n, d) => (rows[n + d] ? rows[n + d].i : rows[n].i);
+    const body = rows.map(({ e, i }, n) => `<tr class="st-${e.status === "erledigt" ? "verworfen" : "offen"}"><td class="num">${n + 1}</td>
+        <td><b class="mkn">${esc(e.name)}</b>${e.ort ? `<div class="muted mkn">${esc(e.ort)}</div>` : ""}<div>${e.link ? `<button type="button" class="link" data-auf="${i}">${t.open} →</button> ` : ""}${e.code ? `<button type="button" class="link" data-code="${e.id}">${t.show}</button>` : ""}</div></td>
+        <td>${esc(t.art[e.art] || tt.art[e.art] || e.art)}${e.seite ? `<div class="muted">${esc(e.seite)}</div>` : ""}</td>
+        <td><input type="text" data-no="${e.id}" value="${esc(e.notiz)}" placeholder="${t.note_ph}"></td>
+        <td><select data-st="${e.id}">${["offen", "erledigt"].map((x) => `<option value="${x}" ${x === e.status ? "selected" : ""}>${t.st[x]}</option>`).join("")}</select><div class="muted"><small>${esc(e.erfasst)}</small></div></td>
+        <td class="nl-btn"><button type="button" title="${tt.nl_top}" data-mv="${e.id}" data-to="0">⤒</button> <button type="button" title="${tt.nl_up}" data-mv="${e.id}" data-to="${nach(n, -1)}">↑</button>
+          <button type="button" title="${tt.nl_down}" data-mv="${e.id}" data-to="${nach(n, 1)}">↓</button> <button type="button" title="${tt.nl_del}" data-del="${e.id}">✕</button></td></tr>
+      ${e.code ? `<tr data-det="${e.id}" ${offen.has(e.id) ? "" : "hidden"}><td></td><td colspan="5"><pre class="code">${esc(e.code)}</pre></td></tr>` : ""}`).join("");
+    $(".mkl").innerHTML = `<h2>${t.t}</h2><div class="help">${t.help}</div>
+      <form class="row mk-add" id="mk-add"><input type="text" id="mk-name" placeholder="${t.add_ph}"><input type="text" id="mk-note" placeholder="${t.note_ph}"><button class="btn2">${t.add}</button></form>
+      <div class="row" style="gap:14px;margin:8px 0"><button type="button" class="btn2" id="mk-md">${tt.nl_md}</button><label><input type="checkbox" id="mk-all" ${mkAlle ? "checked" : ""}> ${t.done}</label><span id="mk-msg"></span></div>
+      ${rows.length ? `<table class="grid"><thead><tr>${t.cols.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>` : `<p class="muted">${t.empty}</p>`}`;
+    const fehler = (e) => { $("#mk-msg").innerHTML = `<span class="bad">${esc(e.message)}</span>`; };
+    const post = async (b) => { try { draw((await api("/api/merkliste", { method: "POST", body: JSON.stringify(b) })).eintraege); } catch (e) { fehler(e); } };
+    const on = (attr, f) => $$(`.mkl [data-${attr}]`).forEach((x) => f(x));
+    on("st", (x) => x.onchange = () => post({ id: Number(x.dataset.st), status: x.value }));
+    on("no", (x) => x.onchange = () => post({ id: Number(x.dataset.no), notiz: x.value }));
+    on("mv", (x) => x.onclick = () => post({ id: Number(x.dataset.mv), nach: Number(x.dataset.to) }));
+    on("del", (x) => x.onclick = () => { if (confirm(t.del_q)) post({ id: Number(x.dataset.del), loeschen: true }); });
+    on("code", (x) => x.onclick = () => { const id = Number(x.dataset.code); offen.has(id) ? offen.delete(id) : offen.add(id); $(`.mkl [data-det="${id}"]`).hidden = !offen.has(id); });
+    on("auf", (x) => x.onclick = () => { history.pushState(null, "", list[Number(x.dataset.auf)].link); wantObjekt = new URLSearchParams(location.hash.slice(1)).get("objekt"); route(); });
+    $("#mk-add").onsubmit = (ev) => { ev.preventDefault(); const name = $("#mk-name").value.trim(); if (name) post({ neu: { name, art: /\.sql$/i.test(name) ? "Skript" : "Name", notiz: $("#mk-note").value.trim() } }); };
+    $("#mk-all").onchange = (ev) => { mkAlle = ev.target.checked; draw(list); };
+    $("#mk-md").onclick = async () => {
+      try {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([await api("/api/merkliste.md")], { type: "text/markdown" }));
+        a.download = "merkliste_skripte_und_code.md"; a.click(); URL.revokeObjectURL(a.href);
+      } catch (e) { fehler(e); }
+    };
+  };
+  draw(d.eintraege);
 }
 
 // Nachliefer-Liste (U9, U16): priorisierbar, mit Status und Notiz
@@ -1714,6 +1917,24 @@ function renderSettings() {
 // ---------------------------------------------------------------- Start
 
 $$("nav button").forEach((b) => b.onclick = () => go(b.dataset.view));
+// Adresse auswerten
+function route() {
+  // Link auf einen Lauf (#lauf=…&tab=…) öffnet die Ergebnisse, sonst «Neuer Lauf»
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get("lauf")) go("ergebnisse", Number(h.get("lauf")), h.get("tab"));
+  else if (h.has("nachlieferung")) go("nachlieferung");
+  else if (h.has("merkliste")) go("merkliste");
+  else if (h.has("lineage")) {
+    const l = (k) => (h.get(k) || "").split("|").filter(Boolean);
+    linSetzen(h.get("quelle") || form.quelle, l("db"), l("art"), h.get("objekt"), h.get("seite") === "ziel" ? "ziel" : "quelle", Number(h.get("lin_lauf")) || null);
+    lin.db = h.get("offen"); lin.aussen = h.has("aussen"); go("lineage");
+  }
+  else shell();
+}
+
+// Zurück im Browser führt von einer geöffneten Stelle wieder auf die Merkliste
+window.onpopstate = () => { if (location.hash === "#merkliste") go("merkliste"); };
+
 (async () => {
   try {
     const tok = localStorage.getItem("token");
@@ -1726,15 +1947,6 @@ $$("nav button").forEach((b) => b.onclick = () => go(b.dataset.view));
   await loadSources();
   if (!form.quelle && sources.length) form.quelle = sources[0].pfad;
   await loadJobs();
-  // Link auf einen Lauf (#lauf=…&tab=…) öffnet die Ergebnisse, sonst «Neuer Lauf»
-  const h = new URLSearchParams(location.hash.slice(1));
-  if (h.get("lauf")) go("ergebnisse", Number(h.get("lauf")), h.get("tab"));
-  else if (h.has("nachlieferung")) go("nachlieferung");
-  else if (h.has("lineage")) {
-    const l = (k) => (h.get(k) || "").split("|").filter(Boolean);
-    linSetzen(h.get("quelle") || form.quelle, l("db"), l("art"), h.get("objekt"));
-    lin.db = h.get("offen"); lin.aussen = h.has("aussen"); go("lineage");
-  }
-  else shell();
+  route();
   setInterval(loadJobs, 3000);
 })();
