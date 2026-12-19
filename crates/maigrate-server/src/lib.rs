@@ -1054,22 +1054,18 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
                 Err(e) => respond_json(req, 400, &json!({"fehler": format!("{e:#}")})),
             }
         }
-        // Merkliste: was beim Durchsehen auffällt
+        // Merklisten: was beim Durchsehen auffällt
         (Method::Get, ["api", "merkliste"]) => {
             match merkliste::load(&PathBuf::from(&sh.cfg.rules.dir)) {
-                Ok(l) => respond_json(req, 200, &json!({"eintraege": l})),
+                Ok(l) => respond_json(req, 200, &json!(l)),
                 Err(e) => respond_json(req, 500, &json!({"fehler": format!("{e:#}")})),
             }
         }
         (Method::Get, ["api", "merkliste.md"]) => {
-            match merkliste::load(&PathBuf::from(&sh.cfg.rules.dir)) {
-                Ok(l) => respond_text(
-                    req,
-                    200,
-                    "text/markdown; charset=utf-8",
-                    merkliste::markdown(&l).into_bytes(),
-                ),
-                Err(e) => respond_json(req, 500, &json!({"fehler": format!("{e:#}")})),
+            let l = merkliste::load(&PathBuf::from(&sh.cfg.rules.dir));
+            match l.and_then(|l| merkliste::markdown(&l, param("liste").as_deref())) {
+                Ok(m) => respond_text(req, 200, "text/markdown; charset=utf-8", m.into_bytes()),
+                Err(e) => respond_json(req, 400, &json!({"fehler": format!("{e:#}")})),
             }
         }
         (Method::Post, ["api", "merkliste"]) => {
@@ -1083,27 +1079,34 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
                 user.as_deref().unwrap_or("ohne Anmeldung")
             );
             let id = v["id"].as_u64().unwrap_or(0);
-            let r = if v["neu"].is_object() {
+            let r = if let Some(n) = v["liste_neu"].as_str() {
+                merkliste::liste_neu(&dir, n).map(|_| (0, true))
+            } else if let Some(alt) = v["liste_um"].as_str() {
+                merkliste::liste_um(&dir, alt, v["name"].as_str().unwrap_or_default())
+                    .map(|_| (0, false))
+            } else if let Some(n) = v["liste_weg"].as_str() {
+                merkliste::liste_weg(&dir, n).map(|_| (0, false))
+            } else if v["neu"].is_object() {
                 serde_json::from_value(v["neu"].clone())
                     .map_err(anyhow::Error::from)
                     .and_then(|e| merkliste::add(&dir, e, &wann))
             } else if v["loeschen"] == true {
                 merkliste::remove(&dir, id).map(|_| (id, false))
             } else {
-                merkliste::update(
-                    &dir,
-                    id,
-                    v["status"].as_str(),
-                    v["notiz"].as_str(),
-                    v["nach"].as_u64().map(|n| n as usize),
-                    &wann,
-                )
-                .map(|_| (id, false))
+                let a = merkliste::Aenderung {
+                    status: v["status"].as_str(),
+                    notiz: v["notiz"].as_str(),
+                    liste: v["liste"].as_str(),
+                    nach: v["nach"].as_u64().map(|n| n as usize),
+                };
+                merkliste::update(&dir, id, &a, &wann).map(|_| (id, false))
             };
             match r.and_then(|(id, neu)| Ok((id, neu, merkliste::load(&dir)?))) {
-                Ok((id, neu, l)) => {
-                    respond_json(req, 200, &json!({"id": id, "neu": neu, "eintraege": l}))
-                }
+                Ok((id, neu, l)) => respond_json(
+                    req,
+                    200,
+                    &json!({"id": id, "neu": neu, "listen": l.listen, "eintraege": l.eintraege}),
+                ),
                 Err(e) => respond_json(req, 400, &json!({"fehler": format!("{e:#}")})),
             }
         }

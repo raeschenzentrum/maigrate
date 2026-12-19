@@ -407,3 +407,12 @@ table.inh tr.off td, table.inh td.off { opacity: .45; }
 .mk-add { gap: 8px; margin: 10px 0; } .mk-add input { flex: 1; min-width: 180px; }
 .nl { margin: 20px 24px; }
 .mk-add { display: flex; } .mk-add button { flex: none; }
+.mkh { font-size: .85em; font-weight: 600; color: var(--muted); padding: 5px 10px 3px; overflow-wrap: anywhere; }
+.mkmenu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.mkls { max-height: 210px; overflow: auto; } .mkc { display: inline-block; width: 18px; color: var(--accent); }
+.mkmenu form { display: flex; gap: 6px; padding: 6px 8px; } .mkmenu form input { flex: 1; min-width: 0; } .mkmenu form button { width: auto; border: 1px solid var(--line); }
+.mkmenu > .bad { padding: 0 10px 6px; }
+.mktabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0; } .mktabs .on { background: var(--accent); color: #fff; border-color: var(--accent); } .mkt-r { margin-left: auto; }
+.mkl td select[data-li] { margin-top: 4px; }
+.mktabs small { color: inherit; opacity: .75; }
+.mkli { display: flex; align-items: center; gap: 6px; margin-top: 4px; } .mkli select { margin: 0 !important; padding-top: 4px; padding-bottom: 4px; }

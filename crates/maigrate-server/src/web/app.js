@@ -7,11 +7,13 @@ const TEXT = {
   de: {
     nav_runs: "Läufe", nav_settings: "Einstellungen",
     nav_start: "Neuer Lauf", nav_results: "Ergebnisse", nav_nl: "Nachlieferung", nav_lin: "Lineage", nav_mk: "Merkliste",
-    mk: { t: "Merkliste", help: "Skripte, Objekte und Code-Stellen, die Dir beim Durchsehen auffallen. Rechtsklick auf einen Namen, ein Objekt oder Code setzt ihn auf die Liste. Die Reihenfolge ist die Priorität. Die Liste liegt bei den lokalen Regeln (merkliste.json), nicht im Repo.",
+    mk: { t: "Merkliste", help: "Skripte, Objekte und Code-Stellen, die Dir beim Durchsehen auffallen. Rechtsklick auf einen Namen, ein Objekt oder Code setzt ihn auf die Liste. Im selben Menü wählst Du die Liste oder legst eine neue an. Die Reihenfolge ist die Priorität. Alle Listen liegen bei den lokalen Regeln (merkliste.json), nicht im Repo.",
+      l_neu: "＋ Neue Merkliste anlegen …", l_neu_kurz: "＋ Neue Liste", l_name: "Name der neuen Liste", l_ok: "Anlegen", l_auf: "Aufnehmen in «{l}»", l_wahl: "Liste", l_um: "Umbenennen", l_um_q: "Neuer Name der Liste:", l_weg: "Liste löschen",
+      l_weg_q: "Liste «{l}» mit {n} Einträgen löschen? Das lässt sich nicht rückgängig machen.", l_move: "In eine andere Liste verschieben",
       empty: "Die Liste ist leer.", cols: ["Nr", "Eintrag", "Art", "Notiz", "Status", ""], add: "Aufnehmen", add_ph: "Name eines Skripts oder Objekts …", note_ph: "Notiz, z. B. warum", done: "auch erledigte zeigen",
       st: { offen: "offen", erledigt: "erledigt" }, open: "Öffnen", show: "Code zeigen", del_q: "Eintrag entfernen?", art: { Code: "Code", Name: "Name", Datenbank: "Datenbank" },
-      m_obj: "{n} auf die Merkliste", m_name: "Name {n} auf die Merkliste", m_sel: "Markierten Code auf die Merkliste", m_txt: "Markierten Text auf die Merkliste", m_line: "Zeile {n} auf die Merkliste", m_copy: "Kopieren",
-      ok: "Auf der Merkliste: {n}", dup: "Steht schon auf der Merkliste: {n}", z: "Zeile", zn: "Zeilen" },
+      m_obj: "Objekt {n}", m_name: "Name {n}", m_sel: "Markierter Code", m_txt: "Markierter Text", m_line: "Zeile {n}", m_copy: "Kopieren",
+      ok: "In «{l}» aufgenommen: {n}", dup: "Steht schon in «{l}»: {n}", z: "Zeile", zn: "Zeilen" },
     li: { t: "Lineage der Quelle", tz: "Lineage des Ziels", seite: { quelle: "Quelle (MS SQL)", ziel: "Ziel (Teradata)" }, runz: "Lineage des Ziels", objz: "im Ziel", lauf: "Code aus Lauf #{n}", ohneLauf: "Code nach den heutigen Regeln, ohne Lauf",
       helpz: "Gelesen aus dem übersetzten Teradata-Code, nur für Deine Auswahl. Weggelassene Aufrufe gibt es hier nicht mehr. Verweise auf fehlende Objekte zeigt das Häkchen «ausserhalb der Auswahl». Die Pfeile zeigen in Richtung der Daten.",
       todo: "Dieses Objekt ist noch nicht fertig übersetzt (-- TODO im Code). Seine Verweise können unvollständig sein.", codez: "Teradata-Code",
@@ -143,11 +145,13 @@ const TEXT = {
   en: {
     nav_runs: "Runs", nav_settings: "Settings",
     nav_start: "New run", nav_results: "Results", nav_nl: "Delivery", nav_lin: "Lineage", nav_mk: "Watch list",
-    mk: { t: "Watch list", help: "Scripts, objects and code you notice while browsing. Right-click a name, an object or code to add it. The order is the priority. The list lives next to the local rules (merkliste.json), not in the repo.",
+    mk: { t: "Watch list", help: "Scripts, objects and code you notice while browsing. Right-click a name, an object or code to add it. The same menu lets you pick the list or create a new one. The order is the priority. All lists live next to the local rules (merkliste.json), not in the repo.",
+      l_neu: "＋ Create new watch list …", l_neu_kurz: "＋ New list", l_name: "Name of the new list", l_ok: "Create", l_auf: "Add to “{l}”", l_wahl: "List", l_um: "Rename", l_um_q: "New name of the list:", l_weg: "Delete list",
+      l_weg_q: "Delete list “{l}” with {n} entries? This cannot be undone.", l_move: "Move to another list",
       empty: "The list is empty.", cols: ["No", "Entry", "Kind", "Note", "Status", ""], add: "Add", add_ph: "Name of a script or object …", note_ph: "Note, e.g. why", done: "show done too",
       st: { offen: "open", erledigt: "done" }, open: "Open", show: "Show code", del_q: "Remove entry?", art: { Code: "Code", Name: "Name", Datenbank: "Database" },
-      m_obj: "Add {n} to the watch list", m_name: "Add name {n} to the watch list", m_sel: "Add selected code to the watch list", m_txt: "Add selected text to the watch list", m_line: "Add line {n} to the watch list", m_copy: "Copy",
-      ok: "On the watch list: {n}", dup: "Already on the watch list: {n}", z: "line", zn: "lines" },
+      m_obj: "Object {n}", m_name: "Name {n}", m_sel: "Selected code", m_txt: "Selected text", m_line: "Line {n}", m_copy: "Copy",
+      ok: "Added to “{l}”: {n}", dup: "Already in “{l}”: {n}", z: "line", zn: "lines" },
     li: { t: "Source lineage", tz: "Target lineage", seite: { quelle: "Source (MS SQL)", ziel: "Target (Teradata)" }, runz: "Target lineage", objz: "in the target", lauf: "Code from run #{n}", ohneLauf: "Code by today's rules, without a run",
       helpz: "Read from the translated Teradata code, only for your selection. Dropped calls no longer exist here. References to missing objects show with the tick «outside the selection». Arrows follow the data.",
       todo: "This object is not fully translated yet (-- TODO in the code). Its references may be incomplete.", codez: "Teradata code",
@@ -1495,11 +1499,19 @@ function codeBei(ev, zelle) {
 
 let mkMenu = null;
 function mkZu() { if (mkMenu) { mkMenu.remove(); mkMenu = null; } }
-document.addEventListener("click", (e) => { if (mkMenu && !mkMenu.contains(e.target)) mkZu(); });
+document.addEventListener("click", (e) => { if (mkMenu && !e.composedPath().includes(mkMenu)) mkZu(); });
+// Namen der Listen und die zuletzt benutzte; dahin geht der nächste Eintrag
+let mkListen = [];
+const mkAktiv = () => { const l = localStorage.getItem("merkliste"); return mkListen.includes(l) ? l : mkListen[0] || ""; };
+async function mkApi(b) {
+  const r = await api("/api/merkliste", b && { method: "POST", body: JSON.stringify(b) });
+  mkListen = r.listen;
+  return r;
+}
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") mkZu(); });
 // Nachscrollen direkt nach dem Klick schliesst das Menü nicht
 let mkZeit = 0;
-document.addEventListener("scroll", () => { if (Date.now() - mkZeit > 250) mkZu(); }, true);
+document.addEventListener("scroll", (e) => { if (Date.now() - mkZeit > 250 && !(mkMenu && mkMenu.contains(e.target))) mkZu(); }, true);
 document.addEventListener("contextmenu", (ev) => {
   mkZu();
   // Mit Umschalttaste und in Eingabefeldern bleibt das Menü des Browsers
@@ -1518,14 +1530,38 @@ document.addEventListener("contextmenu", (ev) => {
   ev.preventDefault();
   mkMenu = document.createElement("div");
   mkMenu.className = "mkmenu"; mkMenu.setAttribute("role", "menu");
-  mkMenu.innerHTML = items.map(([l], i) => `<button type="button" role="menuitem" data-i="${i}">${esc(l)}</button>`).join("") + (txt ? `<button type="button" role="menuitem" data-copy="1">${t.m_copy}</button>` : "");
   mkZeit = Date.now();
   document.body.append(mkMenu);
-  mkMenu.style.left = Math.max(4, Math.min(ev.clientX, innerWidth - mkMenu.offsetWidth - 8)) + "px";
-  mkMenu.style.top = Math.max(4, Math.min(ev.clientY, innerHeight - mkMenu.offsetHeight - 8)) + "px";
-  mkMenu.querySelectorAll("[data-i]").forEach((b) => b.onclick = () => { mkZu(); merken(items[Number(b.dataset.i)][1]); });
-  const k = mkMenu.querySelector("[data-copy]"); if (k) k.onclick = () => { document.execCommand("copy"); mkZu(); };
-  mkMenu.querySelector("button").focus({ preventScroll: true });
+  const menu = mkMenu;
+  // Oben, was aufgenommen wird; darunter die Liste, in die es kommt
+  const zeichnen = (neu, fehler) => {
+    const aktiv = mkAktiv();
+    menu.innerHTML = `<div class="mkh">${esc(fmt(t.l_auf, { l: aktiv }))}</div>`
+      + items.map(([l], i) => `<button type="button" role="menuitem" data-i="${i}">${esc(l)}</button>`).join("")
+      + `<hr><div class="mkh">${t.l_wahl}</div><div class="mkls">${mkListen.map((l, i) => `<button type="button" role="menuitemradio" aria-checked="${l === aktiv}" data-l="${i}"><span class="mkc">${l === aktiv ? "✓" : ""}</span>${esc(l)}</button>`).join("")}</div>`
+      + (neu ? `<form><input type="text" maxlength="80" placeholder="${t.l_name}"><button class="btn2">${t.l_ok}</button></form>${fehler ? `<div class="bad">${esc(fehler)}</div>` : ""}`
+        : `<button type="button" role="menuitem" data-neu="1">${t.l_neu}</button>`)
+      + (txt ? `<hr><button type="button" role="menuitem" data-copy="1">${t.m_copy}</button>` : "");
+    menu.style.left = Math.max(4, Math.min(ev.clientX, innerWidth - menu.offsetWidth - 8)) + "px";
+    menu.style.top = Math.max(4, Math.min(ev.clientY, innerHeight - menu.offsetHeight - 8)) + "px";
+    menu.querySelectorAll("[data-i]").forEach((b) => b.onclick = () => { mkZu(); merken(items[Number(b.dataset.i)][1]); });
+    menu.querySelectorAll("[data-l]").forEach((b) => b.onclick = () => { localStorage.setItem("merkliste", mkListen[Number(b.dataset.l)]); zeichnen(); });
+    const n = menu.querySelector("[data-neu]"), k = menu.querySelector("[data-copy]"), f = menu.querySelector("form");
+    if (n) n.onclick = () => zeichnen(true);
+    if (k) k.onclick = () => { navigator.clipboard ? navigator.clipboard.writeText(txt) : document.execCommand("copy"); mkZu(); };
+    if (f) f.onsubmit = async (e) => {
+      e.preventDefault();
+      const name = f.querySelector("input").value.trim();
+      if (!name) return;
+      try { await mkApi({ liste_neu: name }); localStorage.setItem("merkliste", name); if (mkMenu === menu) zeichnen(); }
+      catch (err) { if (mkMenu === menu) { zeichnen(true, err.message); menu.querySelector("input").value = name; } }
+    };
+    (f ? f.querySelector("input") : menu.querySelector("button")).focus({ preventScroll: true });
+  };
+  zeichnen();
+  // Listen auffrischen, falls sie anderswo geändert wurden
+  const alt = mkListen.join("\n");
+  mkApi().then(() => { if (mkMenu === menu && !menu.querySelector("form") && mkListen.join("\n") !== alt) zeichnen(); }).catch(() => {});
 });
 
 // Eintrag anlegen; danach kurz ein Feld für die Notiz anbieten
@@ -1538,14 +1574,14 @@ async function merken(e) {
   let zeitgeber;
   const weg = (ms) => { clearTimeout(zeitgeber); zeitgeber = setTimeout(() => box.remove(), ms); };
   try {
-    const r = await api("/api/merkliste", { method: "POST", body: JSON.stringify({ neu: e }) });
+    const r = await mkApi({ neu: Object.assign({ liste: mkAktiv() }, e) });
     const x = r.eintraege.find((y) => y.id === r.id);
-    box.innerHTML = `<b>${esc(fmt(r.neu ? t.ok : t.dup, { n: e.name + (e.art === "Code" && e.ort ? ", " + e.ort : "") }))}</b><form><input type="text" placeholder="${t.note_ph}" value="${esc(x.notiz)}"><button class="btn2">OK</button></form>`;
+    box.innerHTML = `<b>${esc(fmt(r.neu ? t.ok : t.dup, { l: x.liste, n: e.name + (e.art === "Code" && e.ort ? ", " + e.ort : "") }))}</b><form><input type="text" placeholder="${t.note_ph}" value="${esc(x.notiz)}"><button class="btn2">OK</button></form>`;
     const i = box.querySelector("input");
     i.onfocus = () => clearTimeout(zeitgeber); i.onblur = () => weg(4000);
     box.querySelector("form").onsubmit = async (ev) => {
       ev.preventDefault();
-      try { await api("/api/merkliste", { method: "POST", body: JSON.stringify({ id: r.id, notiz: i.value }) }); box.remove(); }
+      try { await mkApi({ id: r.id, notiz: i.value }); box.remove(); }
       catch (err) { box.insertAdjacentHTML("beforeend", `<span class="bad">${esc(err.message)}</span>`); }
       if (view === "merkliste") renderMerkliste();
     };
@@ -1559,41 +1595,51 @@ async function renderMerkliste() {
   history.replaceState(null, "", "#merkliste");
   $("#app").innerHTML = `<div class="card nl mkl"><h2>${t.t}</h2><div class="help">${t.help}</div><p class="muted">${tt.loading}</p></div>`;
   let d;
-  try { d = await api("/api/merkliste"); } catch (e) { $(".mkl p").outerHTML = `<p class="bad">${esc(e.message)}</p>`; return; }
+  try { d = await mkApi(); } catch (e) { $(".mkl p").outerHTML = `<p class="bad">${esc(e.message)}</p>`; return; }
   if (view !== "merkliste") return;
   const offen = new Set();
   const draw = (list) => {
-    const rows = list.map((e, i) => ({ e, i })).filter(({ e }) => mkAlle || e.status !== "erledigt");
+    const aktiv = mkAktiv(), drin = list.filter((e) => e.liste === aktiv);
+    const rows = list.map((e, i) => ({ e, i })).filter(({ e }) => e.liste === aktiv && (mkAlle || e.status !== "erledigt"));
     // Nachbarn in der gezeigten Liste, damit ↑ und ↓ auch bei ausgeblendeten stimmen
     const nach = (n, d) => (rows[n + d] ? rows[n + d].i : rows[n].i);
     const body = rows.map(({ e, i }, n) => `<tr class="st-${e.status === "erledigt" ? "verworfen" : "offen"}"><td class="num">${n + 1}</td>
         <td><b class="mkn">${esc(e.name)}</b>${e.ort ? `<div class="muted mkn">${esc(e.ort)}</div>` : ""}<div>${e.link ? `<button type="button" class="link" data-auf="${i}">${t.open} →</button> ` : ""}${e.code ? `<button type="button" class="link" data-code="${e.id}">${t.show}</button>` : ""}</div></td>
         <td>${esc(t.art[e.art] || tt.art[e.art] || e.art)}${e.seite ? `<div class="muted">${esc(e.seite)}</div>` : ""}</td>
-        <td><input type="text" data-no="${e.id}" value="${esc(e.notiz)}" placeholder="${t.note_ph}"></td>
+        <td><input type="text" data-no="${e.id}" value="${esc(e.notiz)}" title="${esc(e.notiz)}" placeholder="${t.note_ph}">${mkListen.length > 1 ? `<label class="mkli"><small class="muted">${t.l_wahl}</small> <select data-li="${e.id}" title="${t.l_move}">${mkListen.map((l) => `<option ${l === aktiv ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>` : ""}</td>
         <td><select data-st="${e.id}">${["offen", "erledigt"].map((x) => `<option value="${x}" ${x === e.status ? "selected" : ""}>${t.st[x]}</option>`).join("")}</select><div class="muted"><small>${esc(e.erfasst)}</small></div></td>
-        <td class="nl-btn"><button type="button" title="${tt.nl_top}" data-mv="${e.id}" data-to="0">⤒</button> <button type="button" title="${tt.nl_up}" data-mv="${e.id}" data-to="${nach(n, -1)}">↑</button>
+        <td class="nl-btn"><button type="button" title="${tt.nl_top}" data-mv="${e.id}" data-to="${rows[0].i}">⤒</button> <button type="button" title="${tt.nl_up}" data-mv="${e.id}" data-to="${nach(n, -1)}">↑</button>
           <button type="button" title="${tt.nl_down}" data-mv="${e.id}" data-to="${nach(n, 1)}">↓</button> <button type="button" title="${tt.nl_del}" data-del="${e.id}">✕</button></td></tr>
       ${e.code ? `<tr data-det="${e.id}" ${offen.has(e.id) ? "" : "hidden"}><td></td><td colspan="5"><pre class="code">${esc(e.code)}</pre></td></tr>` : ""}`).join("");
     $(".mkl").innerHTML = `<h2>${t.t}</h2><div class="help">${t.help}</div>
+      <div class="mktabs">${mkListen.map((l, i) => `<button type="button" class="btn2 ${l === aktiv ? "on" : ""}" data-tab-l="${i}">${esc(l)} <small>${list.filter((e) => e.liste === l && e.status !== "erledigt").length}</small></button>`).join("")}
+        <button type="button" class="btn2" id="mk-lneu">${t.l_neu_kurz}</button>
+        <span class="mkt-r"><button type="button" class="link" id="mk-lum">${t.l_um}</button> · <button type="button" class="link" id="mk-lweg">${t.l_weg}</button></span></div>
       <form class="row mk-add" id="mk-add"><input type="text" id="mk-name" placeholder="${t.add_ph}"><input type="text" id="mk-note" placeholder="${t.note_ph}"><button class="btn2">${t.add}</button></form>
       <div class="row" style="gap:14px;margin:8px 0"><button type="button" class="btn2" id="mk-md">${tt.nl_md}</button><label><input type="checkbox" id="mk-all" ${mkAlle ? "checked" : ""}> ${t.done}</label><span id="mk-msg"></span></div>
       ${rows.length ? `<table class="grid"><thead><tr>${t.cols.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>` : `<p class="muted">${t.empty}</p>`}`;
     const fehler = (e) => { $("#mk-msg").innerHTML = `<span class="bad">${esc(e.message)}</span>`; };
-    const post = async (b) => { try { draw((await api("/api/merkliste", { method: "POST", body: JSON.stringify(b) })).eintraege); } catch (e) { fehler(e); } };
+    const post = async (b, dann) => { try { const r = await mkApi(b); if (dann) dann(); draw(r.eintraege); } catch (e) { fehler(e); } };
+    const waehle = (l) => localStorage.setItem("merkliste", l);
+    $$(".mkl [data-tab-l]").forEach((x) => x.onclick = () => { waehle(mkListen[Number(x.dataset.tabL)]); draw(list); });
+    $("#mk-lneu").onclick = () => { const n = (prompt(t.l_name) || "").trim(); if (n) post({ liste_neu: n }, () => waehle(n)); };
+    $("#mk-lum").onclick = () => { const n = (prompt(t.l_um_q, aktiv) || "").trim(); if (n && n !== aktiv) post({ liste_um: aktiv, name: n }, () => waehle(n)); };
+    $("#mk-lweg").onclick = () => { if (confirm(fmt(t.l_weg_q, { l: aktiv, n: drin.length }))) post({ liste_weg: aktiv }); };
     const on = (attr, f) => $$(`.mkl [data-${attr}]`).forEach((x) => f(x));
     on("st", (x) => x.onchange = () => post({ id: Number(x.dataset.st), status: x.value }));
     on("no", (x) => x.onchange = () => post({ id: Number(x.dataset.no), notiz: x.value }));
+    on("li", (x) => x.onchange = () => post({ id: Number(x.dataset.li), liste: x.value }));
     on("mv", (x) => x.onclick = () => post({ id: Number(x.dataset.mv), nach: Number(x.dataset.to) }));
     on("del", (x) => x.onclick = () => { if (confirm(t.del_q)) post({ id: Number(x.dataset.del), loeschen: true }); });
     on("code", (x) => x.onclick = () => { const id = Number(x.dataset.code); offen.has(id) ? offen.delete(id) : offen.add(id); $(`.mkl [data-det="${id}"]`).hidden = !offen.has(id); });
     on("auf", (x) => x.onclick = () => { history.pushState(null, "", list[Number(x.dataset.auf)].link); wantObjekt = new URLSearchParams(location.hash.slice(1)).get("objekt"); route(); });
-    $("#mk-add").onsubmit = (ev) => { ev.preventDefault(); const name = $("#mk-name").value.trim(); if (name) post({ neu: { name, art: /\.sql$/i.test(name) ? "Skript" : "Name", notiz: $("#mk-note").value.trim() } }); };
+    $("#mk-add").onsubmit = (ev) => { ev.preventDefault(); const name = $("#mk-name").value.trim(); if (name) post({ neu: { liste: aktiv, name, art: /\.sql$/i.test(name) ? "Skript" : "Name", notiz: $("#mk-note").value.trim() } }); };
     $("#mk-all").onchange = (ev) => { mkAlle = ev.target.checked; draw(list); };
     $("#mk-md").onclick = async () => {
       try {
         const a = document.createElement("a");
-        a.href = URL.createObjectURL(new Blob([await api("/api/merkliste.md")], { type: "text/markdown" }));
-        a.download = "merkliste_skripte_und_code.md"; a.click(); URL.revokeObjectURL(a.href);
+        a.href = URL.createObjectURL(new Blob([await api(`/api/merkliste.md?liste=${encodeURIComponent(aktiv)}`)], { type: "text/markdown" }));
+        a.download = `merkliste_${aktiv.replace(/[^\wäöüÄÖÜ-]+/g, "_")}.md`; a.click(); URL.revokeObjectURL(a.href);
       } catch (e) { fehler(e); }
     };
   };
@@ -1947,6 +1993,7 @@ window.onpopstate = () => { if (location.hash === "#merkliste") go("merkliste");
   await loadSources();
   if (!form.quelle && sources.length) form.quelle = sources[0].pfad;
   await loadJobs();
+  mkApi().catch(() => {});
   route();
   setInterval(loadJobs, 3000);
 })();
