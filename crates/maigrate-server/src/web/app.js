@@ -6,7 +6,13 @@
 const TEXT = {
   de: {
     nav_runs: "Läufe", nav_settings: "Einstellungen",
-    nav_start: "Neuer Lauf", nav_results: "Ergebnisse", nav_nl: "Nachlieferung",
+    nav_start: "Neuer Lauf", nav_results: "Ergebnisse", nav_nl: "Nachlieferung", nav_lin: "Lineage",
+    li: { t: "Lineage der Quelle", help: "Gelesen aus dem MS-SQL-Code, nur für Deine Auswahl. Die Pfeile zeigen in Richtung der Daten: gelesene Tabelle → View → Procedure → geschriebene Tabelle.",
+      open: "Lineage der Auswahl ansehen →", run: "Lineage der Quelle", obj: "Lineage dieses Objekts", change: "Auswahl ändern", all: "alles", dbs: "Datenbanken", lade: "Lineage wird gelesen …",
+      search: "Objekt suchen …", none: "Nichts gefunden.", outside: "auch Objekte ausserhalb der Auswahl", outn: "{n} Verweise führen aus der Auswahl hinaus (nicht gewählt oder fehlt im Zip).", calls: "Procedure-Aufrufe",
+      depth: "Stufen", alle: "alle", more: "+{n} weitere", pre: "Woher", post: "Wohin", focus: "Objekt", empty: "In der Auswahl gibt es keine Verweise von oder zu diesem Objekt.", leer: "Zur Auswahl gehören keine Objekte.",
+      e: { liest: "liest", schreibt: "schreibt", ruft: "ruft auf", function: "nutzt Function" }, fehlt: "fehlt im Zip", aussen: "ausserhalb der Auswahl", dyn: "Dieses Objekt enthält dynamisches SQL. Verweise darin erkennt mAIgrate nicht.",
+      code: "MS-SQL-Code", nocode: "Kein Code: das Objekt fehlt im Zip.", c_in: "gelesen oder aufgerufen", c_out: "geschrieben", n_in: "Vorgänger", n_out: "Nachfolger", dbclick: "Ein Klick auf eine Datenbank zeigt ihre Objekte. Die Zahl am Pfeil zählt die Verweise.", back: "← alle Datenbanken" },
     nl_t: "Nachlieferung: fehlende Objekte aus dem Altsystem",
     nl_help: "Hier stehen die Objekte, für die im Chat «Nachliefern» gewählt wurde. Die Reihenfolge ist die Priorität: mit den Pfeilen verschieben. Status und Notiz speichern sofort. Die Liste liegt bei den lokalen Regeln (nachlieferung.json), nicht im Repo.",
     nl_empty: "Die Liste ist leer. Einträge entstehen im Chat eines Laufs mit «Nachliefern».",
@@ -128,7 +134,13 @@ const TEXT = {
   },
   en: {
     nav_runs: "Runs", nav_settings: "Settings",
-    nav_start: "New run", nav_results: "Results", nav_nl: "Delivery",
+    nav_start: "New run", nav_results: "Results", nav_nl: "Delivery", nav_lin: "Lineage",
+    li: { t: "Source lineage", help: "Read from the MS SQL code, only for your selection. Arrows follow the data: table read → view → procedure → table written.",
+      open: "Show lineage of the selection →", run: "Source lineage", obj: "Lineage of this object", change: "Change selection", all: "everything", dbs: "Databases", lade: "Reading lineage …",
+      search: "Find object …", none: "Nothing found.", outside: "also objects outside the selection", outn: "{n} references leave the selection (not selected or missing in the zip).", calls: "Procedure calls",
+      depth: "Levels", alle: "all", more: "+{n} more", pre: "From", post: "To", focus: "Object", empty: "Within the selection nothing refers to or from this object.", leer: "The selection contains no objects.",
+      e: { liest: "reads", schreibt: "writes", ruft: "calls", function: "uses function" }, fehlt: "missing in the zip", aussen: "outside the selection", dyn: "This object contains dynamic SQL. References inside it are not detected.",
+      code: "MS SQL code", nocode: "No code: the object is missing in the zip.", c_in: "read or called", c_out: "written", n_in: "Predecessors", n_out: "Successors", dbclick: "Click a database to see its objects. The number on an arrow counts the references.", back: "← all databases" },
     nl_t: "Delivery: objects missing from the export",
     nl_help: "Objects for which «deliver» was chosen in the chat. The order is the priority: move with the arrows. Status and note save at once. The list lives next to the local rules (nachlieferung.json), not in the repo.",
     nl_empty: "The list is empty. Entries are added in a run's chat with «deliver».",
@@ -316,10 +328,12 @@ function shell() {
   $("#nav-ergebnisse").textContent = t.nav_results;
   $("#nav-einstellungen").textContent = t.nav_settings;
   $("#nav-nachlieferung").textContent = t.nav_nl;
+  $("#nav-lineage").textContent = t.nav_lin;
   $$("nav button").forEach((b) => b.classList.toggle("on", b.dataset.view === view));
   document.documentElement.lang = lang;
   if (view === "einstellungen") return renderSettings();
   if (view === "nachlieferung") return renderNachlieferung();
+  if (view === "lineage") return renderLineage();
   if (view === "start") {
     if (current && current.timer) clearTimeout(current.timer);
     history.replaceState(null, "", "#");
@@ -384,6 +398,7 @@ function renderForm() {
       <div class="msg" id="up-msg"></div></div>
     <div class="step"><div class="step-h"><span class="num">2</span>${t.s2}</div>
       <div class="help">${t.s2_help}</div><div id="inhalt"></div>
+      <button class="link" id="to-lin" type="button">${t.li.open}</button>
       <details id="adv" ${localStorage.getItem("nur") || localStorage.getItem("ohne") ? "open" : ""}><summary>${t.advanced}</summary>
         <div class="help">${t.adv_help}</div>
         <div class="grid2"><label>${t.only}<textarea id="nur" rows="2">${esc(localStorage.getItem("nur") || "")}</textarea></label>
@@ -420,6 +435,7 @@ function wireForm() {
     $("#o-deploy").hidden = r.value !== "deploy"; $("#o-test").hidden = r.value !== "test"; updateFull(); });
   $$("input[name=what], #vs, #ps, #ts, #dry").forEach((x) => { x.oninput = updateFull; x.onchange = updateFull; });
   $("#go").onclick = submit;
+  $("#to-lin").onclick = () => { linAusFormular(); go("lineage"); };
   updateFull();
 }
 
@@ -640,7 +656,10 @@ function renderHead() {
     <div class="muted">${esc(r.quelle)}${opts.length ? " · " + esc(opts.join(" · ")) : ""}</div>
     <div class="muted">${t.created} ${zeit(j.erstellt)}${j.gestartet ? ` · ${t.duration} ${dauer(j.gestartet, j.beendet)}` : ""}
     ${j.status === "wartet" ? ` <button class="link" id="cancel">${t.cancel}</button>` : ""}</div>
-    ${j.fehler ? `<p class="bad">${esc(j.fehler)}</p>` : ""}`;
+    ${j.fehler ? `<p class="bad">${esc(j.fehler)}</p>` : ""}
+    ${r.kind === "translate" || j.status === "fertig" ? `<button class="link" id="run-lin" type="button">${t.li.run} →</button>` : ""}`;
+  const rl = $("#run-lin");
+  if (rl) rl.onclick = () => { linSetzen(r.quelle, r.datenbanken, r.arten); go("lineage"); };
   const c = $("#cancel");
   if (c) c.onclick = async () => { await api(`/api/jobs/${j.id}`, { method: "DELETE" }); loadJobs(); poll(); };
 }
@@ -982,7 +1001,8 @@ async function openObjekt(idx) {
       <span class="ob-step"><button type="button" class="btn2" data-step="-1" ${idx ? "" : "disabled"}>‹</button> ${fmt(t.ob_von, { i: idx + 1, n })}
       <button type="button" class="btn2" data-step="1" ${idx < n - 1 ? "" : "disabled"}>›</button></span></div>
     <h3>${esc(t.art[r.art] || r.art)} ${esc(r.art === "Skript" ? r.name : r.sdb + "." + r.sname)} <span class="${stCls(r)}">${esc(stand(r.art, r.status))}</span>
-      ${r.dep ? " · " + depText(r) : ""} <small class="muted">→ ${esc(r.db)}.${esc(r.art === "Skript" ? "" : r.name)}</small></h3>
+      ${r.dep ? " · " + depText(r) : ""} <small class="muted">→ ${esc(r.db)}.${esc(r.art === "Skript" ? "" : r.name)}</small>
+      <button type="button" class="link" id="ob-lin">${t.li.obj} →</button></h3>
     <div class="ob-grid"><div class="ob-code">
       <div class="cv-bar">${legende()}</div>
       <div class="diff"><div class="dside"><div class="dh">${t.cv_ms}</div><div class="dcode ob-pane" id="ob-src">${r.quelle ? codeTabelle(srcL, fx.src) : `<p class="muted" style="padding:6px">${t.ob_quelle_fehlt}</p>`}</div></div>
@@ -998,6 +1018,11 @@ async function openObjekt(idx) {
     const p = $(id), m = p && p.querySelector("tr.c-rot, tr.c-gelb, tr.c-gruen");
     if (m) p.scrollTop = Math.max(0, m.offsetTop - 80);
   }
+  $("#ob-lin").onclick = () => {
+    const q = current.job.request;
+    linSetzen(q.quelle, q.datenbanken, q.arten, r.art === "Skript" ? r.loc.file : `${r.sdb}.${r.sschema || "dbo"}.${r.sname}`.toUpperCase());
+    go("lineage");
+  };
   $("#ob-back").onclick = () => { hashUe(); renderUebersicht().then(() => { const l = $("#ue-list"); if (l) l.scrollIntoView({ block: "start" }); }); };
   $$(".ob-step [data-step]").forEach((b) => b.onclick = () => openObjekt(idx + Number(b.dataset.step)));
   $$(".ob-side .q").forEach((card) => {
@@ -1060,6 +1085,284 @@ async function objChatSenden(r, text) {
   ui.chatBusy = false;
   try { current.chat = await api(`/api/jobs/${current.id}/chat`); } catch (e) { /* alter Stand */ }
   if (current.tab === "uebersicht" && ui.list[ui.idx] === r) objChat(r);
+}
+
+// ---------------------------------------------------------------- Lineage der Quelle
+// Zwei Stufen: Datenbanken der Auswahl, dann ein Objekt mit Vorgängern und Nachfolgern.
+const lin = { quelle: "", dbs: [], arten: [], focus: null, db: null, aussen: false, ruft: true, tiefe: 2, offen: new Set(), g: null };
+function linSetzen(quelle, dbs, arten, focus) {
+  Object.assign(lin, { quelle, dbs: dbs || [], arten: arten || [], focus: focus || null, db: null, offen: new Set() });
+}
+function linAusFormular() {
+  const i = form.inhalt, alleDb = !i || form.dbOn.size === i.dbs.length, alleArt = !i || form.artOn.size === i.arten.length;
+  linSetzen(form.quelle, alleDb ? [] : [...form.dbOn], alleArt ? [] : [...form.artOn]);
+}
+const natCmp = (a, b) => a.localeCompare(b, "en", { numeric: true });
+
+async function renderLineage() {
+  const t = T(), l = t.li;
+  if (!lin.quelle) linAusFormular();
+  const name = lin.quelle.split("/").pop();
+  $("#app").innerHTML = `<div class="card lin"><h2>${l.t}</h2><div class="help">${l.help}</div>
+    <div class="lin-sel"><b>${esc(name || t.need_source)}</b> · ${l.dbs}: ${esc(lin.dbs.join(", ") || l.all)} · ${t.sel_art}: ${esc(lin.arten.map((a) => t.art[a] || a).join(", ") || l.all)}
+      <button type="button" class="link" id="lin-change">${l.change}</button></div>
+    <div id="lin-body">${lin.quelle ? `<p class="muted"><span class="pulse"></span> ${l.lade}</p>` : ""}</div></div>`;
+  $("#lin-change").onclick = () => go("start");
+  if (!lin.quelle) return;
+  if (!lin.g || lin.g.src !== lin.quelle) {
+    const src = lin.quelle;
+    try {
+      const d = await api(`/api/quellen/lineage?quelle=${encodeURIComponent(src)}`);
+      const g = { src, k: d.knoten, e: d.kanten, rein: d.knoten.map(() => []), raus: d.knoten.map(() => []), id: new Map() };
+      d.knoten.forEach((k, i) => g.id.set(k.id, i));
+      d.kanten.forEach((e) => { g.raus[e[0]].push(e); g.rein[e[1]].push(e); });
+      lin.g = g;
+    } catch (e) { if ($("#lin-body")) $("#lin-body").innerHTML = `<p class="bad">${esc(e.message)}</p>`; return; }
+    if (view !== "lineage" || lin.quelle !== src) return;
+  }
+  linDraw();
+}
+
+const linIn = (k) => !k.fehlt && (!lin.dbs.length || lin.dbs.includes(k.db)) && (!lin.arten.length || lin.arten.includes(k.art));
+const linShow = (i) => lin.aussen || linIn(lin.g.k[i]);
+const linEdge = (e) => (lin.ruft || e[2] !== "ruft") && linShow(e[0]) && linShow(e[1]) && (linIn(lin.g.k[e[0]]) || linIn(lin.g.k[e[1]]));
+const linVoll = (k) => (k.art === "Skript" ? k.name : `${k.db}.${k.name}`);
+
+function linDraw() {
+  const t = T(), l = t.li, g = lin.g;
+  const p = new URLSearchParams({ lineage: "", quelle: lin.quelle });
+  if (lin.dbs.length) p.set("db", lin.dbs.join("|"));
+  if (lin.arten.length) p.set("art", lin.arten.join("|"));
+  if (lin.db) p.set("offen", lin.db);
+  if (lin.aussen) p.set("aussen", "1");
+  if (lin.focus) p.set("objekt", lin.focus);
+  history.replaceState(null, "", "#" + p.toString());
+  const aus = g.e.filter((e) => linIn(g.k[e[0]]) !== linIn(g.k[e[1]])).length;
+  const f = lin.focus == null ? undefined : g.id.get(lin.focus);
+  $("#lin-body").innerHTML = `<div class="lin-bar"><span class="lin-find"><input type="text" id="lin-q" placeholder="${l.search}" autocomplete="off"><div id="lin-hits" hidden></div></span>
+      <label><input type="checkbox" id="lin-aus" ${lin.aussen ? "checked" : ""}> ${l.outside}</label>
+      <label><input type="checkbox" id="lin-ruft" ${lin.ruft ? "checked" : ""}> ${l.calls}</label>
+      ${f !== undefined ? `<label>${l.depth} <select id="lin-t">${[1, 2, 3, 99].map((n) => `<option value="${n}" ${n === lin.tiefe ? "selected" : ""}>${n === 99 ? l.alle : n}</option>`).join("")}</select></label>` : ""}
+      <span class="lin-leg">${["liest", "schreibt", "ruft", "function"].map((k) => `<svg width="26" height="8"><path class="le ${k}" d="M1 4H25"/></svg> ${l.e[k]}`).join(" ")}</span></div>
+    ${aus && !lin.aussen ? `<div class="help">${fmt(l.outn, { n: aus })}</div>` : ""}<div id="lin-main"></div>`;
+  $("#lin-aus").onchange = (e) => { lin.aussen = e.target.checked; linDraw(); };
+  $("#lin-ruft").onchange = (e) => { lin.ruft = e.target.checked; linDraw(); };
+  if ($("#lin-t")) $("#lin-t").onchange = (e) => { lin.tiefe = Number(e.target.value); lin.offen.clear(); linDraw(); };
+  const q = $("#lin-q"), hits = $("#lin-hits");
+  q.oninput = () => {
+    const s = q.value.trim().toLowerCase();
+    hits.hidden = s.length < 2;
+    if (hits.hidden) return;
+    const r = g.k.map((k, i) => i).filter((i) => linShow(i) && linVoll(g.k[i]).toLowerCase().includes(s)).slice(0, 30);
+    hits.innerHTML = r.map((i) => `<button type="button" data-i="${i}">${esc(linVoll(g.k[i]))} <small class="muted">${esc(t.art[g.k[i].art] || g.k[i].art)}</small></button>`).join("") || `<p class="muted">${l.none}</p>`;
+    hits.querySelectorAll("[data-i]").forEach((b) => b.onclick = () => linFokus(Number(b.dataset.i)));
+  };
+  if (f !== undefined) linObjekt(f); else linDbs();
+}
+function linFokus(i) { lin.focus = lin.g.k[i].id; lin.offen = new Set(); linDraw(); }
+
+// Pfeil zwischen zwei Kästen
+const linBogen = (x1, y1, x2, y2) => { const d = Math.max(28, Math.abs(x2 - x1) / 2); return `M${x1} ${y1}C${x1 + d} ${y1} ${x2 - d} ${y2} ${x2} ${y2}`; };
+const LIN_DEFS = `<defs>${["liest", "schreibt", "ruft", "function"].map((k) => `<marker id="pf-${k}" class="lm ${k}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L8 4L0 8z"/></marker>`).join("")}</defs>`;
+
+// Beim Zeigen auf einen Kasten nur seine Pfeile hervorheben
+function linHover(svg) {
+  svg.querySelectorAll("[data-n]").forEach((n) => {
+    n.onmouseenter = () => { svg.classList.add("hov"); svg.querySelectorAll("[data-a]").forEach((p) => p.classList.toggle("hi", p.dataset.a === n.dataset.n || p.dataset.b === n.dataset.n)); };
+    n.onmouseleave = () => svg.classList.remove("hov");
+  });
+}
+
+// Stufe 1: Datenbanken, links die Quellen
+function linDbs() {
+  const t = T(), l = t.li, g = lin.g, main = $("#lin-main");
+  const dbs = new Map(), w = new Map();
+  const db = (n) => dbs.get(n) || dbs.set(n, { n, arten: {}, aussen: true }).get(n);
+  g.k.forEach((k) => { if (linIn(k)) { const d = db(k.db); d.aussen = false; d.arten[k.art] = (d.arten[k.art] || 0) + 1; } });
+  if (!dbs.size) { main.innerHTML = `<p class="muted">${l.leer}</p>`; return; }
+  for (const e of g.e) {
+    const a = g.k[e[0]].db, b = g.k[e[1]].db;
+    if (a === b || !linEdge(e)) continue;
+    db(a); db(b);
+    const key = a + "|" + b, x = w.get(key) || w.set(key, { a, b, daten: 0, ruft: 0 }).get(key);
+    if (e[2] === "ruft") x.ruft++; else x.daten++;
+  }
+  const kanten = [...w.values()];
+  // Reihenfolge: zuerst, wer am wenigsten aus den noch offenen Datenbanken bekommt
+  const rest = new Set(dbs.keys()), ord = [];
+  while (rest.size) {
+    const s = [...rest].map((n) => {
+      let rein = 0, raus = 0;
+      for (const k of kanten) { if (k.b === n && rest.has(k.a)) rein += k.daten; if (k.a === n && rest.has(k.b)) raus += k.daten; }
+      return { n, r: rein ? rein / (rein + raus) : 0 };
+    }).sort((x, y) => x.r - y.r || natCmp(x.n, y.n))[0].n;
+    rest.delete(s); ord.push(s);
+  }
+  const rang = new Map(ord.map((n, i) => [n, i])), ebene = new Map();
+  for (const n of ord) ebene.set(n, Math.max(0, ...kanten.filter((k) => k.b === n && k.daten && rang.get(k.a) < rang.get(n)).map((k) => ebene.get(k.a) + 1)));
+  // Pfeile über mehrere Spalten bekommen dazwischen einen eigenen Platz, damit sie nicht
+  // hinter Kästen durchlaufen
+  const spalten = [], punkte = new Map();
+  const punkt = (id, x, h) => { const p = { id, x, h, vor: [], nach: [] }; punkte.set(id, p); (spalten[x] = spalten[x] || []).push(p); return p; };
+  const ports = (n) => Math.max(kanten.filter((k) => k.b === n && ebene.get(k.a) < ebene.get(n)).length, kanten.filter((k) => k.a === n && ebene.get(k.b) > ebene.get(n)).length);
+  ord.forEach((n) => punkt(n, ebene.get(n), Math.max(50, 13 * ports(n) + 8)));
+  for (const k of kanten) {
+    const x1 = ebene.get(k.a), x2 = ebene.get(k.b);
+    if (x1 >= x2) continue;
+    k.weg = [punkte.get(k.a)];
+    for (let x = x1 + 1; x < x2; x++) k.weg.push(punkt(`${k.a}|${k.b}|${x}`, x, 4));
+    k.weg.push(punkte.get(k.b));
+    k.weg.forEach((q, n) => { if (n) { k.weg[n - 1].nach.push(q); q.vor.push(k.weg[n - 1]); } });
+  }
+  const B = 186, GX = 58, GY = 16, hoch = (s) => s.reduce((q, p) => q + p.h + GY, -GY);
+  const hoehe = Math.max(...spalten.map(hoch)) + 70;
+  const stapeln = (s) => { let y = (hoehe - 20 - hoch(s)) / 2; for (const q of s) { q.y = y; q.m = y + q.h / 2; y += q.h + GY; } };
+  spalten.forEach(stapeln);
+  for (let lauf = 0; lauf < 8; lauf++) {
+    const ab = lauf % 2 === 0;
+    for (const s of ab ? spalten : [...spalten].reverse()) {
+      const m = (q) => { const v = ab ? q.vor : q.nach; return v.length ? v.reduce((z, p) => z + p.m, 0) / v.length : q.m; };
+      const w = new Map(s.map((q) => [q, m(q)]));
+      s.sort((a, b) => w.get(a) - w.get(b) || natCmp(a.id, b.id));
+      stapeln(s);
+    }
+  }
+  const px = (q) => 4 + q.x * (B + GX), pos = new Map(ord.map((n) => { const q = punkte.get(n); return [n, { x: px(q), y: q.y, h: q.h }]; }));
+  const breite = spalten.length * (B + GX) - GX + 8;
+  // Anschlüsse eines Kastens über die Höhe verteilen, in der Reihenfolge der Gegenstellen
+  for (const n of ord) {
+    const q = punkte.get(n), rein = kanten.filter((k) => k.weg && k.b === n), raus = kanten.filter((k) => k.weg && k.a === n);
+    rein.sort((a, b) => a.weg[a.weg.length - 2].m - b.weg[b.weg.length - 2].m).forEach((k, i) => { k.y2 = q.y + (q.h * (i + 1)) / (rein.length + 1); });
+    raus.sort((a, b) => a.weg[1].m - b.weg[1].m).forEach((k, i) => { k.y1 = q.y + (q.h * (i + 1)) / (raus.length + 1); });
+  }
+  const kurz = { Tabelle: "T", View: "V", Procedure: "P", Function: "F", Skript: "S" };
+  const pfad = kanten.map((k) => {
+    const a = pos.get(k.a), b = pos.get(k.b), art = k.daten ? "liest" : "ruft", n = k.daten || k.ruft;
+    const sw = Math.min(4.5, 1 + Math.log2(n) / 2);
+    let d, tx, ty;
+    if (k.weg) {
+      d = ""; let x = a.x + B, y = k.y1;
+      k.weg.slice(1).forEach((q, i) => {
+        const ende = i === k.weg.length - 2, zx = px(q) - (ende ? 1 : 0), zy = ende ? k.y2 : q.m;
+        d += linBogen(x, y, zx, zy) + (ende ? "" : `L${zx + B} ${zy}`);
+        x = zx + B; y = zy;
+      });
+      tx = b.x - 10; ty = k.y2 - 3;
+    } else if (a.x === b.x) {
+      const y1 = a.y + a.h / 2, y2 = b.y + b.h / 2;
+      d = `M${a.x + B} ${y1}C${a.x + B + 40} ${y1} ${b.x + B + 40} ${y2} ${b.x + B + 1} ${y2}`; tx = b.x + B + 20; ty = y2 - 6;
+    } else {
+      const x1 = a.x + B / 2, x2 = b.x + B / 2;
+      d = `M${x1} ${a.y + a.h}C${x1} ${a.y + a.h + 46} ${x2} ${b.y + b.h + 46} ${x2} ${b.y + b.h + 1}`; tx = x2 + 18; ty = b.y + b.h + 16;
+    }
+    const tip = `${k.a} → ${k.b}: ${k.daten}${k.ruft ? ` (+ ${k.ruft} ${l.e.ruft})` : ""}`;
+    return `<g data-a="${esc(k.a)}" data-b="${esc(k.b)}"><path class="le ${art}" style="stroke-width:${sw.toFixed(1)}" marker-end="url(#pf-${art})" d="${d}"><title>${esc(tip)}</title></path><text class="lz" x="${tx}" y="${ty}" text-anchor="end">${n}</text></g>`;
+  }).join("");
+  const da = new Set(g.k.filter((k) => !k.fehlt).map((k) => k.db));
+  const box = ord.map((n) => {
+    const d = dbs.get(n), p = pos.get(n), wo = da.has(n) ? l.aussen : l.fehlt, z = ARTEN.filter((a) => d.arten[a]).map((a) => `${d.arten[a]} ${kurz[a] || a}`).join(" · ");
+    return `<g class="lb ${d.aussen ? "aus" : "da"} ${lin.db === n ? "on" : ""}" data-n="${esc(n)}" transform="translate(${p.x} ${p.y})"><title>${esc(n)}${d.aussen ? " · " + wo : ""}</title>
+      <rect width="${B}" height="${p.h}" rx="8"/><text x="9" y="${p.h / 2 - 4}" class="l1">${esc(n)}</text><text x="9" y="${p.h / 2 + 13}" class="l2">${esc(d.aussen ? wo : z)}</text></g>`;
+  }).join("");
+  main.innerHTML = `<div class="help">${l.dbclick} T = ${esc(t.art.Tabelle || "Tabelle")}, V = View, P = Procedure, S = ${esc(t.art.Skript || "Skript")}.</div>
+    <div class="lin-scroll"><svg class="lg" viewBox="0 0 ${breite} ${hoehe}" style="width:100%;min-width:${Math.round(breite * 0.72)}px;max-width:${breite}px">${LIN_DEFS}${pfad}${box}</svg></div><div id="lin-liste"></div>`;
+  const svg = main.querySelector("svg.lg");
+  linHover(svg);
+  svg.querySelectorAll("[data-n]").forEach((b) => b.onclick = () => { lin.db = lin.db === b.dataset.n ? null : b.dataset.n; linDraw(); if (lin.db) $("#lin-liste").scrollIntoView({ block: "nearest" }); });
+  if (lin.db) linListe();
+}
+
+function linListe() {
+  const t = T(), l = t.li, g = lin.g;
+  const r = g.k.map((k, i) => ({ k, i, a: g.rein[i].filter(linEdge).length, b: g.raus[i].filter(linEdge).length })).filter(({ k, i }) => k.db === lin.db && linShow(i))
+    .sort((x, y) => ARTEN.indexOf(x.k.art) - ARTEN.indexOf(y.k.art) || natCmp(x.k.name, y.k.name));
+  $("#lin-liste").innerHTML = `<div class="crumb"><b>${esc(lin.db)}</b> (${r.length})</div><div class="scroll"><table><thead><tr><th>${t.col.kind}</th><th>${t.col.name}</th><th class="num">${l.n_in}</th><th class="num">${l.n_out}</th></tr></thead>
+    <tbody>${r.map(({ k, i, a, b }) => `<tr class="click" data-i="${i}"><td>${esc(t.art[k.art] || k.art)}</td><td>${esc(k.name)}${k.fehlt ? ` <span class="pill warn">${l.fehlt}</span>` : ""}</td><td class="num">${a || "·"}</td><td class="num">${b || "·"}</td></tr>`).join("")}</tbody></table></div>`;
+  $$("#lin-liste [data-i]").forEach((x) => x.onclick = () => linFokus(Number(x.dataset.i)));
+}
+
+// Stufe 2: ein Objekt, links Vorgänger, rechts Nachfolger
+function linObjekt(f) {
+  const t = T(), l = t.li, g = lin.g, main = $("#lin-main"), MAX = 20;
+  const seite = (rein) => {
+    const seen = new Set([f]), out = [];
+    let rand = [f];
+    for (let s = 1; s <= lin.tiefe && rand.length; s++) {
+      const next = [];
+      for (const i of rand) for (const e of rein ? g.rein[i] : g.raus[i]) {
+        const j = rein ? e[0] : e[1];
+        if (!linEdge(e) || seen.has(j)) continue;
+        seen.add(j); next.push(j);
+      }
+      if (next.length) out.push(next);
+      rand = next;
+    }
+    return out;
+  };
+  const vor = seite(true), nach = seite(false);
+  const B = 282, H = 40, GX = 60, GY = 10, KOPF = 26, pos = new Map(), mehr = [];
+  const spalten = [...vor.map((s, i) => ({ s, key: "v" + i, x: vor.length - 1 - i, seite: "v" })), { s: [f], key: "f", x: vor.length, seite: "f" }, ...nach.map((s, i) => ({ s, key: "n" + i, x: vor.length + 1 + i, seite: "n" }))];
+  const id = (sd, i) => (i === f ? "f" : sd) + ":" + i;
+  let hMax = 1;
+  for (const c of spalten) {
+    // nahe an der Nachbarspalte ordnen, die schon steht
+    const m = (i) => { const es = c.seite === "v" ? g.raus[i] : g.rein[i]; const v = es.map((e) => pos.get(id(c.seite, c.seite === "v" ? e[1] : e[0]))).filter(Boolean); return v.length ? v.reduce((q, p) => q + p.r, 0) / v.length : 0; };
+    if (c.seite !== "f") c.s.sort((a, b) => m(a) - m(b) || natCmp(linVoll(g.k[a]), linVoll(g.k[b])));
+    c.zeig = lin.offen.has(c.key) ? c.s : c.s.slice(0, c.s.length > MAX ? MAX : undefined);
+    c.zeig.forEach((i, r) => pos.set(id(c.seite, i), { i, x: 4 + c.x * (B + GX), r: r - c.zeig.length / 2 }));
+    hMax = Math.max(hMax, c.zeig.length + (c.zeig.length < c.s.length ? 1 : 0));
+  }
+  const hoehe = KOPF + hMax * (H + GY) + 10;
+  for (const c of spalten) {
+    const n = c.zeig.length + (c.zeig.length < c.s.length ? 1 : 0), y0 = KOPF + (hoehe - KOPF - n * (H + GY)) / 2;
+    c.zeig.forEach((i, r) => { pos.get(id(c.seite, i)).y = y0 + r * (H + GY); });
+    if (n > c.zeig.length) mehr.push({ key: c.key, n: c.s.length - c.zeig.length, x: 4 + c.x * (B + GX), y: y0 + c.zeig.length * (H + GY) });
+  }
+  const breite = spalten.length * (B + GX) - GX + 8, pfad = [];
+  for (const sd of ["v", "n"]) for (const e of g.e) {
+    const a = pos.get(id(sd, e[0])), b = pos.get(id(sd, e[1]));
+    if (!a || !b || a.x >= b.x || !linEdge(e)) continue;
+    pfad.push(`<path class="le ${e[2]}" data-a="${id(sd, e[0])}" data-b="${id(sd, e[1])}" marker-end="url(#pf-${e[2]})" d="${linBogen(a.x + B, a.y + H / 2, b.x - 1, b.y + H / 2)}"><title>${esc(linVoll(g.k[e[0]]))} → ${esc(linVoll(g.k[e[1]]))} (${l.e[e[2]]})</title></path>`);
+  }
+  const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+  const box = [...pos.entries()].map(([key, p]) => {
+    const k = g.k[p.i], aus = !linIn(k);
+    return `<g class="lb a-${esc(k.art.replace(/\W/g, "_"))} ${aus ? "aus" : "da"} ${p.i === f ? "on" : ""}" data-n="${key}" data-i="${p.i}" transform="translate(${p.x} ${p.y})"><title>${esc(linVoll(k))} · ${esc(t.art[k.art] || k.art)}${k.fehlt ? " · " + l.fehlt : aus ? " · " + l.aussen : ""}</title>
+      <rect width="${B}" height="${H}" rx="6"/><rect class="lk" width="4" height="${H}"/><text x="11" y="17" class="l1">${esc(cut(k.name, 37))}</text><text x="11" y="32" class="l2">${esc(cut(`${k.fehlt ? l.fehlt : t.art[k.art] || k.art} · ${k.db}`, 48))}</text></g>`;
+  }).join("");
+  const kopf = spalten.map((c) => `<text class="lh" x="${8 + c.x * (B + GX)}" y="14">${c.seite === "f" ? l.focus : `${c.seite === "v" ? l.pre : l.post} ${Number(c.key.slice(1)) + 1} (${c.s.length})`}</text>`).join("");
+  const k = g.k[f];
+  main.innerHTML = `<button type="button" class="link" id="lin-back">${l.back}</button>
+    <h3>${esc(t.art[k.art] || k.art)} ${esc(linVoll(k))}</h3>${k.dynamisch ? `<p class="box-warn">${l.dyn}</p>` : ""}${vor.length || nach.length ? "" : `<p class="muted">${l.empty}</p>`}
+    <div class="lin-scroll" id="lin-sc"><svg class="lg" width="${breite}" height="${hoehe}">${LIN_DEFS}${kopf}${pfad.join("")}${box}
+      ${mehr.map((m) => `<g class="lm-more" data-mehr="${m.key}" transform="translate(${m.x} ${m.y})"><rect width="${B}" height="${H - 8}" rx="6"/><text x="11" y="20">${fmt(l.more, { n: m.n })}</text></g>`).join("")}</svg></div>
+    <h3>${l.code}</h3><div class="help"><span class="leg"><i class="c-gelb"></i>${l.c_in} <i class="c-gruen"></i>${l.c_out}</span></div><div class="dcode" id="lin-code"><p class="muted">…</p></div>`;
+  const svg = main.querySelector("svg.lg"), sc = $("#lin-sc");
+  linHover(svg);
+  sc.scrollLeft = 4 + vor.length * (B + GX) + B / 2 - sc.clientWidth / 2;
+  sc.scrollTop = pos.get("f:" + f).y - sc.clientHeight / 2;
+  $("#lin-back").onclick = () => { lin.focus = null; linDraw(); };
+  svg.querySelectorAll("[data-i]").forEach((b) => b.onclick = () => linFokus(Number(b.dataset.i)));
+  svg.querySelectorAll("[data-mehr]").forEach((b) => b.onclick = () => { lin.offen.add(b.dataset.mehr); linDraw(); });
+  linCode(f);
+}
+
+async function linCode(f) {
+  const l = T().li, g = lin.g, k = g.k[f];
+  let text = "";
+  if (!k.fehlt) try { text = (await api(`/api/quellen/code?quelle=${encodeURIComponent(lin.quelle)}&id=${encodeURIComponent(k.id)}`)).text; } catch (e) { /* kein Code */ }
+  if (!$("#lin-code") || lin.focus !== k.id) return;
+  if (!text) { $("#lin-code").innerHTML = `<p class="muted" style="padding:6px">${l.nocode}</p>`; return; }
+  const lines = text.split("\n"), marks = new Map();
+  const namen = (es, w) => new Set(es.map((e) => g.k[e[w]].name.toUpperCase()));
+  const rein = namen([...g.rein[f].filter((e) => e[2] !== "schreibt")], 0), ruft = namen(g.raus[f].filter((e) => e[2] === "ruft"), 1), raus = namen(g.raus[f].filter((e) => e[2] === "schreibt"), 1);
+  lines.forEach((z, i) => {
+    const w = z.replace(/'[^']*'/g, "").replace(/--.*$/, "").toUpperCase().match(/[\w$#]+/g) || [];
+    if (k.art === "Tabelle") return;
+    if (w.some((x) => raus.has(x))) marks.set(i, "c-gruen");
+    else if (w.some((x) => rein.has(x) || ruft.has(x))) marks.set(i, "c-gelb");
+  });
+  $("#lin-code").innerHTML = codeTabelle(lines, marks);
 }
 
 // ---------------------------------------------------------------- Start: Datenbanken und Objekttypen
@@ -1194,16 +1497,16 @@ async function loadRows(fresh) {
   // Tabellen: «Warnung» heisst hier «wird angelegt, mit Hinweis», kein Fehler
   const srcDb = {};
   for (const d of b.databases || []) srcDb[d.name.toUpperCase()] = d.source;
-  for (const t of b.tables || []) add({ art: "Tabelle", db: t.database, name: t.name, sdb: t.source_database, sname: t.source_name, status: t.status,
+  for (const t of b.tables || []) add({ art: "Tabelle", db: t.database, name: t.name, sdb: t.source_database, sname: t.source_name, sschema: t.source_schema, status: t.status,
     manual: (t.messages || []).filter((m) => m.level !== "Info").map((m) => m.text),
     llm: (t.messages || []).filter((m) => m.level === "Warnung").map((m) => m.text.replace(/ (UX|IX|X)_\w+ /, " … ")),
     gruende: (t.messages || []).map((m) => (m.level === "Info" ? "Info: " : m.level === "Warnung" ? "Hinweis: " : "") + m.text).concat(t.deferred || []),
     ziel: t.ddl, quelle: t.source_sql || null, loc: t.loc });
-  for (const v of b.views || []) add({ art: "View", db: v.database, name: v.name, sdb: v.source_database, sname: v.source_name, status: v.status, missing: v.missing, llm: v.llm_reasons,
+  for (const v of b.views || []) add({ art: "View", db: v.database, name: v.name, sdb: v.source_database, sname: v.source_name, sschema: v.source_schema, status: v.status, missing: v.missing, llm: v.llm_reasons,
     gruende: [...v.llm_reasons.map((r) => "LLM: " + r), ...v.missing.map((m) => "fehlt: " + m)], ziel: v.sql, quelle: v.source_sql, loc: v.loc });
-  for (const p of b.procs || []) add({ art: "Procedure", db: p.database, name: p.name, sdb: p.source_database, sname: p.source_name, notes: p.notes, status: p.status, missing: p.missing, llm: p.llm_reasons,
+  for (const p of b.procs || []) add({ art: "Procedure", db: p.database, name: p.name, sdb: p.source_database, sname: p.source_name, sschema: p.source_schema, notes: p.notes, status: p.status, missing: p.missing, llm: p.llm_reasons,
     gruende: [...p.llm_reasons.map((r) => "LLM: " + r), ...p.missing.map((m) => "fehlt: " + m), ...p.notes.map((n) => "Hinweis: " + n)], ziel: p.sql, quelle: p.source_sql, loc: p.loc });
-  for (const o of b.objects || []) add({ art: o.kind, db: o.database, name: o.name, sdb: o.source_database, sname: o.source_name, notes: o.notes, status: o.status, missing: o.missing, llm: o.llm_reasons, manual: o.manual,
+  for (const o of b.objects || []) add({ art: o.kind, db: o.database, name: o.name, sdb: o.source_database, sname: o.source_name, sschema: o.source_schema, notes: o.notes, status: o.status, missing: o.missing, llm: o.llm_reasons, manual: o.manual,
     gruende: [...o.manual, ...o.missing.map((m) => "fehlt: " + m), ...o.llm_reasons.map((r) => "offen: " + r), ...o.notes.map((n) => "Hinweis: " + n)],
     ziel: o.sql.join(";\n\n"), quelle: o.source_sql, loc: o.loc });
   for (const s of b.scripts || []) {
@@ -1427,6 +1730,11 @@ $$("nav button").forEach((b) => b.onclick = () => go(b.dataset.view));
   const h = new URLSearchParams(location.hash.slice(1));
   if (h.get("lauf")) go("ergebnisse", Number(h.get("lauf")), h.get("tab"));
   else if (h.has("nachlieferung")) go("nachlieferung");
+  else if (h.has("lineage")) {
+    const l = (k) => (h.get(k) || "").split("|").filter(Boolean);
+    linSetzen(h.get("quelle") || form.quelle, l("db"), l("art"), h.get("objekt"));
+    lin.db = h.get("offen"); lin.aussen = h.has("aussen"); go("lineage");
+  }
   else shell();
   setInterval(loadJobs, 3000);
 })();

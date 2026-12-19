@@ -24,6 +24,17 @@ pub fn translate(quelle: &Path, cfg: &Config) -> Result<Translation> {
     Ok(tr)
 }
 
+/// Ganze Quelle übersetzen (ohne Auswahl), dazu die Lineage der Quelle.
+pub fn translate_mit_herkunft(
+    quelle: &Path,
+    cfg: &Config,
+) -> Result<(Translation, crate::herkunft::Herkunft)> {
+    let src = source::open_filtered(quelle, &cfg.source)?;
+    let tr = crate::pipeline::translate(src.as_ref(), cfg)?;
+    let h = crate::herkunft::herkunft(&tr, &src.files()?);
+    Ok((tr, h))
+}
+
 /// Übersetzen und Ziel-SQL samt Bericht schreiben.
 pub fn run_translate(quelle: &Path, cfg: &Config, out: &Path) -> Result<Translation> {
     let tr = translate(quelle, cfg)?;

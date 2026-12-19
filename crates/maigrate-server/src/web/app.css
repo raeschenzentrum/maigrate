@@ -367,3 +367,32 @@ table.ue .ue-art { padding-left: 16px; display: inline-block; }
 table.inh { width: 100%; }
 table.inh label { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-weight: inherit; }
 table.inh tr.off td, table.inh td.off { opacity: .45; }
+
+/* Lineage der Quelle */
+.lin { margin: 20px 24px; }
+.lin-sel { margin: 8px 0; overflow-wrap: anywhere; }
+.lin-bar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin: 10px 0 6px; }
+.lin-bar label { display: inline-flex; align-items: center; gap: 6px; }
+.lin-bar select { width: auto; }
+.lin-find { position: relative; width: 320px; max-width: 100%; }
+#lin-hits { position: absolute; z-index: 4; left: 0; top: 100%; width: 480px; max-width: 90vw; max-height: 340px; overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(16, 24, 40, .18); padding: 4px; }
+#lin-hits button { display: block; width: 100%; text-align: left; background: none; color: var(--fg); border: 0; padding: 5px 8px; border-radius: 5px; overflow-wrap: anywhere; cursor: pointer; }
+#lin-hits button:hover { background: var(--soft); }
+.lin-leg { margin-left: auto; font-size: .85em; color: var(--muted); }
+.lin-scroll { overflow: auto; max-height: 74vh; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.lg { display: block; margin: 0 auto; }
+.le { fill: none; stroke: var(--muted); stroke-width: 1.4; opacity: .55; }
+.le.schreibt { stroke: var(--ok); } .le.ruft { stroke: var(--orange); stroke-dasharray: 6 4; } .le.function { stroke: var(--violet); stroke-dasharray: 2 3; }
+.lm path { fill: var(--muted); } .lm.schreibt path { fill: var(--ok); } .lm.ruft path { fill: var(--orange); } .lm.function path { fill: var(--violet); }
+.lg.hov [data-a]:not(.hi) { opacity: .1; } .lg.hov .hi.le, .lg.hov .hi .le { opacity: 1; }
+.lz { font-size: 10px; fill: var(--muted); }
+.lb { cursor: pointer; }
+.lb rect { fill: var(--card); stroke: var(--line); stroke-width: 1.2; }
+.lb:hover rect { stroke: var(--accent); }
+.lb.on > rect:first-of-type { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+.lb.aus > rect:first-of-type { fill: var(--soft); stroke-dasharray: 4 3; }
+.lb.aus .l1 { fill: var(--muted); }
+.lb .lk { stroke: none; fill: var(--muted); }
+.a-Tabelle .lk { fill: var(--accent); } .a-View .lk { fill: var(--teal); } .a-Procedure .lk { fill: var(--orange); } .a-Function .lk { fill: var(--violet); } .a-Skript .lk { fill: var(--warn); }
+.l1 { font-size: 12px; font-weight: 600; fill: var(--fg); } .l2 { font-size: 10.5px; fill: var(--muted); } .lh { font-size: 11px; font-weight: 600; fill: var(--muted); }
+.lm-more { cursor: pointer; } .lm-more rect { fill: none; stroke: var(--line); } .lm-more text { font-size: 12px; fill: var(--accent); }

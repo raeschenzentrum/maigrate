@@ -554,22 +554,36 @@ fn find_zips(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Datenbanken und Objektarten einer Quelle, für die Auswahl beim Start. Dafür übersetzt
-/// mAIgrate die Quelle einmal nach den Regeln (ohne LLM, ohne Teradata). Das Ergebnis bleibt
-/// im Speicher, bis sich die Datei ändert.
-fn inhalt(sh: &Shared, pfad: &str) -> Result<Value> {
-    static CACHE: Mutex<Option<HashMap<String, (u64, Value)>>> = Mutex::new(None);
+/// Was die Oberfläche über eine Quelle wissen muss, bevor ein Lauf startet.
+struct QuellInfo {
+    mtime: u64,
+    /// Datenbanken mit Anzahl je Objektart, für die Auswahl.
+    inhalt: Value,
+    /// Lineage der ganzen Quelle; die Oberfläche filtert auf die Auswahl.
+    lineage: Value,
+    /// MS-SQL-Code je Objekt der Lineage.
+    code: HashMap<String, String>,
+}
+
+/// Inhalt und Lineage einer Quelle. Dafür übersetzt mAIgrate die Quelle einmal nach den Regeln
+/// (ohne LLM, ohne Teradata). Das Ergebnis bleibt im Speicher, bis sich die Datei ändert.
+fn quell_info(sh: &Shared, pfad: &str) -> Result<Arc<QuellInfo>> {
+    static CACHE: Mutex<Option<HashMap<String, Arc<QuellInfo>>>> = Mutex::new(None);
+    // Nur Quellen aus der Liste: hochgeladen oder aus [server] quellen_ordner
+    if !quellen(sh).iter().any(|x| x["pfad"].as_str() == Some(pfad)) {
+        bail!("Quelle unbekannt");
+    }
     let p = Path::new(pfad);
     let mtime = std::fs::metadata(p)?
         .modified()?
         .duration_since(UNIX_EPOCH)?
         .as_secs();
-    if let Some((t, v)) = CACHE.lock().unwrap().get_or_insert_default().get(pfad)
-        && *t == mtime
+    if let Some(i) = CACHE.lock().unwrap().get_or_insert_default().get(pfad)
+        && i.mtime == mtime
     {
-        return Ok(v.clone());
+        return Ok(i.clone());
     }
-    let tr = maigrate_core::runner::translate(p, &sh.cfg)?;
+    let (tr, h) = maigrate_core::runner::translate_mit_herkunft(p, &sh.cfg)?;
     let mut dbs: Vec<Value> = Vec::new();
     for (db, art, n) in tr.inhalt() {
         match dbs.last_mut() {
@@ -579,13 +593,18 @@ fn inhalt(sh: &Shared, pfad: &str) -> Result<Value> {
             _ => dbs.push(json!({"name": db, "arten": {art: n}})),
         }
     }
-    let v = json!({"datenbanken": dbs});
+    let info = Arc::new(QuellInfo {
+        mtime,
+        inhalt: json!({"datenbanken": dbs}),
+        lineage: serde_json::to_value(&h)?,
+        code: h.code,
+    });
     CACHE
         .lock()
         .unwrap()
         .get_or_insert_default()
-        .insert(pfad.to_owned(), (mtime, v.clone()));
-    Ok(v)
+        .insert(pfad.to_owned(), info.clone());
+    Ok(info)
 }
 
 /// Quellen für die Auswahl: hochgeladene Zips und Zips aus `[server] quellen_ordner`.
@@ -804,17 +823,19 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
             let pfad = std::fs::canonicalize(&p).unwrap_or(p).display().to_string();
             respond_json(req, 201, &json!({"pfad": pfad, "name": name}))
         }
-        (Method::Get, ["api", "quellen", "inhalt"]) => {
+        (Method::Get, ["api", "quellen", was @ ("inhalt" | "lineage" | "code")]) => {
             let q = param("quelle").unwrap_or_default();
-            // Nur Quellen aus der Liste: hochgeladen oder aus [server] quellen_ordner
-            let bekannt = quellen(sh)
-                .iter()
-                .any(|x| x["pfad"].as_str() == Some(q.trim()));
-            if !bekannt {
-                return respond_json(req, 400, &json!({"fehler": "Quelle unbekannt"}));
-            }
-            match inhalt(sh, q.trim()) {
-                Ok(v) => respond_json(req, 200, &v),
+            match quell_info(sh, q.trim()) {
+                Ok(i) => match *was {
+                    "inhalt" => respond_json(req, 200, &i.inhalt),
+                    "lineage" => respond_json(req, 200, &i.lineage),
+                    _ => match i.code.get(&param("id").unwrap_or_default()) {
+                        Some(c) => respond_json(req, 200, &json!({"text": c})),
+                        None => {
+                            respond_json(req, 404, &json!({"fehler": "Objekt nicht im Export"}))
+                        }
+                    },
+                },
                 Err(e) => respond_json(req, 400, &json!({"fehler": format!("{e:#}")})),
             }
         }

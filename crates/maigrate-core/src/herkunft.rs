@@ -1,0 +1,750 @@
+//! Lineage der Quelle: welches Objekt liest, schreibt oder ruft welches andere.
+//!
+//! Gelesen wird der MS-SQL-Code, nicht die Übersetzung. So zählen auch Aufrufe, die nach den
+//! Regeln wegfallen, und Objekte, die im Export fehlen. Die Kanten zeigen in Richtung der
+//! Daten: gelesene Tabelle → View → Procedure → geschriebene Tabelle. Aufrufe von Procedures
+//! zeigen vom Aufrufer zum Aufgerufenen.
+//!
+//! Grenze: Namen in Texten (dynamisches SQL) erkennt mAIgrate nicht. Objekte mit
+//! dynamischem SQL sind markiert (`dynamisch`).
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use serde::Serialize;
+
+use crate::lexer::{TokKind, Token, lex};
+use crate::pipeline::Translation;
+use crate::source::SourceFile;
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Knoten {
+    /// `DB.SCHEMA.NAME` gross geschrieben, bei Skripten der Pfad der Datei.
+    pub id: String,
+    pub db: String,
+    pub name: String,
+    /// `Tabelle`, `View`, `Procedure`, `Function`, …, `Skript`; bei fehlenden Objekten die
+    /// Vermutung aus der Verwendung.
+    pub art: String,
+    /// Nicht im Export.
+    pub fehlt: bool,
+    /// Enthält dynamisches SQL; Verweise darin fehlen.
+    pub dynamisch: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum Kante {
+    Liest,
+    Schreibt,
+    Ruft,
+    Function,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct Herkunft {
+    pub knoten: Vec<Knoten>,
+    /// `(von, nach, Art)` als Index in `knoten`.
+    pub kanten: Vec<(usize, usize, Kante)>,
+    /// MS-SQL-Code je Knoten, für die Anzeige.
+    #[serde(skip)]
+    pub code: HashMap<String, String>,
+}
+
+/// Bekannte Objekte: `(DB, SCHEMA, NAME)` gross → Art.
+type Katalog = HashMap<(String, String, String), String>;
+
+/// Ein Verweis im Code eines Objekts.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+struct Verweis {
+    ziel: (String, String, String),
+    name: String,
+    db: String,
+    art: String,
+    kante: Kante,
+    fehlt: bool,
+}
+
+/// Name ab `i`: Teile und Index nach dem Namen. Leere Teile wie in `DB..NAME` bleiben.
+fn name_at(t: &[Token], i: usize) -> Option<(Vec<String>, usize)> {
+    if !t.get(i)?.is_name() {
+        return None;
+    }
+    let mut parts = vec![t[i].text.clone()];
+    let mut j = i + 1;
+    while t.get(j).is_some_and(|x| x.is_sym('.')) {
+        j += 1;
+        if t.get(j).is_some_and(|x| x.is_sym('.')) {
+            parts.push(String::new());
+            continue;
+        }
+        match t.get(j) {
+            Some(x) if x.is_name() => {
+                parts.push(x.text.clone());
+                j += 1;
+            }
+            _ => break,
+        }
+    }
+    Some((parts, j))
+}
+
+const KEINE_ALIAS: &[&str] = &[
+    "WHERE",
+    "ON",
+    "INNER",
+    "LEFT",
+    "RIGHT",
+    "FULL",
+    "CROSS",
+    "OUTER",
+    "JOIN",
+    "GROUP",
+    "ORDER",
+    "HAVING",
+    "UNION",
+    "EXCEPT",
+    "INTERSECT",
+    "WITH",
+    "SET",
+    "SELECT",
+    "INSERT",
+    "UPDATE",
+    "DELETE",
+    "MERGE",
+    "EXEC",
+    "EXECUTE",
+    "IF",
+    "BEGIN",
+    "END",
+    "ELSE",
+    "RETURN",
+    "DECLARE",
+    "OPTION",
+    "WHEN",
+    "USING",
+    "VALUES",
+    "TRUNCATE",
+    "DROP",
+    "CREATE",
+    "PRINT",
+    "COMMIT",
+    "FOR",
+    "PIVOT",
+    "UNPIVOT",
+    "WHILE",
+    "FETCH",
+    "OPEN",
+    "CLOSE",
+    "ROLLBACK",
+    "GO",
+];
+
+struct Leser<'a> {
+    kat: &'a Katalog,
+    schemas: &'a HashSet<String>,
+    db: String,
+    schema: String,
+    out: BTreeSet<Verweis>,
+    dynamisch: bool,
+}
+
+impl Leser<'_> {
+    /// Name auflösen. `sicher`: steht an einer Stelle, wo nur ein Objekt stehen kann; dann
+    /// zählt ein unbekannter mehrteiliger Name als fehlend.
+    fn verweis(&mut self, parts: &[String], sicher: bool, kante: Kante, art: &str) -> bool {
+        if parts
+            .last()
+            .is_none_or(|n| n.is_empty() || n.starts_with(['#', '@']))
+        {
+            return false;
+        }
+        let n = parts.len();
+        let or = |p: &str, d: &str| {
+            if p.is_empty() {
+                d.to_owned()
+            } else {
+                p.to_owned()
+            }
+        };
+        let drei = |p: &[String]| -> (String, String, String) {
+            let k = p.len();
+            (
+                if k >= 3 {
+                    or(&p[k - 3], &self.db)
+                } else {
+                    self.db.clone()
+                },
+                if k >= 2 {
+                    or(&p[k - 2], "dbo")
+                } else {
+                    self.schema.clone()
+                },
+                p[k - 1].clone(),
+            )
+        };
+        let key = |d: &(String, String, String)| {
+            (d.0.to_uppercase(), d.1.to_uppercase(), d.2.to_uppercase())
+        };
+        // Ganzer Name, sonst ohne letzten Teil (Spalte: DB.dbo.TABELLE.SPALTE), sonst dbo
+        let mut kand = vec![drei(parts)];
+        if !sicher && n >= 3 {
+            kand.push(drei(&parts[..n - 1]));
+        }
+        if n == 1 && !self.schema.eq_ignore_ascii_case("dbo") {
+            kand.push((self.db.clone(), "dbo".into(), parts[0].clone()));
+        }
+        for d in &kand {
+            let k = key(d);
+            if let Some(a) = self.kat.get(&k) {
+                let kante = match (kante, a.as_str()) {
+                    (Kante::Liest, "Function") => Kante::Function,
+                    (Kante::Function, "Function") | (Kante::Ruft, _) | (Kante::Schreibt, _) => {
+                        kante
+                    }
+                    (Kante::Function, _) => Kante::Liest,
+                    _ => kante,
+                };
+                // Procedure ohne EXEC oder eine Spalte gleichen Namens: kein Verweis
+                if a == "Procedure" && kante != Kante::Ruft {
+                    return false;
+                }
+                self.out.insert(Verweis {
+                    ziel: k,
+                    name: d.2.clone(),
+                    db: d.0.clone(),
+                    art: a.clone(),
+                    kante,
+                    fehlt: false,
+                });
+                return true;
+            }
+        }
+        let d = &kand[0];
+        let system = matches!(d.1.to_uppercase().as_str(), "SYS" | "INFORMATION_SCHEMA")
+            || matches!(d.0.to_uppercase().as_str(), "MASTER" | "MSDB" | "TEMPDB")
+            || (kante == Kante::Ruft && {
+                let u = d.2.to_lowercase();
+                u.starts_with("sp_") || u.starts_with("xp_")
+            });
+        // Einteilige unbekannte Namen sind CTE, Alias oder Cursor; nur bei EXEC ein Objekt
+        if !sicher || system || (n < 2 && kante != Kante::Ruft) {
+            return false;
+        }
+        self.out.insert(Verweis {
+            ziel: key(d),
+            name: d.2.clone(),
+            db: d.0.clone(),
+            art: art.to_owned(),
+            kante,
+            fehlt: true,
+        });
+        true
+    }
+
+    /// Objekt zu einem Alias: nächste Stelle nach `i` mit `FROM|JOIN|, name [AS] alias`.
+    fn alias(t: &[Token], i: usize, alias: &str) -> Option<Vec<String>> {
+        let mut j = i;
+        while j < t.len() {
+            if t[j].is_kw("FROM") || t[j].is_kw("JOIN") || t[j].is_sym(',') {
+                if let Some((p, mut e)) = name_at(t, j + 1) {
+                    if t.get(e).is_some_and(|x| x.is_kw("AS")) {
+                        e += 1;
+                    }
+                    if t.get(e)
+                        .is_some_and(|x| x.is_name() && x.text.eq_ignore_ascii_case(alias))
+                    {
+                        return Some(p);
+                    }
+                }
+            } else if j > i && (t[j].is_kw("UPDATE") || t[j].is_kw("DELETE") || t[j].is_sym(';')) {
+                return None;
+            }
+            j += 1;
+        }
+        None
+    }
+
+    fn schreibt(&mut self, t: &[Token], i: usize) -> Option<usize> {
+        let (p, e) = name_at(t, i)?;
+        if p.len() == 1
+            && let Some(ziel) = Self::alias(t, i, &p[0])
+        {
+            self.verweis(&ziel, true, Kante::Schreibt, "Tabelle/View");
+        } else {
+            self.verweis(&p, true, Kante::Schreibt, "Tabelle/View");
+        }
+        Some(e)
+    }
+
+    fn lies(&mut self, t: &[Token]) {
+        let mut i = 0;
+        // Tiefe der Klammern, in der eine FROM-Liste offen ist (für `FROM a, b`)
+        let mut tiefe = 0i32;
+        let mut from: Vec<i32> = Vec::new();
+        while i < t.len() {
+            let x = &t[i];
+            let kw = |s: &str| x.is_kw(s);
+            if x.is_sym('(') {
+                tiefe += 1;
+                i += 1;
+                continue;
+            }
+            if x.is_sym(')') {
+                tiefe -= 1;
+                from.retain(|d| *d <= tiefe);
+                i += 1;
+                continue;
+            }
+            if x.kind == TokKind::Word {
+                // Ende der FROM-Liste: nächste Klausel oder nächste Anweisung
+                if [
+                    "WHERE", "GROUP", "ORDER", "HAVING", "UNION", "SET", "SELECT", "ON", "INSERT",
+                    "UPDATE", "DELETE", "MERGE", "EXEC", "EXECUTE", "DECLARE", "IF", "RETURN",
+                ]
+                .iter()
+                .any(|k| x.is_kw(k))
+                {
+                    from.retain(|d| *d != tiefe);
+                }
+                if kw("EXEC") || kw("EXECUTE") {
+                    let mut j = i + 1;
+                    if t.get(j).is_some_and(|y| y.is_sym('(')) {
+                        self.dynamisch = true;
+                        i = j;
+                        continue;
+                    }
+                    // EXECUTE AS OWNER
+                    if t.get(j).is_some_and(|y| y.is_kw("AS")) {
+                        i = j + 1;
+                        continue;
+                    }
+                    // EXEC @rc = NAME
+                    if t.get(j).is_some_and(|y| y.text.starts_with('@'))
+                        && t.get(j + 1).is_some_and(|y| y.is_sym('='))
+                    {
+                        j += 2;
+                    }
+                    if let Some((p, e)) = name_at(t, j) {
+                        if p.last()
+                            .is_some_and(|n| n.eq_ignore_ascii_case("sp_executesql"))
+                            || p[0].starts_with('@')
+                        {
+                            self.dynamisch = true;
+                        }
+                        self.verweis(&p, true, Kante::Ruft, "Procedure");
+                        i = e;
+                        continue;
+                    }
+                }
+                let naechstes = |k: &str| t.get(i + 1).is_some_and(|y| y.is_kw(k));
+                // DDL und Fremdschlüssel: der Name danach ist kein Datenfluss
+                let vor = |k: &str| i > 0 && t[i - 1].is_kw(k);
+                let ddl = if kw("REFERENCES")
+                    || (kw("TABLE") && (vor("CREATE") || vor("ALTER") || vor("DROP")))
+                {
+                    Some(i + 1)
+                } else if kw("INDEX") && !vor("DROP") {
+                    // CREATE INDEX name ON tabelle (spalten)
+                    name_at(t, i + 1)
+                        .filter(|(_, e)| t.get(*e).is_some_and(|y| y.is_kw("ON")))
+                        .map(|(_, e)| e + 1)
+                } else {
+                    None
+                };
+                if let Some((_, e)) = ddl.and_then(|z| name_at(t, z)) {
+                    i = e;
+                    continue;
+                }
+                // schreibende Anweisungen; `UPDATE STATISTICS`, `UPDATE(spalte)` und
+                // `THEN UPDATE SET` zählen nicht
+                let ziel = if kw("INSERT") || kw("MERGE") {
+                    Some(if naechstes("INTO") { i + 2 } else { i + 1 })
+                } else if kw("INTO")
+                    || (kw("UPDATE") && !naechstes("SET") && !naechstes("STATISTICS"))
+                {
+                    Some(i + 1)
+                } else if kw("DELETE") {
+                    Some(if naechstes("FROM") { i + 2 } else { i + 1 })
+                } else if kw("TRUNCATE") && naechstes("TABLE") {
+                    Some(i + 2)
+                } else {
+                    None
+                };
+                if let Some(z) = ziel {
+                    let schluessel = t.get(z).is_some_and(|y| {
+                        y.kind == TokKind::Word
+                            && (KEINE_ALIAS.iter().any(|k| y.is_kw(k)) || y.is_kw("TOP"))
+                    });
+                    if !schluessel && let Some(e) = self.schreibt(t, z) {
+                        i = e;
+                        continue;
+                    }
+                    i += 1;
+                    continue;
+                }
+                if kw("FROM") || kw("JOIN") || kw("APPLY") || kw("USING") {
+                    if kw("FROM") {
+                        from.push(tiefe);
+                    }
+                    if let Some(e) = self.tabelle(t, i + 1) {
+                        i = e;
+                        continue;
+                    }
+                    i += 1;
+                    continue;
+                }
+            }
+            if x.is_sym(',') && from.contains(&tiefe) {
+                if let Some(e) = self.tabelle(t, i + 1) {
+                    i = e;
+                    continue;
+                }
+                i += 1;
+                continue;
+            }
+            // Name an anderer Stelle: Function-Aufruf oder voll qualifizierte Spalte
+            if x.is_name()
+                && let Some((p, e)) = name_at(t, i)
+            {
+                if p.len() >= 2 {
+                    let klammer = t.get(e).is_some_and(|y| y.is_sym('('));
+                    let schema = p[p.len() - 2].to_uppercase();
+                    let sicher = klammer
+                        && (p.len() == 3 || (p.len() == 2 && self.schemas.contains(&schema)));
+                    let kante = if klammer {
+                        Kante::Function
+                    } else {
+                        Kante::Liest
+                    };
+                    if sicher || p.len() >= 3 {
+                        self.verweis(&p, sicher, kante, "Function");
+                    }
+                }
+                i = e;
+                continue;
+            }
+            i += 1;
+        }
+    }
+
+    /// Objekt in einer FROM-Liste.
+    fn tabelle(&mut self, t: &[Token], i: usize) -> Option<usize> {
+        let (p, e) = name_at(t, i)?;
+        // Tabellenfunktion `dbo.f(…)`; `T (NOLOCK)` ist eine Tabelle mit altem Hinweis
+        let func = t.get(e).is_some_and(|y| y.is_sym('('))
+            && !t.get(e + 1).is_some_and(|y| {
+                [
+                    "NOLOCK", "TABLOCK", "TABLOCKX", "READPAST", "INDEX", "UPDLOCK", "HOLDLOCK",
+                ]
+                .iter()
+                .any(|k| y.is_kw(k))
+            });
+        if func {
+            self.verweis(&p, true, Kante::Function, "Function");
+        } else {
+            self.verweis(&p, true, Kante::Liest, "Tabelle/View");
+        }
+        Some(e)
+    }
+}
+
+/// Lineage der Quelle. `files`: Dateien der Quelle, für den Text der Skripte.
+pub fn herkunft(tr: &Translation, files: &[SourceFile]) -> Herkunft {
+    struct Obj {
+        id: String,
+        db: String,
+        schema: String,
+        name: String,
+        art: String,
+        code: String,
+    }
+    let id3 = |d: &str, s: &str, n: &str| format!("{d}.{s}.{n}").to_uppercase();
+    let mut objs: Vec<Obj> = Vec::new();
+    let mut add = |d: &str, s: &str, n: &str, art: &str, code: &str| {
+        objs.push(Obj {
+            id: id3(d, s, n),
+            db: d.into(),
+            schema: s.into(),
+            name: n.into(),
+            art: art.into(),
+            code: code.into(),
+        });
+    };
+    for t in &tr.tables {
+        add(
+            &t.source_database,
+            &t.source_schema,
+            &t.source_name,
+            "Tabelle",
+            &t.source_sql,
+        );
+    }
+    for v in &tr.views {
+        add(
+            &v.source_database,
+            &v.source_schema,
+            &v.source_name,
+            "View",
+            &v.source_sql,
+        );
+    }
+    for p in &tr.procs {
+        add(
+            &p.source_database,
+            &p.source_schema,
+            &p.source_name,
+            "Procedure",
+            &p.source_sql,
+        );
+    }
+    for o in &tr.objects {
+        add(
+            &o.source_database,
+            &o.source_schema,
+            &o.source_name,
+            o.kind.label(),
+            &o.source_sql,
+        );
+    }
+    let mut kat: Katalog = HashMap::new();
+    let mut schemas: HashSet<String> = HashSet::from(["DBO".to_owned()]);
+    for o in &objs {
+        kat.insert(
+            (
+                o.db.to_uppercase(),
+                o.schema.to_uppercase(),
+                o.name.to_uppercase(),
+            ),
+            o.art.clone(),
+        );
+        schemas.insert(o.schema.to_uppercase());
+    }
+    let text: HashMap<&str, &str> = files
+        .iter()
+        .map(|f| (f.path.as_str(), f.text.as_str()))
+        .collect();
+    let quell_db: HashMap<String, &str> = tr
+        .databases
+        .iter()
+        .map(|d| (d.name.to_uppercase(), d.source.as_str()))
+        .collect();
+    for s in &tr.scripts {
+        objs.push(Obj {
+            id: s.file.clone(),
+            db: quell_db
+                .get(&s.database.to_uppercase())
+                .map_or_else(|| s.database.clone(), |d| (*d).to_owned()),
+            schema: "dbo".into(),
+            name: s.file.rsplit('/').next().unwrap_or(&s.file).to_owned(),
+            art: "Skript".into(),
+            code: text
+                .get(s.file.as_str())
+                .copied()
+                .unwrap_or_default()
+                .to_owned(),
+        });
+    }
+
+    let mut h = Herkunft::default();
+    let mut index: BTreeMap<String, usize> = BTreeMap::new();
+    let mut roh: Vec<(String, BTreeSet<Verweis>)> = Vec::new();
+    for o in objs {
+        let mut l = Leser {
+            kat: &kat,
+            schemas: &schemas,
+            db: o.db.clone(),
+            schema: o.schema.clone(),
+            out: BTreeSet::new(),
+            dynamisch: false,
+        };
+        if o.art != "Tabelle" {
+            for b in lex(&o.code) {
+                let t = &b.tokens;
+                if o.art == "Skript" {
+                    if t.first().is_some_and(|x| x.is_kw("USE")) && t.len() >= 2 {
+                        l.db = t[1].text.clone();
+                    }
+                    // Definitionen in derselben Datei sind eigene Objekte
+                    let def = t
+                        .first()
+                        .is_some_and(|x| x.is_kw("CREATE") || x.is_kw("ALTER"))
+                        && t.iter().take(4).any(|x| {
+                            ["VIEW", "PROCEDURE", "PROC", "FUNCTION", "TRIGGER"]
+                                .iter()
+                                .any(|k| x.is_kw(k))
+                        });
+                    if def {
+                        continue;
+                    }
+                    l.lies(t);
+                    continue;
+                }
+                // Kopf überspringen: CREATE ART name; dahinter Trigger `ON t`, Synonym `FOR x`
+                let kopf = (0..t.len().min(8))
+                    .find(|&k| {
+                        [
+                            "VIEW",
+                            "PROCEDURE",
+                            "PROC",
+                            "FUNCTION",
+                            "TRIGGER",
+                            "SYNONYM",
+                        ]
+                        .iter()
+                        .any(|w| t[k].is_kw(w))
+                    })
+                    .and_then(|k| name_at(t, k + 1).map(|(_, e)| e))
+                    .unwrap_or(0);
+                let quelle = match o.art.as_str() {
+                    "Trigger" => t.get(kopf).is_some_and(|x| x.is_kw("ON")),
+                    "Synonym" => t.get(kopf).is_some_and(|x| x.is_kw("FOR")),
+                    _ => false,
+                };
+                if quelle && let Some((p, e)) = name_at(t, kopf + 1) {
+                    l.verweis(&p, true, Kante::Liest, "Tabelle/View");
+                    // `AFTER INSERT, UPDATE` ist keine schreibende Anweisung
+                    let ab = (e..t.len()).find(|&k| t[k].is_kw("AS")).unwrap_or(t.len());
+                    l.lies(&t[ab..]);
+                    continue;
+                }
+                l.lies(&t[kopf..]);
+            }
+        }
+        if !index.contains_key(&o.id) {
+            index.insert(o.id.clone(), h.knoten.len());
+            h.knoten.push(Knoten {
+                id: o.id.clone(),
+                db: o.db,
+                name: o.name,
+                art: o.art,
+                fehlt: false,
+                dynamisch: l.dynamisch,
+            });
+            h.code.insert(o.id.clone(), o.code);
+        }
+        roh.push((o.id, l.out));
+    }
+    let mut kanten: BTreeSet<(usize, usize, Kante)> = BTreeSet::new();
+    for (id, refs) in roh {
+        let ich = index[&id];
+        for r in refs {
+            let z = id3(&r.ziel.0, &r.ziel.1, &r.ziel.2);
+            let du = *index.entry(z.clone()).or_insert_with(|| {
+                h.knoten.push(Knoten {
+                    id: z,
+                    db: r.db,
+                    name: r.name,
+                    art: r.art,
+                    fehlt: r.fehlt,
+                    dynamisch: false,
+                });
+                h.knoten.len() - 1
+            });
+            if du == ich {
+                continue;
+            }
+            kanten.insert(match r.kante {
+                Kante::Liest | Kante::Function => (du, ich, r.kante),
+                Kante::Schreibt | Kante::Ruft => (ich, du, r.kante),
+            });
+        }
+    }
+    h.kanten = kanten.into_iter().collect();
+    h
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lies(code: &str) -> (Vec<String>, bool) {
+        let mut kat = Katalog::new();
+        for (d, n, a) in [
+            ("A", "T1", "Tabelle"),
+            ("A", "T2", "Tabelle"),
+            ("B", "T3", "Tabelle"),
+            ("A", "V1", "View"),
+            ("A", "F1", "Function"),
+            ("A", "P1", "Procedure"),
+        ] {
+            kat.insert((d.into(), "DBO".into(), n.into()), a.into());
+        }
+        let schemas = HashSet::from(["DBO".to_owned()]);
+        let mut l = Leser {
+            kat: &kat,
+            schemas: &schemas,
+            db: "A".into(),
+            schema: "dbo".into(),
+            out: BTreeSet::new(),
+            dynamisch: false,
+        };
+        for b in lex(code) {
+            l.lies(&b.tokens);
+        }
+        let mut v: Vec<String> = l
+            .out
+            .iter()
+            .map(|r| {
+                let k = match r.kante {
+                    Kante::Liest => "liest",
+                    Kante::Schreibt => "schreibt",
+                    Kante::Ruft => "ruft",
+                    Kante::Function => "function",
+                };
+                format!(
+                    "{k} {}.{}{}",
+                    r.ziel.0,
+                    r.ziel.2,
+                    if r.fehlt { "?" } else { "" }
+                )
+            })
+            .collect();
+        v.sort();
+        (v, l.dynamisch)
+    }
+
+    #[test]
+    fn lesen_und_schreiben() {
+        let (v, _) = lies(
+            "INSERT INTO T1 (a) SELECT x.a, dbo.F1(x.b) FROM [B].[dbo].[T3] AS x WITH (NOLOCK) LEFT JOIN V1 v ON v.a = x.a",
+        );
+        assert_eq!(
+            v,
+            ["function A.F1", "liest A.V1", "liest B.T3", "schreibt A.T1"]
+        );
+        // Kommaliste, Unterabfrage; Spaltenliste danach ist keine Tabelle
+        let (v, _) = lies("SELECT a, T2 FROM T1, (SELECT b FROM B..T3) q, V1 WHERE a IN (1, 2)");
+        assert_eq!(v, ["liest A.T1", "liest A.V1", "liest B.T3"]);
+    }
+
+    #[test]
+    fn alias_beim_schreiben() {
+        let (v, _) = lies("UPDATE t SET a = 1 FROM dbo.T1 AS t JOIN V1 ON 1 = 1");
+        assert_eq!(v, ["liest A.T1", "liest A.V1", "schreibt A.T1"]);
+        let (v, _) = lies("DELETE FROM T2 WHERE a = 1; TRUNCATE TABLE B.dbo.T3");
+        assert_eq!(v, ["schreibt A.T2", "schreibt B.T3"]);
+        let (v, _) = lies(
+            "MERGE INTO T1 AS z USING V1 AS q ON z.a = q.a WHEN MATCHED THEN UPDATE SET a = 1 WHEN NOT MATCHED THEN INSERT (a) VALUES (1);",
+        );
+        assert_eq!(v, ["liest A.V1", "schreibt A.T1"]);
+    }
+
+    #[test]
+    fn aufrufe_fehlende_und_cte() {
+        let (v, dynamisch) = lies("EXEC @rc = dbo.P1 1; EXECUTE [ADM].[dbo].[P9] 'x'; EXEC (@sql)");
+        assert_eq!(v, ["ruft A.P1", "ruft ADM.P9?"]);
+        assert!(dynamisch);
+        let (v, _) = lies(
+            "WITH c AS (SELECT a FROM T1) SELECT c.a, #t.b FROM c JOIN #t ON 1 = 1 JOIN X.dbo.WEG w ON 1 = 1",
+        );
+        assert_eq!(v, ["liest A.T1", "liest X.WEG?"]);
+        // DDL und Fremdschlüssel sind kein Datenfluss
+        let (v, _) = lies(
+            "CREATE TABLE X.dbo.N (a INT, CONSTRAINT f FOREIGN KEY (a) REFERENCES X.dbo.M (a)); CREATE CLUSTERED INDEX i ON X.dbo.N (a); ALTER TABLE X.dbo.N ADD b INT; SELECT a INTO X.dbo.K FROM T1",
+        );
+        assert_eq!(v, ["liest A.T1", "schreibt X.K?"]);
+        // Namen in Texten und Systemobjekte zählen nicht
+        let (v, _) = lies("SELECT 'dbo.T1' FROM sys.objects; EXEC sp_rename 'a', 'b'");
+        assert!(v.is_empty(), "{v:?}");
+    }
+}
