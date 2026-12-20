@@ -2,7 +2,7 @@
 //!
 //! Eine Datenbank B kommt nach A, wenn ein Objekt in B auf ein Objekt in A verweist
 //! (Tabelle, View, Procedure, Function). Bei Gleichstand entscheidet der Name, mit Zahlen
-//! nach ihrem Wert (BFM2 vor BFM11). Bei Zyklen kommt die Datenbank mit den wenigsten
+//! nach ihrem Wert (DWH2 vor DWH11). Bei Zyklen kommt die Datenbank mit den wenigsten
 //! offenen Vorgängern zuerst.
 //!
 //! `sort` ordnet alle Objekte einer Übersetzung danach. Jeder Abschnitt beim Einspielen
@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::pipeline::Translation;
 
-/// Vergleich mit Zahlen nach Wert: `BFM2` < `BFM11`.
+/// Vergleich mit Zahlen nach Wert: `DWH2` < `DWH11`.
 fn natural(a: &str, b: &str) -> Ordering {
     let chunks = |s: &str| -> Vec<(bool, String)> {
         let mut out: Vec<(bool, String)> = Vec::new();
@@ -151,9 +151,9 @@ mod tests {
 
     #[test]
     fn zahlen_nach_wert() {
-        let mut v = vec!["BFM51", "BFM11", "BFM2", "BFM01", "ABC"];
+        let mut v = vec!["DWH51", "DWH11", "DWH2", "DWH01", "ABC"];
         v.sort_by(|a, b| natural(a, b));
-        assert_eq!(v, ["ABC", "BFM01", "BFM2", "BFM11", "BFM51"]);
+        assert_eq!(v, ["ABC", "DWH01", "DWH2", "DWH11", "DWH51"]);
     }
 
     fn view(db: &str, refs: &[&str]) -> crate::rules::view::TargetView {
@@ -183,20 +183,20 @@ mod tests {
 
     #[test]
     fn quelle_vor_ziel() {
-        // BFM11 liest aus BFM01, BFM12 aus BFM11, BFM51 aus BFM12
+        // DWH11 liest aus DWH01, DWH12 aus DWH11, DWH51 aus DWH12
         let mut tr = Translation {
             views: vec![
-                view("MG_BFM51", &["MG_BFM12"]),
-                view("MG_BFM11", &["MG_BFM01"]),
-                view("MG_BFM12", &["MG_BFM11"]),
-                view("MG_BFM01", &[]),
+                view("MG_DWH51", &["MG_DWH12"]),
+                view("MG_DWH11", &["MG_DWH01"]),
+                view("MG_DWH12", &["MG_DWH11"]),
+                view("MG_DWH01", &[]),
             ],
             ..Default::default()
         };
         let order = sort(&mut tr);
-        assert_eq!(order, ["MG_BFM01", "MG_BFM11", "MG_BFM12", "MG_BFM51"]);
+        assert_eq!(order, ["MG_DWH01", "MG_DWH11", "MG_DWH12", "MG_DWH51"]);
         let dbs: Vec<&str> = tr.views.iter().map(|v| v.database.as_str()).collect();
-        assert_eq!(dbs, ["MG_BFM01", "MG_BFM11", "MG_BFM12", "MG_BFM51"]);
+        assert_eq!(dbs, ["MG_DWH01", "MG_DWH11", "MG_DWH12", "MG_DWH51"]);
     }
 
     #[test]
