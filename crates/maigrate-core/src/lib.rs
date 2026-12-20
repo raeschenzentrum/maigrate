@@ -24,6 +24,7 @@ pub mod review;
 pub mod rules;
 pub mod runner;
 pub mod source;
+pub mod ssis;
 pub mod td;
 
 pub use config::Config;

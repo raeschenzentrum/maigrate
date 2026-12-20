@@ -674,7 +674,11 @@ fn ziel_lineage(sh: &Shared, pfad: &str, lauf: Option<u64>) -> Result<Arc<Herkun
         return Ok(h.clone());
     }
     let code = lauf.map(|id| lauf_code(sh, id)).unwrap_or_default();
-    let h = Arc::new(maigrate_core::herkunft::ziel(&info.tr, &code));
+    let h = Arc::new(maigrate_core::herkunft::ziel(
+        &info.tr,
+        &code,
+        &info.lineage,
+    ));
     *LETZTE.lock().unwrap() = Some((key, info, h.clone()));
     Ok(h)
 }

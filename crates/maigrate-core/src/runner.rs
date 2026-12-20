@@ -31,7 +31,7 @@ pub fn translate_mit_herkunft(
 ) -> Result<(Translation, crate::herkunft::Herkunft)> {
     let src = source::open_filtered(quelle, &cfg.source)?;
     let tr = crate::pipeline::translate(src.as_ref(), cfg)?;
-    let h = crate::herkunft::herkunft(&tr, &src.files()?);
+    let h = crate::herkunft::herkunft(&tr, &src.files()?, &src.ssis()?);
     Ok((tr, h))
 }
 

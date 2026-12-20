@@ -1835,7 +1835,7 @@ mod tests {
         }];
         struct S(Vec<SourceFile>);
         impl crate::source::Source for S {
-            fn files(&self) -> Result<Vec<SourceFile>> {
+            fn lies(&self, _: fn(&str) -> bool) -> Result<Vec<SourceFile>> {
                 Ok(self.0.clone())
             }
             fn describe(&self) -> String {

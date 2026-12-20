@@ -5,6 +5,9 @@
 //! Daten: gelesene Tabelle → View → Procedure → geschriebene Tabelle. Aufrufe von Procedures
 //! zeigen vom Aufrufer zum Aufgerufenen.
 //!
+//! Dazu kommen die Ladeschritte aus SSIS-Paketen ([`crate::ssis`]). Sie verbinden oft die
+//! Stufen eines DWH, wenn weder Views noch Procedures das tun.
+//!
 //! Grenze: Namen in Texten (dynamisches SQL) erkennt mAIgrate nicht. Objekte mit
 //! dynamischem SQL sind markiert (`dynamisch`).
 
@@ -15,6 +18,7 @@ use serde::Serialize;
 use crate::lexer::{TokKind, Token, lex};
 use crate::pipeline::Translation;
 use crate::source::SourceFile;
+use crate::ssis::{self, Rolle};
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Knoten {
@@ -26,7 +30,7 @@ pub struct Knoten {
     /// Id desselben Objekts auf der anderen Seite (Quelle ↔ Ziel).
     pub partner: String,
     pub name: String,
-    /// `Tabelle`, `View`, `Procedure`, `Function`, …, `Skript`; bei fehlenden Objekten die
+    /// `Tabelle`, `View`, `Procedure`, `Function`, …, `Skript`, `Paket` (SSIS); bei fehlenden Objekten die
     /// Vermutung aus der Verwendung.
     pub art: String,
     /// Nicht im Export.
@@ -529,6 +533,8 @@ struct Obj {
     code: String,
     /// Code zum Lesen, je Statement mit eigenem Kopf.
     teile: Vec<String>,
+    /// Nur SSIS.
+    schritt: Option<ssis::Schritt>,
 }
 
 fn id(d: &str, s: &str, n: &str) -> String {
@@ -575,8 +581,9 @@ fn skript_name(file: &str) -> String {
     file.rsplit('/').next().unwrap_or(file).to_owned()
 }
 
-/// Lineage der Quelle. `files`: Dateien der Quelle, für den Text der Skripte.
-pub fn herkunft(tr: &Translation, files: &[SourceFile]) -> Herkunft {
+/// Lineage der Quelle. `files`: Dateien der Quelle, für den Text der Skripte; `pakete`:
+/// SSIS-Pakete und ihre Verbindungen.
+pub fn herkunft(tr: &Translation, files: &[SourceFile], pakete: &[SourceFile]) -> Herkunft {
     let mut objs: Vec<Obj> = objekte(tr)
         .into_iter()
         .map(|((d, s, n, zd, zn), art, code, _)| Obj {
@@ -589,6 +596,7 @@ pub fn herkunft(tr: &Translation, files: &[SourceFile]) -> Herkunft {
             art: art.into(),
             code: code.into(),
             teile: vec![code.into()],
+            schritt: None,
         })
         .collect();
     let mut schemas: HashSet<String> = objs.iter().map(|o| o.schema.to_uppercase()).collect();
@@ -610,14 +618,64 @@ pub fn herkunft(tr: &Translation, files: &[SourceFile]) -> Herkunft {
             art: "Skript".into(),
             code: code.to_owned(),
             teile: vec![code.to_owned()],
+            schritt: None,
+        });
+    }
+    let dbs: HashMap<String, String> = objs
+        .iter()
+        .map(|o| (o.db.to_uppercase(), o.db.clone()))
+        .collect();
+    for mut s in ssis::schritte(pakete) {
+        for t in &mut s.teile {
+            if let Some(d) = dbs.get(&t.db.to_uppercase()) {
+                t.db = d.clone();
+            }
+        }
+        // Der Schritt gehört zur Datenbank, in die er schreibt
+        let Some(db) = s
+            .teile
+            .iter()
+            .find(|t| t.rolle == Rolle::Ziel)
+            .or_else(|| s.teile.iter().find(|t| t.rolle == Rolle::Befehl))
+            .or(s.teile.first())
+            .map(|t| {
+                // Das Ziel kann ausserhalb der Verbindung liegen: `DB.schema.tabelle`
+                lex(&t.sql)
+                    .iter()
+                    .filter(|_| t.rolle == Rolle::Ziel)
+                    .find_map(|b| name_at(&b.tokens, 2))
+                    .filter(|(p, _)| p.len() == 3)
+                    .map(|(p, _)| {
+                        dbs.get(&p[0].to_uppercase())
+                            .cloned()
+                            .unwrap_or(p[0].clone())
+                    })
+                    .unwrap_or(t.db.clone())
+            })
+        else {
+            continue;
+        };
+        let id = format!("{}|{}", s.datei, s.name);
+        objs.push(Obj {
+            id: id.clone(),
+            db: db.clone(),
+            qdb: db,
+            partner: id,
+            schema: "dbo".into(),
+            name: s.name.clone(),
+            art: "Paket".into(),
+            code: ssis::text(&s),
+            teile: Vec::new(),
+            schritt: Some(s),
         });
     }
     baue(objs, schemas, None)
 }
 
 /// Lineage des Ziels aus dem Teradata-Code. `code`: Fassungen, die statt der Übersetzung
-/// gelten (z. B. aus einem Lauf), je `DB.NAME` gross geschrieben.
-pub fn ziel(tr: &Translation, code: &HashMap<String, Vec<String>>) -> Herkunft {
+/// gelten (z. B. aus einem Lauf), je `DB.NAME` gross geschrieben. SSIS-Schritte kommen aus der
+/// Lineage der `quelle`: mAIgrate übersetzt sie nicht, ohne sie fehlt aber die Verbindung.
+pub fn ziel(tr: &Translation, code: &HashMap<String, Vec<String>>, quelle: &Herkunft) -> Herkunft {
     let mut objs: Vec<Obj> = objekte(tr)
         .into_iter()
         .map(|((d, s, n, zd, zn), art, _, sql)| {
@@ -633,6 +691,7 @@ pub fn ziel(tr: &Translation, code: &HashMap<String, Vec<String>>) -> Herkunft {
                 art: art.into(),
                 code: teile.join(";\n\n"),
                 teile,
+                schritt: None,
             }
         })
         .collect();
@@ -648,6 +707,7 @@ pub fn ziel(tr: &Translation, code: &HashMap<String, Vec<String>>) -> Herkunft {
             art: "Skript".into(),
             code: teile.join("\n\n"),
             teile,
+            schritt: None,
         });
     }
     let dbs: HashMap<String, String> = tr
@@ -660,7 +720,60 @@ pub fn ziel(tr: &Translation, code: &HashMap<String, Vec<String>>) -> Herkunft {
         .map(|o| o.db.to_uppercase())
         .chain(dbs.values().map(|d| d.to_uppercase()))
         .collect();
-    baue(objs, bekannt, Some(&dbs))
+    let mut h = baue(objs, bekannt, Some(&dbs));
+    pakete_dazu(&mut h, quelle, &dbs);
+    h
+}
+
+/// SSIS-Schritte der Quelle ins Ziel übernehmen, mit Verweisen auf die Objekte im Ziel.
+fn pakete_dazu(h: &mut Herkunft, quelle: &Herkunft, dbs: &HashMap<String, String>) {
+    let partner: HashMap<String, usize> = h
+        .knoten
+        .iter()
+        .enumerate()
+        .filter(|(_, k)| !k.partner.is_empty())
+        .map(|(i, k)| (k.partner.clone(), i))
+        .collect();
+    let mut neu: HashMap<usize, usize> = HashMap::new();
+    for (i, k) in quelle.knoten.iter().enumerate() {
+        if k.art != "Paket" {
+            continue;
+        }
+        neu.insert(i, h.knoten.len());
+        let mut k = k.clone();
+        if let Some(d) = dbs.get(&k.db.to_uppercase()) {
+            k.db = d.clone();
+        }
+        if let Some(c) = quelle.code.get(&k.id) {
+            h.code.insert(k.id.clone(), c.clone());
+        }
+        h.knoten.push(k);
+    }
+    let finde = |i: usize| {
+        neu.get(&i)
+            .or_else(|| partner.get(&quelle.knoten[i].id))
+            .copied()
+    };
+    for &(a, b, k) in &quelle.kanten {
+        if (neu.contains_key(&a) || neu.contains_key(&b))
+            && let (Some(a), Some(b)) = (finde(a), finde(b))
+        {
+            h.kanten.push((a, b, k));
+        }
+    }
+    // Schemas können im Ziel eigene Datenbanken sein: der Schritt gehört dorthin, wo er
+    // schreibt, sonst zur Procedure, die er aufruft
+    for &i in neu.values() {
+        let nach = |art: Kante| {
+            h.kanten
+                .iter()
+                .find(|(a, _, k)| *a == i && *k == art)
+                .map(|(_, b, _)| h.knoten[*b].db.clone())
+        };
+        if let Some(d) = nach(Kante::Schreibt).or_else(|| nach(Kante::Ruft)) {
+            h.knoten[i].db = d;
+        }
+    }
 }
 
 fn baue(
@@ -670,7 +783,7 @@ fn baue(
 ) -> Herkunft {
     let kat: Katalog = objs
         .iter()
-        .filter(|o| o.art != "Skript")
+        .filter(|o| o.art != "Skript" && o.art != "Paket")
         .map(|o| {
             let k = (
                 o.db.to_uppercase(),
@@ -694,7 +807,26 @@ fn baue(
             dynamisch: false,
             eigene: HashSet::new(),
         };
-        if o.art != "Tabelle" {
+        if let Some(s) = &o.schritt {
+            l.dynamisch = s.dynamisch;
+            for t in &s.teile {
+                l.db = t.db.clone();
+                let bisher = std::mem::take(&mut l.out);
+                for b in lex(&t.sql) {
+                    l.lies(&b.tokens);
+                }
+                let gelesen = std::mem::replace(&mut l.out, bisher);
+                l.out.extend(gelesen.into_iter().map(|mut r| {
+                    r.kante = match (t.rolle, r.kante) {
+                        // Die Procedure liefert dem Datenfluss die Zeilen
+                        (Rolle::Quelle, Kante::Ruft) => Kante::Liest,
+                        (Rolle::Ziel, Kante::Liest) => Kante::Schreibt,
+                        (_, k) => k,
+                    };
+                    r
+                }));
+            }
+        } else if o.art != "Tabelle" {
             for b in o.teile.iter().flat_map(|c| lex(c)) {
                 let t = &b.tokens;
                 if o.art == "Skript" {
@@ -986,5 +1118,51 @@ mod tests {
             "REPLACE PROCEDURE MG_A.X () BEGIN UPDATE t FROM MG_A.T1 AS t SET a = 1; END; DROP PROCEDURE MG_A.X; CREATE TABLE MG_A.N (a INT); ALTER TABLE MG_A.N ADD CONSTRAINT f FOREIGN KEY (a) REFERENCES WITH NO CHECK OPTION MG_B.T3 (a); SELECT 1 FROM DBC.TablesV",
         );
         assert_eq!(v, ["Liest MG_A.T1", "Schreibt MG_A.T1"]);
+    }
+
+    #[test]
+    fn ssis_verbindet_datenbanken() {
+        struct S;
+        impl crate::source::Source for S {
+            fn lies(&self, _: fn(&str) -> bool) -> anyhow::Result<Vec<SourceFile>> {
+                let sql = "USE SRC;\nGO\nCREATE TABLE dbo.KUNDE (ID int);\nGO\n\
+                    CREATE PROCEDURE dbo.HOLE_KUNDE @d int AS SELECT ID FROM dbo.KUNDE;\nGO\n\
+                    USE DWH;\nGO\nCREATE TABLE dbo.KUNDE_STG (ID int);\nGO\n\
+                    CREATE TABLE dbo.KUNDE (ID int);\nGO\n\
+                    CREATE PROCEDURE dbo.LADE_KUNDE AS INSERT INTO dbo.KUNDE SELECT ID FROM dbo.KUNDE_STG;\nGO\n";
+                Ok(vec![SourceFile {
+                    path: "a.sql".into(),
+                    text: sql.into(),
+                    encoding: "UTF-8",
+                }])
+            }
+            fn describe(&self) -> String {
+                "Test".into()
+            }
+        }
+        use crate::source::Source;
+        let cfg = crate::Config::default();
+        let tr = crate::pipeline::translate(&S, &cfg).unwrap();
+        let q = herkunft(&tr, &S.files().unwrap(), &ssis::tests::dateien());
+        let kanten = |h: &Herkunft| -> Vec<String> {
+            let mut v: Vec<String> = h
+                .kanten
+                .iter()
+                .filter(|(a, b, _)| [*a, *b].iter().any(|&i| h.knoten[i].name == "Laden: Kunde"))
+                .map(|(a, b, k)| format!("{} {k:?} {}", h.knoten[*a].name, h.knoten[*b].name))
+                .collect();
+            v.sort();
+            v
+        };
+        let soll = [
+            "HOLE_KUNDE Liest Laden: Kunde",
+            "Laden: Kunde Ruft LADE_KUNDE",
+            "Laden: Kunde Schreibt KUNDE_STG",
+        ];
+        assert_eq!(kanten(&q), soll);
+        // Datenbank aus der Verbindung `dwh`, geschrieben wie in den Skripten
+        let k = q.knoten.iter().find(|k| k.name == "Laden: Kunde").unwrap();
+        assert_eq!((k.db.as_str(), k.art.as_str()), ("DWH", "Paket"));
+        assert_eq!(kanten(&ziel(&tr, &HashMap::new(), &q)), soll);
     }
 }

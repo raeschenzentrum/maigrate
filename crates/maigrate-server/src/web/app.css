@@ -393,7 +393,7 @@ table.inh tr.off td, table.inh td.off { opacity: .45; }
 .lb.aus > rect:first-of-type { fill: var(--soft); stroke-dasharray: 4 3; }
 .lb.aus .l1 { fill: var(--muted); }
 .lb .lk { stroke: none; fill: var(--muted); }
-.a-Tabelle .lk { fill: var(--accent); } .a-View .lk { fill: var(--teal); } .a-Procedure .lk { fill: var(--orange); } .a-Function .lk { fill: var(--violet); } .a-Skript .lk { fill: var(--warn); }
+.a-Tabelle .lk { fill: var(--accent); } .a-View .lk { fill: var(--teal); } .a-Procedure .lk { fill: var(--orange); } .a-Function .lk { fill: var(--violet); } .a-Skript .lk { fill: var(--warn); } .a-Paket .lk { fill: var(--ok); }
 .l1 { font-size: 12px; font-weight: 600; fill: var(--fg); } .l2 { font-size: 10.5px; fill: var(--muted); } .lh { font-size: 11px; font-weight: 600; fill: var(--muted); }
 .lm-more { cursor: pointer; } .lm-more rect { fill: none; stroke: var(--line); } .lm-more text { font-size: 12px; fill: var(--accent); }
 

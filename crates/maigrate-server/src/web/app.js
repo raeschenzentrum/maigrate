@@ -16,6 +16,7 @@ const TEXT = {
       ok: "In «{l}» aufgenommen: {n}", dup: "Steht schon in «{l}»: {n}", z: "Zeile", zn: "Zeilen" },
     li: { t: "Lineage der Quelle", tz: "Lineage des Ziels", seite: { quelle: "Quelle (MS SQL)", ziel: "Ziel (Teradata)" }, runz: "Lineage des Ziels", objz: "im Ziel", lauf: "Code aus Lauf #{n}", ohneLauf: "Code nach den heutigen Regeln, ohne Lauf",
       helpz: "Gelesen aus dem übersetzten Teradata-Code, nur für Deine Auswahl. Weggelassene Aufrufe gibt es hier nicht mehr. Verweise auf fehlende Objekte zeigt das Häkchen «ausserhalb der Auswahl». Die Pfeile zeigen in Richtung der Daten.",
+      paketz: "SSIS-Paket aus der Quelle. mAIgrate übersetzt es nicht. Für Teradata muss dieser Ladeschritt neu gebaut werden.",
       todo: "Dieses Objekt ist noch nicht fertig übersetzt (-- TODO im Code). Seine Verweise können unvollständig sein.", codez: "Teradata-Code",
       help: "Gelesen aus dem MS-SQL-Code, nur für Deine Auswahl. Die Pfeile zeigen in Richtung der Daten: gelesene Tabelle → View → Procedure → geschriebene Tabelle.",
       open: "Lineage der Auswahl ansehen →", run: "Lineage der Quelle", obj: "Lineage dieses Objekts", change: "Auswahl ändern", all: "alles", dbs: "Datenbanken", lade: "Lineage wird gelesen …",
@@ -130,7 +131,7 @@ const TEXT = {
     st: { Ok: "über Regeln", Warnung: "LLM nötig", Manuell: "Objekt fehlt" },
     st_table: { Ok: "ok", Warnung: "ok, mit Hinweis", Manuell: "manuell" },
     st_other: { Ok: "über Regeln", Warnung: "offen", Manuell: "manuell" },
-    art: { Tabelle: "Tabelle", View: "View", Procedure: "Procedure", Function: "Function", Trigger: "Trigger", Synonym: "Synonym", Sequence: "Sequence", Skript: "Skript" },
+    art: { Tabelle: "Tabelle", View: "View", Procedure: "Procedure", Function: "Function", Trigger: "Trigger", Synonym: "Synonym", Sequence: "Sequence", Skript: "Skript", Paket: "SSIS-Paket" },
     set_t: "Einstellungen", lang: "Sprache", lang_help: "Gilt für diesen Browser. Berichte, Gründe und Meldungen des Dienstes bleiben deutsch.",
     conn_t: "Verbindung", cfg_help: "Diese Werte stehen in maigrate.local.toml auf dem Server.",
     c_mcp: "Teradata (MCP-Server)", c_llm: "LLM-Modell", c_data: "Tabelleninhalte ans LLM", c_prefix: "Präfix der Datenbanken", c_parent: "Eltern-Datenbank",
@@ -154,6 +155,7 @@ const TEXT = {
       ok: "Added to “{l}”: {n}", dup: "Already in “{l}”: {n}", z: "line", zn: "lines" },
     li: { t: "Source lineage", tz: "Target lineage", seite: { quelle: "Source (MS SQL)", ziel: "Target (Teradata)" }, runz: "Target lineage", objz: "in the target", lauf: "Code from run #{n}", ohneLauf: "Code by today's rules, without a run",
       helpz: "Read from the translated Teradata code, only for your selection. Dropped calls no longer exist here. References to missing objects show with the tick «outside the selection». Arrows follow the data.",
+      paketz: "SSIS package from the source. mAIgrate does not translate it. This load step has to be rebuilt for Teradata.",
       todo: "This object is not fully translated yet (-- TODO in the code). Its references may be incomplete.", codez: "Teradata code",
       help: "Read from the MS SQL code, only for your selection. Arrows follow the data: table read → view → procedure → table written.",
       open: "Show lineage of the selection →", run: "Source lineage", obj: "Lineage of this object", change: "Change selection", all: "everything", dbs: "Databases", lade: "Reading lineage …",
@@ -268,7 +270,7 @@ const TEXT = {
     st: { Ok: "by rules", Warnung: "needs LLM", Manuell: "object missing" },
     st_table: { Ok: "ok", Warnung: "ok, with note", Manuell: "manual" },
     st_other: { Ok: "by rules", Warnung: "open", Manuell: "manual" },
-    art: { Tabelle: "Table", View: "View", Procedure: "Procedure", Function: "Function", Trigger: "Trigger", Synonym: "Synonym", Sequence: "Sequence", Skript: "Script" },
+    art: { Tabelle: "Table", View: "View", Procedure: "Procedure", Function: "Function", Trigger: "Trigger", Synonym: "Synonym", Sequence: "Sequence", Skript: "Script", Paket: "SSIS package" },
     set_t: "Settings", lang: "Language", lang_help: "Applies to this browser. Reports, reasons and service messages stay in German.",
     conn_t: "Connection", cfg_help: "These values are set in maigrate.local.toml on the server.",
     c_mcp: "Teradata (MCP server)", c_llm: "LLM model", c_data: "Table contents to the LLM", c_prefix: "Database prefix", c_parent: "Parent database",
@@ -1197,10 +1199,10 @@ async function renderLineage() {
   linDraw();
 }
 
-const linIn = (k) => !k.fehlt && (!lin.dbs.length || lin.dbs.includes(k.qdb)) && (!lin.arten.length || lin.arten.includes(k.art));
+const linIn = (k) => !k.fehlt && (!lin.dbs.length || lin.dbs.includes(k.qdb)) && (!lin.arten.length || k.art === "Paket" || lin.arten.includes(k.art));
 const linShow = (i) => lin.aussen || linIn(lin.g.k[i]);
 const linEdge = (e) => (lin.ruft || e[2] !== "ruft") && linShow(e[0]) && linShow(e[1]) && (linIn(lin.g.k[e[0]]) || linIn(lin.g.k[e[1]]));
-const linVoll = (k) => (k.art === "Skript" ? k.name : `${k.db}.${k.name}`);
+const linVoll = (k) => (k.art === "Skript" || k.art === "Paket" ? k.name : `${k.db}.${k.name}`);
 
 // Adresse der Lineage mit der heutigen Auswahl
 function linHash(focus, offen) {
@@ -1316,7 +1318,7 @@ function linDbs() {
     rein.sort((a, b) => a.weg[a.weg.length - 2].m - b.weg[b.weg.length - 2].m).forEach((k, i) => { k.y2 = q.y + (q.h * (i + 1)) / (rein.length + 1); });
     raus.sort((a, b) => a.weg[1].m - b.weg[1].m).forEach((k, i) => { k.y1 = q.y + (q.h * (i + 1)) / (raus.length + 1); });
   }
-  const kurz = { Tabelle: "T", View: "V", Procedure: "P", Function: "F", Skript: "S" };
+  const kurz = { Tabelle: "T", View: "V", Procedure: "P", Function: "F", Sequence: "Seq", Skript: "S", Paket: "SSIS" };
   const pfad = kanten.map((k) => {
     const a = pos.get(k.a), b = pos.get(k.b), art = k.daten ? "liest" : "ruft", n = k.daten || k.ruft;
     const sw = Math.min(4.5, 1 + Math.log2(n) / 2);
@@ -1414,10 +1416,10 @@ function linObjekt(f) {
   const kopf = spalten.map((c) => `<text class="lh" x="${8 + c.x * (B + GX)}" y="14">${c.seite === "f" ? l.focus : `${c.seite === "v" ? l.pre : l.post} ${Number(c.key.slice(1)) + 1} (${c.s.length})`}</text>`).join("");
   const k = g.k[f];
   main.innerHTML = `<button type="button" class="link" id="lin-back">${l.back}</button>
-    <h3${mk(mkKnoten(k))}>${esc(t.art[k.art] || k.art)} ${esc(linVoll(k))}</h3>${k.dynamisch ? `<p class="box-warn">${l.dyn}</p>` : ""}${k.todo ? `<p class="box-warn">${l.todo}</p>` : ""}${vor.length || nach.length ? "" : `<p class="muted">${l.empty}</p>`}
+    <h3${mk(mkKnoten(k))}>${esc(t.art[k.art] || k.art)} ${esc(linVoll(k))}</h3>${k.dynamisch ? `<p class="box-warn">${l.dyn}</p>` : ""}${k.art === "Paket" && lin.seite === "ziel" ? `<p class="box-warn">${l.paketz}</p>` : ""}${k.todo ? `<p class="box-warn">${l.todo}</p>` : ""}${vor.length || nach.length ? "" : `<p class="muted">${l.empty}</p>`}
     <div class="lin-scroll" id="lin-sc"><svg class="lg" width="${breite}" height="${hoehe}">${LIN_DEFS}${kopf}${pfad.join("")}${box}
       ${mehr.map((m) => `<g class="lm-more" data-mehr="${m.key}" transform="translate(${m.x} ${m.y})"><rect width="${B}" height="${H - 8}" rx="6"/><text x="11" y="20">${fmt(l.more, { n: m.n })}</text></g>`).join("")}</svg></div>
-    <h3>${lin.seite === "ziel" ? l.codez : l.code}</h3><div class="help"><span class="leg"><i class="c-gelb"></i>${l.c_in} <i class="c-gruen"></i>${l.c_out}</span></div><div class="dcode" id="lin-code"${mk(Object.assign(mkKnoten(k), { seite: lin.seite === "ziel" ? "Teradata" : "MS SQL" }))}><p class="muted">…</p></div>`;
+    <h3>${lin.seite === "ziel" && k.art !== "Paket" ? l.codez : l.code}</h3><div class="help"><span class="leg"><i class="c-gelb"></i>${l.c_in} <i class="c-gruen"></i>${l.c_out}</span></div><div class="dcode" id="lin-code"${mk(Object.assign(mkKnoten(k), { seite: lin.seite === "ziel" ? "Teradata" : "MS SQL" }))}><p class="muted">…</p></div>`;
   const svg = main.querySelector("svg.lg"), sc = $("#lin-sc");
   linHover(svg);
   sc.scrollLeft = 4 + vor.length * (B + GX) + B / 2 - sc.clientWidth / 2;
@@ -1755,7 +1757,7 @@ const stand = (art, s) => {
 
 const stCls = (r) => (r.art === "Tabelle" && r.status === "Warnung" ? "st-Hinweis" : "st-" + r.status);
 const errText = (e) => (e ? (e.code ? `[${e.code}] ` : "") + e.message : "");
-const ARTEN = ["Tabelle", "View", "Procedure", "Function", "Trigger", "Synonym", "Sequence", "Skript"];
+const ARTEN = ["Tabelle", "View", "Procedure", "Function", "Trigger", "Synonym", "Sequence", "Skript", "Paket"];
 
 // Alle Objekte eines Laufs mit Stand der Übersetzung, des Einspielens und des Objekttests
 async function loadRows(fresh) {

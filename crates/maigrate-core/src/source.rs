@@ -21,8 +21,16 @@ pub struct SourceFile {
 
 /// Eine Quelle für MS-SQL-Skripte.
 pub trait Source {
+    /// Liest die Dateien, deren Pfad `art` durchlässt, sortiert nach Pfad.
+    fn lies(&self, art: fn(&str) -> bool) -> Result<Vec<SourceFile>>;
     /// Liefert alle `.sql`-Dateien, sortiert nach Pfad.
-    fn files(&self) -> Result<Vec<SourceFile>>;
+    fn files(&self) -> Result<Vec<SourceFile>> {
+        self.lies(is_sql)
+    }
+    /// SSIS-Pakete und ihre Verbindungen, nur für die Lineage.
+    fn ssis(&self) -> Result<Vec<SourceFile>> {
+        self.lies(is_ssis)
+    }
     /// Kurze Beschreibung für den Bericht.
     fn describe(&self) -> String;
     /// Nur die Pfade der `.sql`-Dateien, ohne Inhalt (für Übersichten).
@@ -62,6 +70,12 @@ pub struct Filtered {
 }
 
 impl Source for Filtered {
+    fn lies(&self, art: fn(&str) -> bool) -> Result<Vec<SourceFile>> {
+        let mut all = self.inner.lies(art)?;
+        all.retain(|x| keep(&self.filter, &x.path));
+        Ok(all)
+    }
+
     fn files(&self) -> Result<Vec<SourceFile>> {
         let f = &self.filter;
         let all = self.inner.files()?;
@@ -119,14 +133,15 @@ pub struct WithExtra {
 }
 
 impl Source for WithExtra {
+    fn lies(&self, art: fn(&str) -> bool) -> Result<Vec<SourceFile>> {
+        let mut out = self.main.lies(art)?;
+        self.dazu(&mut out, art)?;
+        Ok(out)
+    }
+
     fn files(&self) -> Result<Vec<SourceFile>> {
         let mut out = self.main.files()?;
-        for (name, s) in &self.extra {
-            out.extend(s.files()?.into_iter().map(|mut f| {
-                f.path = format!("zusatz/{name}/{}", f.path);
-                f
-            }));
-        }
+        self.dazu(&mut out, is_sql)?;
         Ok(out)
     }
 
@@ -137,6 +152,18 @@ impl Source for WithExtra {
             self.main.describe(),
             names.join(", ")
         )
+    }
+}
+
+impl WithExtra {
+    fn dazu(&self, out: &mut Vec<SourceFile>, art: fn(&str) -> bool) -> Result<()> {
+        for (name, s) in &self.extra {
+            out.extend(s.lies(art)?.into_iter().map(|mut f| {
+                f.path = format!("zusatz/{name}/{}", f.path);
+                f
+            }));
+        }
+        Ok(())
     }
 }
 
@@ -196,13 +223,18 @@ fn is_sql(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".sql")
 }
 
+fn is_ssis(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n.ends_with(".dtsx") || n.ends_with(".conmgr")
+}
+
 /// Verzeichnis, rekursiv gelesen.
 pub struct DirSource {
     pub root: PathBuf,
 }
 
 impl Source for DirSource {
-    fn files(&self) -> Result<Vec<SourceFile>> {
+    fn lies(&self, art: fn(&str) -> bool) -> Result<Vec<SourceFile>> {
         let mut paths = Vec::new();
         walk(&self.root, &mut paths)?;
         let mut out = Vec::new();
@@ -214,7 +246,7 @@ impl Source for DirSource {
                 .map(|c| c.as_os_str().to_string_lossy().into_owned())
                 .collect::<Vec<_>>()
                 .join("/");
-            if !is_sql(&rel) {
+            if !art(&rel) {
                 continue;
             }
             let bytes = fs::read(&p).with_context(|| format!("Datei lesen: {}", p.display()))?;
@@ -270,7 +302,7 @@ impl Source for ZipSource {
         Ok(out)
     }
 
-    fn files(&self) -> Result<Vec<SourceFile>> {
+    fn lies(&self, art: fn(&str) -> bool) -> Result<Vec<SourceFile>> {
         let f = fs::File::open(&self.path)
             .with_context(|| format!("Zip öffnen: {}", self.path.display()))?;
         let mut zip = zip::ZipArchive::new(f).context("Zip lesen")?;
@@ -281,7 +313,7 @@ impl Source for ZipSource {
                 continue;
             }
             let name = String::from_utf8_lossy(entry.name_raw()).into_owned();
-            if !is_sql(&name) {
+            if !art(&name) {
                 continue;
             }
             let mut bytes = Vec::new();

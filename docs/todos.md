@@ -50,6 +50,7 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | F17 | Lineage des Ziels aus dem Teradata-Code, gleiche Ansicht wie F16, umschaltbar; Code aus einem Lauf oder nach den heutigen Regeln | 5 | erledigt (2026-12-19) |
 | F18 | Merkliste: mit Rechtsklick Skripte, Objekte, Namen und Code-Stellen merken; Reihenfolge, Status, Notiz, Sprung zur Stelle, Markdown | 7 | erledigt (2026-12-19) |
 | F19 | Mehrere Merklisten: im Rechtsklick-Menü Liste wählen oder neu anlegen; in der Ansicht Reiter, umbenennen, löschen, Einträge verschieben | 7 | erledigt (2026-12-19) |
+| F20 | SSIS-Pakete (`.dtsx`) in der Lineage von Quelle und Ziel: Datenflüsse und «Execute SQL»-Tasks verbinden die Stufen eines DWH, wenn weder View noch Procedure noch Skript das tut | 8 | erledigt (2026-12-20) |
 | F8 | Benutzerverwaltung: weitere Benutzer und Rollen (z. B. nur lesen), anlegen und löschen in der Oberfläche | 7 | offen |
 | F2 | HTTP-Service (`maigrate serve`, Crate `maigrate-server`): Läufe als Aufträge in einer Warteschlange, Fortschritt, Ergebnisse über eine JSON-API; volle Läufe nur mit Bestätigung | 7 | erledigt (2026-12-17) |
 | F4 | CLI mit `--server <url>` als zweitem Weg (Lauf am Dienst starten, Fortschritt in der Konsole) | 7 | offen |
