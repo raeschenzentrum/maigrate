@@ -73,6 +73,15 @@ pub struct Server {
     pub quellen_ordner: Vec<String>,
     /// Grösste Zip-Datei beim Hochladen, in MB.
     pub max_upload_mb: u64,
+    /// Ordner für die Todos der Anwendung. Andere Pfade setzt die Oberfläche.
+    pub todos: String,
+    /// Ordner für das Wissen der Anwendung (Markdown).
+    pub wissen: String,
+    /// Weitere Ordner mit Wissen, nur zum Lesen; gelten für alle Projekte.
+    pub wissen_lesen: Vec<String>,
+    /// Ordner, die `deploy/dienst.sh` zusätzlich in den Container einbindet, schreibbar.
+    /// Nötig, wenn Todos oder Wissen ausserhalb des Programmordners liegen sollen.
+    pub ordner: Vec<String>,
 }
 
 impl Default for Server {
@@ -84,6 +93,10 @@ impl Default for Server {
             token: String::new(),
             quellen_ordner: Vec::new(),
             max_upload_mb: 500,
+            todos: "docs/todos".into(),
+            wissen: "docs/wissen".into(),
+            wissen_lesen: Vec::new(),
+            ordner: Vec::new(),
         }
     }
 }
@@ -210,6 +223,9 @@ pub struct Llm {
     /// Gespeicherte Antworten nicht lesen (neu übersetzen auf Wunsch). Nicht aus der Datei.
     #[serde(skip)]
     pub fresh: bool,
+    /// Ordner mit Markdown-Dateien; passende Abschnitte aus Seiten mit `ki: übersetzen` im Kopf
+    /// gehen beim Übersetzen und Reparieren mit. Der Dienst setzt sie selbst (Anwendung und Projekt).
+    pub wissen: Vec<String>,
 }
 
 impl Default for Llm {
@@ -229,6 +245,7 @@ impl Default for Llm {
             daten: false,
             review: true,
             fresh: false,
+            wissen: Vec::new(),
         }
     }
 }

@@ -7,6 +7,7 @@
 //!
 //! Standard ist `127.0.0.1`: die Oberfläche zeigt Kunden-SQL und ist nicht für das Netz gedacht.
 
+mod ablage;
 pub mod auth;
 mod beschreibungen;
 mod chat;
@@ -14,6 +15,8 @@ mod merkliste;
 mod nachlieferung;
 mod projekte;
 mod stellen;
+mod todos;
+mod wiki;
 
 use std::collections::{HashMap, VecDeque};
 use std::io::Read as _;
@@ -103,6 +106,8 @@ struct Shared {
     /// Laufende Beschreibungen (F24).
     auftraege: beschreibungen::Auftraege,
     projekte: projekte::Ablage,
+    /// Eigene Ordner für Todos und Wissen.
+    pfade: ablage::Pfade,
     /// Geladene Regelwerke je Projekt, mit der Änderungszeit von `rules.toml`.
     regelwerke: Mutex<HashMap<String, (u128, &'static RuleBook)>>,
 }
@@ -264,6 +269,10 @@ fn run_job(shared: &Arc<Shared>, id: u64) {
     };
     // Neu übersetzen heisst: nicht die gespeicherte Antwort des LLM nehmen
     cfg.llm.fresh = !req.objekte.is_empty();
+    cfg.llm.wissen = wiki::ordner_fuer(shared, &req.projekt)
+        .into_iter()
+        .map(|(_, p)| p.display().to_string())
+        .collect();
     let quelle = PathBuf::from(req.quelle.trim());
     let mut progress = JobProgress {
         shared: shared.clone(),
@@ -464,6 +473,7 @@ pub fn serve(cfg: Config) -> Result<()> {
             j.request.projekt = p.id;
         }
     }
+    let pfade = ablage::Pfade::laden(&dir)?;
     let next_id = jobs.iter().map(|j| j.id).max().unwrap_or(0) + 1;
     let shared = Arc::new(Shared {
         state: Mutex::new(State {
@@ -477,6 +487,7 @@ pub fn serve(cfg: Config) -> Result<()> {
         sessions: auth::Sessions::default(),
         auftraege: Default::default(),
         projekte,
+        pfade,
         regelwerke: Default::default(),
     });
     {
@@ -540,6 +551,9 @@ fn respond_text(req: Request, code: u16, ctype: &str, body: Vec<u8>) -> Result<(
 const INDEX: &str = include_str!("web/index.html");
 const APP_JS: &str = include_str!("web/app.js");
 const APP_CSS: &str = include_str!("web/app.css");
+/// Markdown-Anzeige: marked 1:1 aus dem Projekt (MIT), damit es ohne Internet geht.
+const MARKED: &str = include_str!("web/vendor/marked.min.js");
+const NOTIZEN_JS: &str = include_str!("web/notizen.js");
 
 /// Pfad und Query trennen; Query-Parameter dekodieren.
 fn split_url(url: &str) -> (String, Vec<(String, String)>) {
@@ -899,6 +913,7 @@ fn beschreibung(sh: &Arc<Shared>, v: &Value, wann: &str) -> Result<Value> {
             dir.clone(),
             tat,
             wann.to_owned(),
+            &sh.projekt_zu(&pfad),
         )?,
     }
     let llm = !sh.cfg.llm.url.is_empty();
@@ -1062,6 +1077,18 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
             200,
             "application/javascript; charset=utf-8",
             APP_JS.into(),
+        ),
+        (Method::Get, ["notizen.js"]) => respond_text(
+            req,
+            200,
+            "application/javascript; charset=utf-8",
+            NOTIZEN_JS.into(),
+        ),
+        (Method::Get, ["marked.js"]) => respond_text(
+            req,
+            200,
+            "application/javascript; charset=utf-8",
+            MARKED.into(),
         ),
         (Method::Get, ["app.css"]) => {
             respond_text(req, 200, "text/css; charset=utf-8", APP_CSS.into())
@@ -1312,6 +1339,50 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
             };
             match r {
                 Ok(l) => respond_json(req, 200, &json!({"eintraege": l})),
+                Err(e) => respond_json(req, 400, &json!({"fehler": format!("{e:#}")})),
+            }
+        }
+        // Todos und Wissen: Markdown-Ordner der Anwendung und der Projekte
+        (Method::Get, ["api", "pfade"]) => respond_json(req, 200, &ablage::ansicht(sh)),
+        (Method::Get, ["api", "todos"]) => respond_json(req, 200, &todos::ansicht(sh)),
+        (Method::Get, ["api", "wissen"]) => respond_json(req, 200, &wiki::ansicht(sh, &projekt)),
+        (Method::Get, ["api", "wissen", "suche"]) => {
+            let q = param("q").unwrap_or_default();
+            respond_json(req, 200, &wiki::suche(sh, &projekt, &q))
+        }
+        (Method::Get, ["api", "wissen", "seite"]) => {
+            let (b, p) = (
+                param("bereich").unwrap_or_default(),
+                param("pfad").unwrap_or_default(),
+            );
+            match wiki::seite(sh, &projekt, &b, &p) {
+                Ok(v) => respond_json(req, 200, &v),
+                Err(e) => respond_json(req, 400, &json!({"fehler": format!("{e:#}")})),
+            }
+        }
+        (Method::Post, ["api", was @ ("pfade" | "todos" | "wissen")]) => {
+            let mut body = String::new();
+            req.as_reader().read_to_string(&mut body)?;
+            let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+            let b = v["bereich"].as_str().unwrap_or_default();
+            let r = match *was {
+                "pfade" => ablage::Art::lies(v["art"].as_str().unwrap_or_default())
+                    .and_then(|art| {
+                        let pfad = v["pfad"].as_str().unwrap_or_default();
+                        ablage::aendern(sh, b, art, pfad, v["verschieben"] == true)
+                    })
+                    .map(|n| json!({"verschoben": n})),
+                "todos" if !ablage::bereiche(sh).iter().any(|x| x.0 == b) => {
+                    Err(anyhow::anyhow!("Projekt {b} gibt es nicht"))
+                }
+                "todos" => {
+                    let o = ablage::ordner(sh, b, ablage::Art::Todos);
+                    todos::speichere(&o, &v, &chat::today()).map(|d| json!({"datei": d}))
+                }
+                _ => wiki::speichere(sh, &v).map(|p| json!({"pfad": p})),
+            };
+            match r {
+                Ok(x) => respond_json(req, 200, &x),
                 Err(e) => respond_json(req, 400, &json!({"fehler": format!("{e:#}")})),
             }
         }

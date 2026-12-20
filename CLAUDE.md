@@ -1,6 +1,6 @@
 # mAIgrate
 
-Migriert MS-SQL-Skripte nach Teradata. Konzept: `docs/konzept.md`, Todos: `docs/todos.md`.
+Migriert MS-SQL-Skripte nach Teradata. Konzept: `docs/wissen/konzept.md`, Todos: `docs/todos/` (je Todo eine Datei, Aufbau in `docs/todos/README.md`).
 
 ## Aufbau
 

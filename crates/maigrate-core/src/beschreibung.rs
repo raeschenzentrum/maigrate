@@ -63,6 +63,15 @@ pub struct Summen {
 }
 
 impl Akte {
+    /// Namen für die Suche im Wissen: das Objekt und alles, worauf es verweist.
+    pub fn stichworte(&self) -> String {
+        let mut v = vec![self.name.clone(), self.db.clone()];
+        for l in [&self.eingaenge, &self.ausgaenge, &self.aufrufe] {
+            v.extend(namen(l));
+        }
+        v.join(" ")
+    }
+
     /// Akte zu einem Objekt der Quelle; `None`, wenn es fehlt oder keinen Code hat.
     pub fn neu(h: &Herkunft, id: &str) -> Option<Self> {
         let i = h.knoten.iter().position(|k| k.id == id && !k.fehlt)?;
@@ -531,6 +540,8 @@ pub struct Erstellen<'a> {
     pub num_ctx: u32,
     /// Bisheriger Text und was daran nicht stimmt.
     pub alt: Option<(&'a str, &'a [Abweichung])>,
+    /// Passende Abschnitte aus dem Wissen, leer wenn es keine gibt.
+    pub wissen: &'a str,
 }
 
 fn eingaben(a: &Akte, platz: usize) -> (String, String, String, bool) {
@@ -557,6 +568,14 @@ impl Aufgabe for Erstellen<'_> {
                 l.join("\n")
             )
         });
+        let alt = if self.wissen.is_empty() {
+            alt
+        } else {
+            format!(
+                "\nNotizen aus dem Projekt, sie können helfen, Namen und Begriffe zu verstehen. Was nicht zu diesem Objekt gehört, lass weg. Der Code hat immer recht.\n<<<\n{}\n>>>\n{alt}",
+                self.wissen
+            )
+        };
         let voll = platz(self.num_ctx).saturating_sub(alt.chars().count());
         let (verweise, code, tabellen, _) = eingaben(a, voll);
         fill(
@@ -1007,6 +1026,7 @@ mod tests {
             akte: &a,
             num_ctx: 32768,
             alt: None,
+            wissen: "",
         };
         assert!(auf.anfrage().contains("E2: Tabelle `KUNDE_STG`"));
         // Kommentare des Autors sieht das LLM, in die Prüfsumme gehen sie nicht ein

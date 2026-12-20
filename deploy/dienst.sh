@@ -8,7 +8,8 @@
 # Der Container läuft mit restart=unless-stopped und Netzwerk «host»: er erreicht den
 # MCP-Server wie die CLI (z. B. localhost:8002) und hört auf [server] port.
 # Das Repo-Verzeichnis ist unter demselben Pfad eingebunden; die Ordner aus
-# [server] quellen_ordner (maigrate.local.toml) nur lesend.
+# [server] quellen_ordner und wissen_lesen (maigrate.local.toml) nur lesend, die aus
+# [server] ordner schreibbar (für Todos und Wissen ausserhalb des Repos).
 set -euo pipefail
 
 # ---------------------------------------------------------------- DEF
@@ -38,13 +39,22 @@ echo "Binary: $REPO/target/release/maigrate"
 docker build -q -t "$IMAGE" -f deploy/Dockerfile deploy >/dev/null
 echo "Image: $IMAGE"
 
-# Quell-Ordner aus maigrate.local.toml lesen: quellen_ordner = ["a", "b"]
+# Ordner aus maigrate.local.toml einbinden, je Liste auf einer Zeile: name = ["a", "b"]
 MOUNTS=(-v "$REPO:$REPO")
-if [ -f maigrate.local.toml ]; then
+einbinden() { # Name der Liste, Zusatz fürs Mount, Text
+  [ -f maigrate.local.toml ] || return 0
   while IFS= read -r d; do
-    [ -n "$d" ] && [ -d "$d" ] && MOUNTS+=(-v "$d:$d:ro") && echo "Quell-Ordner (nur lesen): $d"
-  done < <(sed -n 's/^quellen_ordner *= *\[\(.*\)\]/\1/p' maigrate.local.toml | tr ',' '\n' | sed 's/^ *"//; s/" *$//')
-fi
+    [ -n "$d" ] || continue
+    if [ -d "$d" ]; then
+      MOUNTS+=(-v "$d:$d$2"); echo "$3: $d"
+    else
+      echo "Ordner fehlt, nicht eingebunden: $d"
+    fi
+  done < <(sed -n "s/^$1 *= *\[\(.*\)\].*/\1/p" maigrate.local.toml | tr ',' '\n' | sed 's/^ *"//; s/" *$//')
+}
+einbinden quellen_ordner :ro "Quell-Ordner (nur lesen)"
+einbinden wissen_lesen :ro "Wissen (nur lesen)"
+einbinden ordner "" "Ordner (schreibbar)"
 
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 docker run -d --name "$NAME" --restart unless-stopped --network host \

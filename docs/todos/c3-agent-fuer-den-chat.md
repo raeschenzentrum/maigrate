@@ -1,0 +1,8 @@
+---
+titel: "Agent für den Chat"
+status: "offen"
+kategorie: "Interaktion"
+stufe: "10"
+---
+
+Agent für den Chat: bei offenen Fragen schaut der Chat selbst nach, Schritt für Schritt: Lineage, Code, Bericht des Laufs, Beschreibungen (F22) und Teradata. Heute bekommt er nur den Code eines Objekts und den Stand des Laufs. **Entschieden (2026-12-20):** (1) Fragen: Herkunft und Logik, Auswirkung einer Änderung, Fehler und Lücken im Lauf, falsche Werte an den Daten (das Letzte setzt T2 und T3 voraus). (2) Teradata: auch Daten lesen, nur `SELECT`; erlaubte Datenbanken als feste Liste in der lokalen Konfiguration; höchstens 200 Zeilen und 120 Sekunden je Abfrage. Braucht `[llm] daten = true`. (3) Jeder Schritt erscheint als kurze Zeile, Knopf «Abbrechen», höchstens 10 Schritte, die Antwort nennt ihre Fundstellen. (4) Zuerst ein Test mit etwa zehn Fragen mit bekannter Antwort (WideWorldImporters): gebaut wird nur, wenn das lokale Modell zuverlässig nachschaut und richtig antwortet. Besteht es den Test, ist der Entscheid im Konzept «das LLM ruft keine Tools auf» für den Chat anzupassen. **Test (2026-12-20):** zehn Fragen zu WideWorldImporters, je vier Durchgänge mit dem lokalen LLM. Nachgeschaut hat es in allen 40 Fällen. Antworten: 33 richtig, 3 teilweise, 2 falsch, 2 leer. Stark bei Herkunft, Logik und Stand der Übersetzung. Schwach bei der Auswirkung einer Änderung (nennt zu viele Objekte) und nach dem zehnten Schritt (leere Antwort oder geraten). Vorschlag vor dem Bau: betroffene Objekte rechnet Rust aus, Leeren und Löschen gilt nicht als Lesen, nach dem letzten Schritt meldet der Agent offene Punkte statt zu raten; danach zweiter Test mit neuen Fragen. Gilt weiter: Änderungen nur als Vorschlag mit Knopf. Umsetzen erst auf Kommando und nach F22–F25

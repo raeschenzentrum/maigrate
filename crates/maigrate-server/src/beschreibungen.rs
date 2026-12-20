@@ -300,7 +300,7 @@ fn arbeite(
     dir: &Path,
     o: &Objekt,
     llm: &mut dyn Antworter,
-    (modell, num_ctx): (&str, u32),
+    (modell, num_ctx, wissen): (&str, u32, &str),
     tat: &str,
     wann: &str,
     schritt: &dyn Fn(&str),
@@ -329,6 +329,7 @@ fn arbeite(
         let a = Erstellen {
             akte: o.akte,
             num_ctx,
+            wissen,
             alt: None,
         };
         let (mut f, _) = loese(llm, &a, VERSUCHE)?;
@@ -347,6 +348,7 @@ fn arbeite(
             let a = Erstellen {
                 akte: o.akte,
                 num_ctx,
+                wissen,
                 alt: Some((&f.text, &abw)),
             };
             if let Ok((g, _)) = loese(llm, &a, VERSUCHE) {
@@ -386,6 +388,7 @@ fn arbeite(
         &Erstellen {
             akte: o.akte,
             num_ctx,
+            wissen,
             alt: Some((&e.text, &abw)),
         },
         VERSUCHE,
@@ -402,6 +405,7 @@ pub fn starte(
     dir: PathBuf,
     tat: &str,
     wann: String,
+    projekt: &str,
 ) -> Result<()> {
     if !matches!(tat, "erstellen" | "pruefen") {
         bail!("Auftrag unbekannt");
@@ -416,6 +420,9 @@ pub fn starte(
     }
     let (sh, tat) = (sh.clone(), tat.to_owned());
     let regeln = book::active();
+    // Nur die Ordner, nicht andere Beschreibungen: sonst schreibt das LLM von sich selbst ab
+    let w = maigrate_core::wissen::Wissen::laden(&crate::wiki::ordner_fuer(&sh, projekt));
+    let (wissen, _) = w.fuer_llm(&akte.stichworte(), 3, 3000, maigrate_core::wissen::Ki::Chat);
     std::thread::spawn(move || {
         book::fuer_thread(Some(regeln));
         let o = Objekt {
@@ -435,7 +442,7 @@ pub fn starte(
                 &dir,
                 &o,
                 &mut llm,
-                (&cfg.model, cfg.num_ctx),
+                (&cfg.model, cfg.num_ctx, &wissen),
                 &tat,
                 &wann,
                 &schritt,
@@ -510,7 +517,7 @@ mod tests {
                 &dir,
                 o,
                 &mut Fest(antworten),
-                ("m", 32768),
+                ("m", 32768, ""),
                 tat,
                 "heute",
                 &|_| {},

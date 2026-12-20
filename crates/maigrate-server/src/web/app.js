@@ -375,7 +375,7 @@ const form = { quelle: "", inhalt: null, dbOn: new Set(), artOn: new Set(), kind
 // ---------------------------------------------------------------- Rahmen
 
 // Ansichten: «Neuer Lauf» (Formular, laufende Läufe), «Ergebnisse» (Läufe nach Art, ein Lauf im Detail), «Einstellungen»
-function shell() {
+function shell(tab) {
   const t = T();
   $("#nav-projekte").textContent = t.pj.nav;
   $("#nav-start").textContent = t.nav_start;
@@ -385,6 +385,8 @@ function shell() {
   $("#nav-nachlieferung").textContent = t.nav_nl;
   $("#nav-lineage").textContent = t.nav_lin;
   $("#nav-merkliste").textContent = t.nav_mk;
+  $("#nav-todos").textContent = N().td.t;
+  $("#nav-wissen").textContent = N().wi.t;
   $$("nav button").forEach((b) => b.classList.toggle("on", b.dataset.view === view));
   document.documentElement.lang = lang;
   if (view === "einstellungen") return renderSettings();
@@ -392,6 +394,8 @@ function shell() {
   if (view === "nachlieferung") return renderNachlieferung();
   if (view === "lineage") return renderLineage();
   if (view === "merkliste") return renderMerkliste();
+  if (view === "todos") return renderTodos(tab);
+  if (view === "wissen") return tab ? renderWissen(...tab) : renderWissen();
   if (view === "start") {
     if (current && current.timer) clearTimeout(current.timer);
     history.replaceState(null, "", "#");
@@ -413,17 +417,18 @@ function shell() {
 }
 
 function go(v, id, tab) {
+  if (!notizFrei()) return;
   view = v;
   const j = id && alleJobs.find((x) => x.id === id);
   if (j) setProjekt(j.projekt);
   if (id) current = { id, tab, events: [] };
-  shell();
+  shell(id ? undefined : tab);
 }
 
 async function loadInfo() {
   try {
     info = await api("/api/info");
-    $("#conn").innerHTML = `<span class="dot ok"></span>${T().connected} · ${esc(info.praefix || "")} · ${esc(info.llm || "LLM " + T().off)}`;
+    $("#conn").innerHTML = `<span class="dot ok"></span>${T().connected} · ${esc(info.praefix || "")} · ${esc(info.llm || "LLM " + T().off)}`; $("#conn").title = $("#conn").textContent;
   } catch (e) { $("#conn").innerHTML = `<span class="dot bad"></span>${T().offline}`; }
 }
 
@@ -475,6 +480,7 @@ function projKopf() {
 $("#proj").onchange = (e) => {
   const id = e.target.value;
   if (id === "*") { e.target.value = pid; return go("projekte"); }
+  if (!notizFrei()) { e.target.value = pid; return; }
   setProjekt(id);
   if (view === "projekte") view = "start";
   shell();
@@ -1225,6 +1231,7 @@ function objChat(r) {
   const v = (current.chat.verlauf || []).map((m, i) => ({ m, i })).filter(({ m }) => m.objekt === key);
   box.innerHTML = `<div class="msgs">${v.map(({ m, i }) => `<div class="cmsg m-${esc(m.rolle)}"><div class="who">${esc(m.rolle === "benutzer" && m.name ? m.name : t.chat_who[m.rolle] || m.rolle)} <small class="muted">${zeit(m.zeit)}</small></div>
       <div class="txt">${esc(m.text)}</div>${(m.aktionen || []).map((a, k) => `<button type="button" class="act" data-m="${i}" data-a="${k}">${t.chat_do}: ${esc(actLabel(a))}</button>`).join("")}
+      ${(m.wissen || []).length ? `<div class="cw">${N().wi.t}: ${m.wissen.map((w, k) => `<button type="button" class="link" data-wm="${i}" data-wk="${k}">${esc(w.titel)}${w.ort ? ` › ${esc(w.ort.split(" › ").pop())}` : ""}</button>`).join(" · ")}</div>` : ""}
       ${m.lauf ? `<button type="button" class="link" data-lauf="${m.lauf}">${t.chat_open} #${m.lauf}</button>` : ""}</div>`).join("")
       || `<p class="muted">${esc(current.chat.llm ? t.ob_chat_leer : t.chat_nollm)}</p>`}${ui.chatBusy ? `<div class="cmsg m-maigrate"><span class="pulse"></span> ${t.chat_think}</div>` : ""}</div>
     <form id="ob-chatf"><input id="ob-chatin" placeholder="${t.chat_ph}" autocomplete="off" ${ui.chatBusy ? "disabled" : ""}><button ${ui.chatBusy ? "disabled" : ""}>${t.chat_send}</button></form>
@@ -1238,6 +1245,7 @@ function objChat(r) {
       objChat(r);
     } catch (e) { $("#obmsg").innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
   });
+  box.querySelectorAll("[data-wm]").forEach((b) => b.onclick = () => { const w = current.chat.verlauf[Number(b.dataset.wm)].wissen[Number(b.dataset.wk)]; go("wissen", null, [w.bereich, w.pfad, w.ort]); });
   box.querySelectorAll("[data-lauf]").forEach((b) => b.onclick = () => { location.hash = `#lauf=${b.dataset.lauf}`; go("ergebnisse", Number(b.dataset.lauf)); });
   $("#ob-chatf").onsubmit = (ev) => { ev.preventDefault(); const x = $("#ob-chatin").value.trim(); if (x) objChatSenden(r, x); };
 }
@@ -2252,6 +2260,7 @@ function renderSettings() {
       <tr><td>${t.c_par}</td><td>${esc(i.parallel ?? "–")}</td></tr>
       <tr><td>${t.c_dir}</td><td>${esc(i.laeufe || "–")}</td></tr></table>
     <div class="help">${t.cfg_help}</div>
+    <div id="pfade"></div>
     <h3>${t.pw_t}</h3>
     <div class="muted">${t.signed_in} <b>${esc(me || "–")}</b></div>
     <form id="pw-form" style="max-width:360px">
@@ -2263,6 +2272,7 @@ function renderSettings() {
         <button class="btn2" id="logout" type="button">${t.logout2}</button></div>
       <div class="note" id="pw-msg"></div></form>
   </div></div>`;
+  renderPfade();
   $("#pw-form").onsubmit = async (e) => {
     e.preventDefault();
     const n1 = $("#pw-new").value, n2 = $("#pw-new2").value;
@@ -2291,6 +2301,8 @@ function route() {
   else if (h.has("projekte")) go("projekte");
   else if (h.has("nachlieferung")) go("nachlieferung");
   else if (h.has("merkliste")) go("merkliste");
+  else if (h.has("todos")) { if (h.get("todos") || h.get("todo")) td.bereich = h.get("todos"); go("todos", null, h.get("todo") || undefined); }
+  else if (h.has("wissen")) go("wissen", null, h.get("seite") ? [h.get("wissen"), h.get("seite")] : undefined);
   else if (h.has("lineage")) {
     const l = (k) => (h.get(k) || "").split("|").filter(Boolean), p = projVon(h.get("quelle"));
     if (p) setProjekt(p.id);

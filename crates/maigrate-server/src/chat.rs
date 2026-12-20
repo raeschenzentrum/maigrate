@@ -17,6 +17,7 @@ use std::sync::Arc;
 use anyhow::{Result, bail};
 use maigrate_core::llm::LlmClient;
 use maigrate_core::rules::book;
+use maigrate_core::wissen::Ki;
 use serde_json::{Value, json};
 
 use super::{Job, JobRequest, Shared, nachlieferung, now};
@@ -540,6 +541,7 @@ AKTION: {\"art\": \"regel_call\", \"name\": \"PROCNAME\", \"action\": \"drop\", 
 AKTION: {\"art\": \"regel_missing\", \"name\": \"DB.dbo.NAME\", \"sql\": \"Teradata expression with {1}\", \"note\": \"reason\"}  (replace a missing function)\n\
 AKTION: {\"art\": \"regel_missing\", \"name\": \"DB.dbo.NAME\", \"target\": \"DB.dbo.OTHER\", \"note\": \"reason\"}  (replace a missing table or view)\n\
 Object names for neu_uebersetzen are target names as in the run (e.g. MG_DB.NAME). \
+If notes from the knowledge base are given, use those that fit the question and name the title you used. \
 Write the answer first, then the AKTION lines. Never invent object names.";
 
 /// Antwort auf eine Frage im Chat.
@@ -607,6 +609,7 @@ pub fn ask(sh: &Arc<Shared>, job: &Job, text: &str, user: &str, objekt: Option<&
         json!({"rolle": "benutzer", "name": user, "text": text, "zeit": now(), "objekt": obj}),
     );
     let t = text.trim().trim_end_matches('?').to_lowercase();
+    let mut quellen: Vec<Value> = Vec::new();
     let (antwort, aktionen) = if ["status", "stand", "fortschritt", "wo stehen wir"]
         .contains(&t.as_str())
     {
@@ -655,8 +658,26 @@ pub fn ask(sh: &Arc<Shared>, job: &Job, text: &str, user: &str, objekt: Option<&
             .and_then(|o| objekt_kontext(sh, job.id, o))
             .map(|c| format!("The user looks at this object:\n{c}\n\n"))
             .unwrap_or_default();
+        // Wissen zur Frage; der Name des Objekts zählt mit
+        let w = crate::wiki::wissen(sh, &job.request.projekt);
+        let frage = format!("{text} {}", objekt.unwrap_or_default());
+        let (notizen, benutzt) = w.fuer_llm(&frage, 5, 7000, Ki::Chat);
+        for a in benutzt {
+            let v = crate::wiki::verweis(sh, &job.request.projekt, a);
+            if !quellen
+                .iter()
+                .any(|q| q["pfad"] == v["pfad"] && q["bereich"] == v["bereich"])
+            {
+                quellen.push(v);
+            }
+        }
+        let notizen = if notizen.is_empty() {
+            String::new()
+        } else {
+            format!("Notes from the knowledge base:\n{notizen}\n\n")
+        };
         let user_msg = format!(
-            "{ctx}Status of the run:\n{status}\n\nOpen questions of mAIgrate:\n{}\n\nConversation so far:\n{}\n\nQuestion of the user:\n{text}",
+            "{ctx}{notizen}Status of the run:\n{status}\n\nOpen questions of mAIgrate:\n{}\n\nConversation so far:\n{}\n\nQuestion of the user:\n{text}",
             if qs.is_empty() {
                 "none".into()
             } else {
@@ -669,7 +690,7 @@ pub fn ask(sh: &Arc<Shared>, job: &Job, text: &str, user: &str, objekt: Option<&
             Err(e) => (format!("{status}\n\nLLM nicht erreichbar: {e:#}"), vec![]),
         }
     };
-    let entry = json!({"rolle": "maigrate", "text": antwort, "aktionen": aktionen, "zeit": now(), "objekt": obj});
+    let entry = json!({"rolle": "maigrate", "text": antwort, "aktionen": aktionen, "zeit": now(), "objekt": obj, "wissen": quellen});
     push(sh, job.id, entry.clone());
     entry
 }

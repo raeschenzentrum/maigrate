@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use crate::config::Llm as LlmConfig;
 use crate::rules::book::{active, fill};
+use crate::wissen::{Ki, Wissen};
 
 /// Was ein Aufruf ans LLM schickt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +27,7 @@ pub struct LlmClient {
     cfg: LlmConfig,
     agent: ureq::Agent,
     cache: PathBuf,
+    wissen: Wissen,
     /// Anzahl echter Aufrufe (ohne Cache).
     pub calls: usize,
 }
@@ -47,12 +49,27 @@ impl LlmClient {
             cfg: cfg.clone(),
             agent,
             cache,
+            wissen: laden(&cfg.wissen),
             calls: 0,
         })
     }
 
     pub fn model(&self) -> &str {
         &self.cfg.model
+    }
+
+    /// Kontext mit passenden Abschnitten aus Seiten mit `ki: übersetzen`. Gesucht wird nach den Gründen bzw. dem
+    /// Fehler und nach den Functions im Quell-Code.
+    fn mit_wissen(&self, context: &str, anlass: &str, source_sql: &str) -> String {
+        let frage = format!("{anlass} {}", functions(source_sql));
+        let (t, _) = self.wissen.fuer_llm(&frage, 3, 3500, Ki::Uebersetzen);
+        if t.is_empty() {
+            return context.to_owned();
+        }
+        format!(
+            "{context}\n\nNotes from the project's knowledge base. They may not apply. The rules \
+             above and the names in the pre-translated statement always win:\n{t}"
+        )
     }
 
     /// Erste Übersetzung einer View.
@@ -64,6 +81,7 @@ impl LlmClient {
         context: &str,
     ) -> Result<String> {
         let reasons = reasons.join("; ");
+        let context = &self.mit_wissen(context, &reasons, source_sql);
         let user = fill(
             &active().prompts.view_translate,
             &[
@@ -84,6 +102,7 @@ impl LlmClient {
         error: &str,
         context: &str,
     ) -> Result<String> {
+        let context = &self.mit_wissen(context, error, source_sql);
         let user = fill(
             &active().prompts.view_repair,
             &[
@@ -105,6 +124,7 @@ impl LlmClient {
         context: &str,
     ) -> Result<String> {
         let reasons = reasons.join("; ");
+        let context = &self.mit_wissen(context, &reasons, source_sql);
         let user = fill(
             &active().prompts.proc_translate,
             &[
@@ -125,6 +145,7 @@ impl LlmClient {
         error: &str,
         context: &str,
     ) -> Result<String> {
+        let context = &self.mit_wissen(context, error, source_sql);
         let user = fill(
             &active().prompts.proc_repair,
             &[
@@ -276,6 +297,35 @@ impl LlmClient {
     }
 }
 
+fn laden(ordner: &[String]) -> Wissen {
+    let o: Vec<(String, PathBuf)> = ordner
+        .iter()
+        .map(|p| {
+            let p = PathBuf::from(p);
+            let n = p.file_name().unwrap_or_default().to_string_lossy();
+            (n.into_owned(), p)
+        })
+        .collect();
+    Wissen::laden(&o)
+}
+
+/// Namen vor einer Klammer, jeder einmal: `CONVERT DATEDIFF …`.
+fn functions(sql: &str) -> String {
+    let mut l: Vec<String> = Vec::new();
+    let mut wort = String::new();
+    for c in sql.chars() {
+        if c.is_ascii_alphanumeric() || c == '_' {
+            wort.push(c.to_ascii_uppercase());
+            continue;
+        }
+        if c == '(' && wort.len() > 2 && !l.contains(&wort) {
+            l.push(wort.clone());
+        }
+        wort.clear();
+    }
+    l.join(" ")
+}
+
 /// Ollama will eine Zahl (Sekunden, `-1` = immer) oder eine Dauer wie `30m`.
 fn keep_alive(v: &str) -> Value {
     match v.trim().parse::<i64>() {
@@ -337,6 +387,30 @@ mod tests {
         let mut c = LlmClient::new(&LlmConfig { daten: true, ..cfg }).unwrap();
         let e = c.ask(Inhalt::Daten, "s", "u").unwrap_err().to_string();
         assert!(!e.contains("gesperrt"), "{e}");
+    }
+
+    #[test]
+    fn wissen_im_kontext() {
+        let dir = std::env::temp_dir().join(format!("maigrate-llm-wissen-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("w")).unwrap();
+        std::fs::write(
+            dir.join("w/a.md"),
+            "---\nki: übersetzen\n---\n# DATEDIFF\n\nDATEDIFF zählt Grenzen.\n",
+        )
+        .unwrap();
+        let cfg = LlmConfig {
+            url: "http://127.0.0.1:9".into(),
+            model: "m".into(),
+            cache_dir: dir.join("cache").display().to_string(),
+            wissen: vec![dir.join("w").display().to_string()],
+            ..Default::default()
+        };
+        let c = LlmClient::new(&cfg).unwrap();
+        let k = c.mit_wissen("K", "", "SELECT Datediff(day, a, c) FROM t");
+        assert!(k.starts_with("K\n") && k.contains("DATEDIFF zählt Grenzen."));
+        assert_eq!(c.mit_wissen("K", "", "SELECT LEN(a)"), "K");
+        assert_eq!(functions("LEN(LEN(y)), a.Upper(x)"), "LEN UPPER");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

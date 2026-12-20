@@ -28,6 +28,7 @@ pub mod runner;
 pub mod source;
 pub mod ssis;
 pub mod td;
+pub mod wissen;
 
 pub use config::Config;
 pub use pipeline::{Translation, translate};
