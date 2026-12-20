@@ -77,7 +77,7 @@ const TEXT = {
       calls_n: (n, a) => `${n} LLM-Aufrufe, ${a} Versuche auf Teradata`, none: "keine" },
     connected: "verbunden", offline: "Dienst nicht erreichbar",
     new_run: "Neuer Lauf",
-    s1: "Quelle", s1_help: "Zip-Datei mit den exportierten MS-SQL-Skripten.",
+    s1: "Quelle", s1_help: "Zip-Datei mit den exportierten MS-SQL-Skripten.", src_n: (n) => !n ? "" : n === 1 ? "1 Zip-Datei auf dem Server:" : `${n} Zip-Dateien auf dem Server, hier auswählen:`,
     upload: "Zip hochladen …", uploading: "lade hoch …", other_path: "Anderen Pfad auf dem Server eingeben",
     path_ph: "Pfad zu Zip oder Verzeichnis auf dem Server", no_sources: "Noch keine Zip-Datei. Bitte hochladen.",
     s2: "Datenbanken und Objekttypen",
@@ -215,7 +215,7 @@ const TEXT = {
       calls_n: (n, a) => `${n} LLM calls, ${a} tries on Teradata`, none: "none" },
     connected: "connected", offline: "Service not reachable",
     new_run: "New run",
-    s1: "Source", s1_help: "Zip file with the exported MS SQL scripts.",
+    s1: "Source", s1_help: "Zip file with the exported MS SQL scripts.", src_n: (n) => !n ? "" : n === 1 ? "1 zip file on the server:" : `${n} zip files on the server, choose here:`,
     upload: "Upload zip …", uploading: "uploading …", other_path: "Enter another path on the server",
     path_ph: "Path to zip or folder on the server", no_sources: "No zip file yet. Please upload one.",
     s2: "Databases and object types",
@@ -366,6 +366,7 @@ function shell() {
       <section class="card welcome"><h2>${t.welcome_t}</h2><ol>${t.welcome.map((w) => `<li>${esc(w)}</li>`).join("")}</ol></section></div></div>`;
     $("#to-res").onclick = () => go("ergebnisse");
     renderForm();
+    refreshSources();
     renderJobs();
     return;
   }
@@ -396,6 +397,30 @@ async function loadSources() {
   try { sources = await api("/api/quellen"); } catch (e) { sources = []; }
 }
 
+// Auswahlliste der Zips; eine Quelle ausserhalb der Liste (eigener Pfad) steht am Schluss
+function srcOptions() {
+  const known = sources.some((s) => s.pfad === form.quelle);
+  return (sources.length ? "" : `<option value="">${T().no_sources}</option>`)
+    + sources.map((s) => `<option value="${esc(s.pfad)}" ${s.pfad === form.quelle ? "selected" : ""}>${esc(s.name)} · ${kb(s.bytes)}</option>`).join("")
+    + (form.quelle && !known ? `<option value="${esc(form.quelle)}" selected>${esc(form.quelle)}</option>` : "");
+}
+
+// Auf dem Server abgelegte Zips nachladen, ohne das Formular neu zu zeichnen
+async function refreshSources() {
+  if (view !== "start" || document.hidden || !$("#q-sel")) return;
+  let neu;
+  try { neu = await api("/api/quellen", {}, false); } catch (e) { return; }
+  const sel = $("#q-sel");
+  // Offene Auswahl nicht unter der Maus austauschen; der nächste Durchgang holt es nach
+  if (!sel || (CSS.supports("selector(:open)") && sel.matches(":open"))) return;
+  if (JSON.stringify(neu) === JSON.stringify(sources)) return;
+  sources = neu;
+  if (!form.quelle && sources.length) setSource(sources[0].pfad);
+  sel.innerHTML = srcOptions();
+  $("#q-n").textContent = T().src_n(sources.length);
+  $("#q-info").textContent = srcInfo();
+}
+
 // Datum und Herkunft der gewählten Quelle
 function srcInfo() {
   const s = sources.find((x) => x.pfad === form.quelle);
@@ -411,11 +436,10 @@ function renderForm() {
   $("#formcard").innerHTML = `<h2>${t.new_run}</h2>
     <div class="step"><div class="step-h"><span class="num">1</span>${t.s1}</div>
       <div class="help">${t.s1_help}</div>
-      <select id="q-sel">${sources.length ? "" : `<option value="">${t.no_sources}</option>`}
-        ${sources.map((s) => `<option value="${esc(s.pfad)}" ${s.pfad === form.quelle ? "selected" : ""}>${esc(s.name)} · ${kb(s.bytes)}</option>`).join("")}
-        ${form.quelle && !known ? `<option value="${esc(form.quelle)}" selected>${esc(form.quelle)}</option>` : ""}</select>
+      <div class="help" id="q-n">${t.src_n(sources.length)}</div>
+      <select id="q-sel">${srcOptions()}</select>
       <div class="row" style="justify-content:space-between;margin-top:8px"><button class="btn2" id="up-btn" type="button">${t.upload}</button>
-        <span class="help" style="margin:0">${esc(srcInfo())}</span></div>
+        <span class="help" id="q-info" style="margin:0">${esc(srcInfo())}</span></div>
       <details id="q-other"><summary>${t.other_path}</summary><input id="q-path" type="text" placeholder="${t.path_ph}" value="${known ? "" : esc(form.quelle)}"></details>
       <div class="msg" id="up-msg"></div></div>
     <div class="step"><div class="step-h"><span class="num">2</span>${t.s2}</div>
@@ -1996,4 +2020,6 @@ window.onpopstate = () => { if (location.hash === "#merkliste") go("merkliste");
   mkApi().catch(() => {});
   route();
   setInterval(loadJobs, 3000);
+  setInterval(refreshSources, 10000);
+  window.addEventListener("focus", refreshSources);
 })();
