@@ -6,6 +6,11 @@
 const TEXT = {
   de: {
     nav_runs: "Läufe", nav_settings: "Einstellungen",
+    pj: { nav: "Projekte", t: "Projekte", help: "Jedes Projekt hat eine eigene Quelle und eigene Läufe, Regeln, Merklisten, Nachlieferungen und Beschreibungen. Ein neues Zip auf dem Server bekommt von selbst ein Projekt.",
+      wahl: "Projekt", verwalten: "Projekte verwalten …", ohne: "Ohne Projekt", ohne_h: "Läufe, deren Quelle zu keinem Projekt gehört (zum Beispiel über die API gestartet).",
+      name: "Projekt", quelle: "Quelle", laeufe: "Läufe", letzter: "Letzter Lauf", mk: "Merkliste offen", nl: "Nachlieferung offen", auf: "Öffnen", um: "Umbenennen", um_q: "Neuer Name des Projekts",
+      ers: "Zip ersetzen …", ers_q: "Neues Zip für «{n}» hochladen? Läufe, Regeln und Listen bleiben. Hat das neue Zip denselben Namen, wird das alte überschrieben.", arch: "Archivieren", holen: "Zurückholen", archt: "Archivierte Projekte",
+      neu: "Neues Projekt", neu_zip: "Zip hochladen …", neu_pfad: "Oder Zip oder Ordner auf dem Server", anlegen: "Anlegen", fehlt: "fehlt auf dem Server", ordner: "Ordner", keine: "Noch kein Projekt. Bitte ein Zip hochladen.", waehlen: "Bitte oben ein Projekt wählen.", aktiv: "gewählt", fremd: "Projekt" },
     nav_start: "Neuer Lauf", nav_results: "Ergebnisse", nav_nl: "Nachlieferung", nav_lin: "Lineage", nav_mk: "Merkliste",
     mk: { t: "Merkliste", help: "Skripte, Objekte und Code-Stellen, die Dir beim Durchsehen auffallen. Rechtsklick auf einen Namen, ein Objekt oder Code setzt ihn auf die Liste. Im selben Menü wählst Du die Liste oder legst eine neue an. Die Reihenfolge ist die Priorität. Alle Listen liegen bei den lokalen Regeln (merkliste.json), nicht im Repo.",
       l_neu: "＋ Neue Merkliste anlegen …", l_neu_kurz: "＋ Neue Liste", l_name: "Name der neuen Liste", l_ok: "Anlegen", l_auf: "Aufnehmen in «{l}»", l_wahl: "Liste", l_um: "Umbenennen", l_um_q: "Neuer Name der Liste:", l_weg: "Liste löschen",
@@ -87,7 +92,7 @@ const TEXT = {
       calls_n: (n, a) => `${n} LLM-Aufrufe, ${a} Versuche auf Teradata`, none: "keine" },
     connected: "verbunden", offline: "Dienst nicht erreichbar",
     new_run: "Neuer Lauf",
-    s1: "Quelle", s1_help: "Zip-Datei mit den exportierten MS-SQL-Skripten.", src_n: (n) => !n ? "" : n === 1 ? "1 Zip-Datei auf dem Server:" : `${n} Zip-Dateien auf dem Server, hier auswählen:`,
+    s1: "Quelle", s1_help: "Zip-Datei mit den exportierten MS-SQL-Skripten.",
     upload: "Zip hochladen …", uploading: "lade hoch …", other_path: "Anderen Pfad auf dem Server eingeben",
     path_ph: "Pfad zu Zip oder Verzeichnis auf dem Server", no_sources: "Noch keine Zip-Datei. Bitte hochladen.",
     s2: "Datenbanken und Objekttypen",
@@ -115,7 +120,7 @@ const TEXT = {
     none_selected: "Kein Ordner ausgewählt.",
     runs: "Läufe", no_runs: "noch keine",
     welcome_t: "So funktioniert mAIgrate",
-    welcome: ["Links eine Quelle wählen oder eine Zip-Datei hochladen.", "Datenbanken und Objekttypen wählen.",
+    welcome: ["Oben das Projekt wählen. Ein neues Projekt entsteht unter «Projekte» mit einer Zip-Datei.", "Datenbanken und Objekttypen wählen.",
       "«Übersetzen» starten. Die Übersicht zeigt je Datenbank und Objekttyp, was über Regeln geht, was das LLM braucht, was fehlt und wo Rückfragen offen sind. Ein Klick auf eine Zahl zeigt die Objekte, ein Klick auf ein Objekt den Code alt und neu.",
       "Danach «Einspielen» mit einer Stichprobe und den «Objekttest»."],
     tabs: { uebersicht: "Übersicht", lauf: "Statements", objekttest: "Objekttest", bericht: "Bericht", fortschritt: "Fortschritt", dateien: "Dateien" },
@@ -154,6 +159,11 @@ const TEXT = {
   },
   en: {
     nav_runs: "Runs", nav_settings: "Settings",
+    pj: { nav: "Projects", t: "Projects", help: "Each project has its own source and its own runs, rules, watch lists, deliveries and descriptions. A new zip on the server gets a project automatically.",
+      wahl: "Project", verwalten: "Manage projects …", ohne: "Without project", ohne_h: "Runs whose source belongs to no project (for example started through the API).",
+      name: "Project", quelle: "Source", laeufe: "Runs", letzter: "Last run", mk: "Open watch list items", nl: "Open deliveries", auf: "Open", um: "Rename", um_q: "New name of the project",
+      ers: "Replace zip …", ers_q: "Upload a new zip for “{n}”? Runs, rules and lists are kept. If the new zip has the same name, the old one is overwritten.", arch: "Archive", holen: "Restore", archt: "Archived projects",
+      neu: "New project", neu_zip: "Upload zip …", neu_pfad: "Or a zip or folder on the server", anlegen: "Create", fehlt: "missing on the server", ordner: "Folder", keine: "No project yet. Please upload a zip.", waehlen: "Please choose a project at the top.", aktiv: "selected", fremd: "Project" },
     nav_start: "New run", nav_results: "Results", nav_nl: "Delivery", nav_lin: "Lineage", nav_mk: "Watch list",
     mk: { t: "Watch list", help: "Scripts, objects and code you notice while browsing. Right-click a name, an object or code to add it. The same menu lets you pick the list or create a new one. The order is the priority. All lists live next to the local rules (merkliste.json), not in the repo.",
       l_neu: "＋ Create new watch list …", l_neu_kurz: "＋ New list", l_name: "Name of the new list", l_ok: "Create", l_auf: "Add to “{l}”", l_wahl: "List", l_um: "Rename", l_um_q: "New name of the list:", l_weg: "Delete list",
@@ -235,7 +245,7 @@ const TEXT = {
       calls_n: (n, a) => `${n} LLM calls, ${a} tries on Teradata`, none: "none" },
     connected: "connected", offline: "Service not reachable",
     new_run: "New run",
-    s1: "Source", s1_help: "Zip file with the exported MS SQL scripts.", src_n: (n) => !n ? "" : n === 1 ? "1 zip file on the server:" : `${n} zip files on the server, choose here:`,
+    s1: "Source", s1_help: "Zip file with the exported MS SQL scripts.",
     upload: "Upload zip …", uploading: "uploading …", other_path: "Enter another path on the server",
     path_ph: "Path to zip or folder on the server", no_sources: "No zip file yet. Please upload one.",
     s2: "Databases and object types",
@@ -263,7 +273,7 @@ const TEXT = {
     none_selected: "No folder selected.",
     runs: "Runs", no_runs: "none yet",
     welcome_t: "How mAIgrate works",
-    welcome: ["Choose a source on the left or upload a zip file.", "Choose databases and object types.",
+    welcome: ["Choose the project at the top. Create a new project under “Projects” with a zip file.", "Choose databases and object types.",
       "Start “Translate”. The overview shows per database and object type what works by rules, what needs the LLM, what is missing and where questions are open. Click a number for the objects, click an object for old and new code.",
       "Then “Deploy” with a sample and the “Object test”."],
     tabs: { uebersicht: "Overview", lauf: "Statements", objekttest: "Object test", bericht: "Report", fortschritt: "Progress", dateien: "Files" },
@@ -344,6 +354,7 @@ const api = async (path, opts = {}, retry = true) => {
   const headers = Object.assign({}, opts.headers || {});
   const tok = localStorage.getItem("token");
   if (tok) headers.Authorization = "Bearer " + tok;
+  if (pid && !headers["X-Projekt"]) headers["X-Projekt"] = pid;
   const r = await fetch(path, Object.assign({}, opts, { headers }));
   const ct = r.headers.get("content-type") || "";
   const body = ct.includes("json") ? await r.json() : await r.text();
@@ -355,16 +366,20 @@ const api = async (path, opts = {}, retry = true) => {
   return body;
 };
 
+// Projekt: `pid` ist das gewählte, leer heisst «ohne Projekt». `jobs` sind nur seine Läufe.
+let projekte = [], ohneProjekt = 0, pid = localStorage.getItem("projekt") || "", alleJobs = [];
 let info = null, jobs = [], current = null, cache = {}, view = "start", group = "all";
 let wantObjekt = new URLSearchParams(location.hash.slice(1)).get("objekt");
-const form = { quelle: localStorage.getItem("quelle") || "", inhalt: null, dbOn: new Set(), artOn: new Set(), kind: "translate" };
+const form = { quelle: "", inhalt: null, dbOn: new Set(), artOn: new Set(), kind: "translate" };
 
 // ---------------------------------------------------------------- Rahmen
 
 // Ansichten: «Neuer Lauf» (Formular, laufende Läufe), «Ergebnisse» (Läufe nach Art, ein Lauf im Detail), «Einstellungen»
 function shell() {
   const t = T();
+  $("#nav-projekte").textContent = t.pj.nav;
   $("#nav-start").textContent = t.nav_start;
+  projKopf();
   $("#nav-ergebnisse").textContent = t.nav_results;
   $("#nav-einstellungen").textContent = t.nav_settings;
   $("#nav-nachlieferung").textContent = t.nav_nl;
@@ -373,6 +388,7 @@ function shell() {
   $$("nav button").forEach((b) => b.classList.toggle("on", b.dataset.view === view));
   document.documentElement.lang = lang;
   if (view === "einstellungen") return renderSettings();
+  if (view === "projekte") return renderProjekte();
   if (view === "nachlieferung") return renderNachlieferung();
   if (view === "lineage") return renderLineage();
   if (view === "merkliste") return renderMerkliste();
@@ -386,7 +402,6 @@ function shell() {
       <section class="card welcome"><h2>${t.welcome_t}</h2><ol>${t.welcome.map((w) => `<li>${esc(w)}</li>`).join("")}</ol></section></div></div>`;
     $("#to-res").onclick = () => go("ergebnisse");
     renderForm();
-    refreshSources();
     renderJobs();
     return;
   }
@@ -399,6 +414,8 @@ function shell() {
 
 function go(v, id, tab) {
   view = v;
+  const j = id && alleJobs.find((x) => x.id === id);
+  if (j) setProjekt(j.projekt);
   if (id) current = { id, tab, events: [] };
   shell();
 }
@@ -412,63 +429,156 @@ async function loadInfo() {
 
 // ---------------------------------------------------------------- Formular
 
-let sources = [];
-async function loadSources() {
-  try { sources = await api("/api/quellen"); } catch (e) { sources = []; }
+async function loadProjekte() {
+  const d = await api("/api/projekte");
+  projekte = d.projekte; ohneProjekt = d.ohne_projekt;
+  if (!P() && !(pid === "" && ohneProjekt && form.frei)) {
+    // Erstes Mal: Projekt der zuletzt benutzten Quelle, sonst das mit dem neusten Lauf
+    const alt = projVon(localStorage.getItem("quelle")), an = projekte.filter((p) => !p.archiviert);
+    const p = alt || an.sort((x, y) => ((y.letzter || {}).id || 0) - ((x.letzter || {}).id || 0))[0];
+    if (p) setProjekt(p.id); else { pid = ""; form.quelle = ""; }
+  }
+  if (P() && !form.quelle) form.quelle = projQuelle(P());
+}
+const P = () => projekte.find((p) => p.id === pid);
+const projQuelle = (p) => ((p && p.quellen[0]) || {}).pfad || "";
+const projVon = (quelle) => quelle && (projekte.find((p) => p.quellen.some((q) => q.pfad === quelle)) || projekte.find((p) => p.fruehere.includes(quelle)));
+const projName = (id) => (projekte.find((p) => p.id === id) || { name: T().pj.ohne }).name;
+// Eingaben, die je Projekt gelten
+const lsP = (k) => localStorage.getItem(`${k}:${pid}`) || "";
+
+// Projekt wechseln: alles, was zum alten gehört, aus dem Speicher nehmen
+function setProjekt(id) {
+  if (id === pid) return;
+  pid = id;
+  form.frei = !id;
+  localStorage.setItem("projekt", id);
+  if (current && current.timer) clearTimeout(current.timer);
+  current = null; cache = {}; group = "all"; mkListen = [];
+  Object.assign(form, { quelle: projQuelle(P()), inhalt: null, dbOn: new Set(), artOn: new Set() });
+  Object.assign(lin, { quelle: "", dbs: [], arten: [], focus: null, db: null, g: null, lauf: null, pfeil: null, offen: new Set() });
+  jobs = alleJobs.filter((j) => j.projekt === pid);
+  mkApi().catch(() => {});
+  projKopf();
 }
 
-// Auswahlliste der Zips; eine Quelle ausserhalb der Liste (eigener Pfad) steht am Schluss
-function srcOptions() {
-  const known = sources.some((s) => s.pfad === form.quelle);
-  return (sources.length ? "" : `<option value="">${T().no_sources}</option>`)
-    + sources.map((s) => `<option value="${esc(s.pfad)}" ${s.pfad === form.quelle ? "selected" : ""}>${esc(s.name)} · ${kb(s.bytes)}</option>`).join("")
-    + (form.quelle && !known ? `<option value="${esc(form.quelle)}" selected>${esc(form.quelle)}</option>` : "");
+// Auswahl oben in der Kopfzeile
+function projKopf() {
+  const el = $("#proj"), t = T().pj;
+  el.title = t.wahl;
+  const an = projekte.filter((p) => !p.archiviert || p.id === pid).sort((a, b) => natCmp(a.name, b.name));
+  const html = an.map((p) => `<option value="${esc(p.id)}" ${p.id === pid ? "selected" : ""}>${esc(p.name)}</option>`).join("")
+    + (pid ? "" : `<option value="" selected>${t.ohne}</option>`) + `<option value="*">${t.verwalten}</option>`;
+  if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+  el.value = pid;
+}
+$("#proj").onchange = (e) => {
+  const id = e.target.value;
+  if (id === "*") { e.target.value = pid; return go("projekte"); }
+  setProjekt(id);
+  if (view === "projekte") view = "start";
+  shell();
+};
+
+// Neue Zips, Läufe und Zähler nachladen, ohne das Formular neu zu zeichnen
+async function refreshProjekte() {
+  if (document.hidden || asking) return;
+  const alt = JSON.stringify([projekte, ohneProjekt]), q = form.quelle;
+  try { await loadProjekte(); } catch (e) { return; }
+  if (JSON.stringify([projekte, ohneProjekt]) === alt) return;
+  const sel = $("#proj");
+  // Offene Auswahl nicht unter der Maus austauschen
+  if (!(CSS.supports("selector(:open)") && sel.matches(":open"))) projKopf();
+  if (view === "projekte" && !$("#pj-neu:focus-within")) renderProjekte();
+  if (view === "start" && $("#q-info")) { if (q !== form.quelle) renderForm(); else $("#q-info").innerHTML = srcInfo(P()); }
 }
 
-// Auf dem Server abgelegte Zips nachladen, ohne das Formular neu zu zeichnen
-async function refreshSources() {
-  if (view !== "start" || document.hidden || !$("#q-sel")) return;
-  let neu;
-  try { neu = await api("/api/quellen", {}, false); } catch (e) { return; }
-  const sel = $("#q-sel");
-  // Offene Auswahl nicht unter der Maus austauschen; der nächste Durchgang holt es nach
-  if (!sel || (CSS.supports("selector(:open)") && sel.matches(":open"))) return;
-  if (JSON.stringify(neu) === JSON.stringify(sources)) return;
-  sources = neu;
-  if (!form.quelle && sources.length) setSource(sources[0].pfad);
-  sel.innerHTML = srcOptions();
-  $("#q-n").textContent = T().src_n(sources.length);
-  $("#q-info").textContent = srcInfo();
+// Name, Grösse und Datum der Quelle eines Projekts
+function srcInfo(p) {
+  const t = T().pj;
+  return p ? p.quellen.map((q) => `<b title="${esc(q.pfad)}">${esc(q.name)}</b> <span class="muted">${[q.art === "ordner" ? t.ordner : q.bytes != null ? kb(q.bytes) : "", zeit(q.geaendert)].filter(Boolean).join(" · ")}</span>${q.vorhanden ? "" : ` <span class="pill warn">${t.fehlt}</span>`}`).join("<br>") : "";
 }
 
-// Datum und Herkunft der gewählten Quelle
-function srcInfo() {
-  const s = sources.find((x) => x.pfad === form.quelle);
-  if (!s) return "";
-  const up = s.hochgeladen ? (lang === "de" ? "hochgeladen" : "uploaded") : "";
-  return [up, zeit(s.geaendert)].filter(Boolean).join(" · ");
+async function projPost(id, b) {
+  const r = await api("/api/projekte" + (id ? "/" + encodeURIComponent(id) : ""), { method: "POST", body: JSON.stringify(b) });
+  await loadProjekte();
+  return r.id;
+}
+
+// Zip hochladen: neues Projekt oder neue Fassung für `ersetzen`
+let upZiel = null;
+function hochladen(ersetzen, knopf, meldung, fertig) {
+  if (ersetzen && !confirm(fmt(T().pj.ers_q, { n: projName(ersetzen) }))) return;
+  upZiel = { ersetzen, knopf, meldung, fertig };
+  $("#upload").click();
+}
+$("#upload").onchange = async (e) => {
+  const f = e.target.files[0], z = upZiel;
+  e.target.value = "";
+  if (!f || !z) return;
+  const text = z.knopf.textContent;
+  z.meldung.textContent = ""; z.knopf.textContent = T().uploading; z.knopf.disabled = true;
+  try {
+    const r = await api(`/api/quellen?name=${encodeURIComponent(f.name)}${z.ersetzen ? "&ersetzen=1" : ""}`, { method: "POST", body: f, headers: z.ersetzen ? { "X-Projekt": z.ersetzen } : {} });
+    await loadProjekte();
+    if (r.projekt === pid) { form.quelle = projQuelle(P()); form.inhalt = null; lin.quelle = ""; lin.g = null; }
+    z.fertig(r.projekt);
+  } catch (err) { z.meldung.textContent = err.message; }
+  z.knopf.textContent = text; z.knopf.disabled = false;
+};
+
+function renderProjekte() {
+  const t = T(), l = t.pj;
+  if (current && current.timer) clearTimeout(current.timer);
+  history.replaceState(null, "", "#projekte");
+  const reihe = (p) => {
+    const j = p.letzter;
+    return `<tr data-p="${esc(p.id)}" class="${p.id === pid ? "sel" : ""}"><td><button type="button" class="link" data-auf><b>${esc(p.name)}</b></button>${p.id === pid ? ` <span class="pill rev">${l.aktiv}</span>` : ""}</td>
+      <td>${srcInfo(p)}</td><td class="num">${p.laeufe || "·"}</td>
+      <td>${j ? `<button type="button" class="link" data-lauf="${j.id}">#${j.id} ${esc(t["k_" + j.kind] || j.kind)}</button> <span class="muted">${esc(t.status[j.status] || j.status)} · ${esc(zeit(j.erstellt))}</span>` : `<span class="muted">–</span>`}</td>
+      <td class="num">${p.merkliste_offen || "·"}</td><td class="num">${p.nachlieferung_offen || "·"}</td>
+      <td class="pj-a"><button type="button" class="link" data-um>${l.um}</button>${p.archiviert ? "" : `<button type="button" class="link" data-ers>${l.ers}</button>`}<button type="button" class="link" data-arch>${p.archiviert ? l.holen : l.arch}</button></td></tr>`;
+  };
+  const tab = (ps) => `<div class="scroll-x"><table class="pj"><thead><tr><th>${l.name}</th><th>${l.quelle}</th><th class="num">${l.laeufe}</th><th>${l.letzter}</th><th class="num">${l.mk}</th><th class="num">${l.nl}</th><th></th></tr></thead><tbody>${ps.map(reihe).join("")}</tbody></table></div>`;
+  const s = [...projekte].sort((a, b) => natCmp(a.name, b.name)), an = s.filter((p) => !p.archiviert), ar = s.filter((p) => p.archiviert);
+  $("#app").innerHTML = `<div class="card lin"><h2>${l.t}</h2><div class="help">${l.help}</div>
+    ${an.length ? tab(an) : `<p class="muted">${l.keine}</p>`}
+    ${ohneProjekt ? `<p><button type="button" class="link" id="pj-ohne">${l.ohne} (${ohneProjekt})</button> <span class="muted">${l.ohne_h}</span></p>` : ""}
+    ${ar.length ? `<details><summary>${l.archt} (${ar.length})</summary>${tab(ar)}</details>` : ""}
+    <div class="msg" id="pj-msg"></div>
+    <div id="pj-neu"><h3>${l.neu}</h3><button type="button" class="btn" id="pj-up">${l.neu_zip}</button>
+      <details><summary>${l.neu_pfad}</summary><form id="pj-form" class="row" style="gap:8px"><input type="text" id="pj-pfad" placeholder="${t.path_ph}"><button class="btn2" type="submit">${l.anlegen}</button></form></details></div></div>`;
+  const msg = $("#pj-msg"), tu = async (f) => { msg.textContent = ""; try { await f(); } catch (e) { msg.textContent = e.message; } };
+  const oeffne = (id) => { setProjekt(id); go("start"); };
+  $$("[data-p]").forEach((tr) => {
+    const id = tr.dataset.p, p = projekte.find((x) => x.id === id), on = (k, f) => { const b = $(`[data-${k}]`, tr); if (b) b.onclick = () => f(b); };
+    on("auf", () => oeffne(id));
+    on("lauf", (b) => go("ergebnisse", Number(b.dataset.lauf)));
+    on("um", () => tu(async () => { const n = prompt(l.um_q, p.name); if (n && n.trim() !== p.name) { await projPost(id, { name: n }); projKopf(); renderProjekte(); } }));
+    on("arch", () => tu(async () => { await projPost(id, { archiviert: !p.archiviert }); projKopf(); renderProjekte(); }));
+    on("ers", (b) => hochladen(id, b, msg, () => renderProjekte()));
+  });
+  $("#pj-up").onclick = (e) => hochladen(null, e.target, msg, oeffne);
+  $("#pj-form").onsubmit = (e) => { e.preventDefault(); tu(async () => oeffne(await projPost("", { quelle: $("#pj-pfad").value }))); };
+  if ($("#pj-ohne")) $("#pj-ohne").onclick = () => { setProjekt(""); go("ergebnisse"); };
 }
 
 function renderForm() {
   const t = T();
-  const known = sources.some((s) => s.pfad === form.quelle);
   const k = form.kind;
   $("#formcard").innerHTML = `<h2>${t.new_run}</h2>
     <div class="step"><div class="step-h"><span class="num">1</span>${t.s1}</div>
       <div class="help">${t.s1_help}</div>
-      <div class="help" id="q-n">${t.src_n(sources.length)}</div>
-      <select id="q-sel">${srcOptions()}</select>
-      <div class="row" style="justify-content:space-between;margin-top:8px"><button class="btn2" id="up-btn" type="button">${t.upload}</button>
-        <span class="help" id="q-info" style="margin:0">${esc(srcInfo())}</span></div>
-      <details id="q-other"><summary>${t.other_path}</summary><input id="q-path" type="text" placeholder="${t.path_ph}" value="${known ? "" : esc(form.quelle)}"></details>
+      <div id="q-info">${srcInfo(P()) || `<span class="muted">${projekte.length ? t.pj.waehlen : t.pj.keine}</span>`}</div>
+      <div class="row" style="gap:14px;margin-top:8px">${P() ? `<button class="btn2" id="up-btn" type="button">${t.pj.ers}</button>` : ""}<button class="link" id="to-pj" type="button">${t.pj.verwalten}</button></div>
       <div class="msg" id="up-msg"></div></div>
     <div class="step"><div class="step-h"><span class="num">2</span>${t.s2}</div>
       <div class="help">${t.s2_help}</div><div id="inhalt"></div>
       <button class="link" id="to-lin" type="button">${t.li.open}</button>
-      <details id="adv" ${localStorage.getItem("nur") || localStorage.getItem("ohne") ? "open" : ""}><summary>${t.advanced}</summary>
+      <details id="adv" ${lsP("nur") || lsP("ohne") ? "open" : ""}><summary>${t.advanced}</summary>
         <div class="help">${t.adv_help}</div>
-        <div class="grid2"><label>${t.only}<textarea id="nur" rows="2">${esc(localStorage.getItem("nur") || "")}</textarea></label>
-        <label>${t.without}<textarea id="ohne" rows="2">${esc(localStorage.getItem("ohne") || "")}</textarea></label></div></details></div>
+        <div class="grid2"><label>${t.only}<textarea id="nur" rows="2">${esc(lsP("nur") || "")}</textarea></label>
+        <label>${t.without}<textarea id="ohne" rows="2">${esc(lsP("ohne") || "")}</textarea></label></div></details></div>
     <div class="step"><div class="step-h"><span class="num">3</span>${t.s3}</div>
       <div class="cards">${["translate", "check", "deploy", "test"].map((x) => `<label class="k-${x}"><input type="radio" name="kind" value="${x}" ${k === x ? "checked" : ""}>
         <b>${t["k_" + x]}</b><span>${t["k_" + x + "_d"]}</span></label>`).join("")}</div></div>
@@ -494,9 +604,8 @@ function renderForm() {
 }
 
 function wireForm() {
-  $("#q-sel").onchange = (e) => { setSource(e.target.value); renderForm(); };
-  $("#q-path").onchange = (e) => { setSource(e.target.value.trim()); };
-  $("#up-btn").onclick = () => $("#upload").click();
+  if ($("#up-btn")) $("#up-btn").onclick = (e) => hochladen(pid, e.target, $("#up-msg"), () => renderForm());
+  $("#to-pj").onclick = () => go("projekte");
   $$("input[name=kind]").forEach((r) => r.onchange = () => { form.kind = r.value; $("#opts").hidden = !(r.value === "deploy" || r.value === "test");
     $("#o-deploy").hidden = r.value !== "deploy"; $("#o-test").hidden = r.value !== "test"; updateFull(); });
   $$("input[name=what], #vs, #ps, #ts, #dry").forEach((x) => { x.oninput = updateFull; x.onchange = updateFull; });
@@ -504,35 +613,6 @@ function wireForm() {
   $("#to-lin").onclick = () => { linAusFormular(); go("lineage"); };
   updateFull();
 }
-
-function setSource(p) {
-  form.quelle = p;
-  localStorage.setItem("quelle", p);
-  form.inhalt = null;
-  loadInhalt();
-}
-
-$("#upload").onchange = async (e) => {
-  const f = e.target.files[0];
-  if (!f) return;
-  $("#up-msg").textContent = "";
-  $("#up-btn").textContent = T().uploading;
-  $("#up-btn").disabled = true;
-  try {
-    const r = await api(`/api/quellen?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
-    await loadSources();
-    form.quelle = r.pfad; localStorage.setItem("quelle", r.pfad); form.inhalt = null;
-    renderForm();
-  } catch (err) {
-    $("#up-msg").textContent = err.message;
-    $("#up-btn").textContent = T().upload; $("#up-btn").disabled = false;
-  }
-  e.target.value = "";
-};
-
-
-
-
 
 const val = (id) => { const e = $(id); if (!e) return null; const v = e.value.trim(); return v === "" ? null : Number(v); };
 const what = () => ($("input[name=what]:checked") || {}).value || "all";
@@ -548,12 +628,12 @@ function updateFull() { const f = $("#full"); if (f) f.hidden = !isFull(); }
 async function submit() {
   const t = T();
   $("#form-msg").textContent = "";
-  const quelle = ($("#q-path").value.trim() || form.quelle || $("#q-sel").value || "").trim();
+  const quelle = form.quelle;
   if (!quelle) { $("#form-msg").textContent = t.need_source; return; }
   const lines = (id) => $(id).value.split("\n").map((s) => s.trim()).filter(Boolean);
   const nur = lines("#nur");
   const ohne = lines("#ohne");
-  const req = { kind: form.kind, quelle, nur, ohne };
+  const req = { kind: form.kind, projekt: pid, quelle, nur, ohne };
   // Auswahl: alles gewählt = keine Einschränkung
   if (form.inhalt && form.inhalt.src === quelle) {
     if (!form.dbOn.size || !form.artOn.size) { $("#form-msg").textContent = t.s2_none; return; }
@@ -571,9 +651,8 @@ async function submit() {
     if (!confirm(t.full_confirm)) return;
     req.voll_bestaetigt = true;
   }
-  localStorage.setItem("quelle", quelle);
-  localStorage.setItem("nur", $("#nur").value);
-  localStorage.setItem("ohne", $("#ohne").value);
+  localStorage.setItem(`nur:${pid}`, $("#nur").value);
+  localStorage.setItem(`ohne:${pid}`, $("#ohne").value);
   try {
     const r = await api("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req) });
     await loadJobs();
@@ -584,7 +663,8 @@ async function submit() {
 // ---------------------------------------------------------------- Liste der Läufe
 
 async function loadJobs() {
-  try { jobs = await api("/api/jobs"); } catch (e) { return; }
+  try { alleJobs = (await api("/api/jobs")).map((j) => Object.assign(j, { projekt: j.request.projekt || "" })); } catch (e) { return; }
+  jobs = alleJobs.filter((j) => j.projekt === pid);
   renderJobs();
 }
 
@@ -624,6 +704,7 @@ function jobItem(j) {
     <div class="t"><b>#${j.id} ${t["k_" + j.request.kind] || esc(j.request.kind)}</b>
     <span class="badge s-${esc(j.status)}">${esc(t.status[j.status] || j.status)}${j.position != null ? " (" + (j.position + 1) + ")" : ""}</span></div>
     ${res ? `<div class="r">${res}</div>` : ""}
+    ${j.projekt !== pid ? `<div class="r">${t.pj.fremd}: ${esc(projName(j.projekt))}</div>` : ""}
     <div class="q" title="${esc(j.request.quelle)}">${esc(q)}${scope} · ${esc(zeit(j.erstellt))} · ${esc(dauer(j.gestartet, j.beendet))}</div></li>`;
 }
 
@@ -634,7 +715,8 @@ function renderJobs() {
     if (view === "ergebnisse") openJob(id); else go("ergebnisse", id);
   });
   if (view === "start") {
-    const act = jobs.filter((j) => j.status === "läuft" || j.status === "wartet");
+    // Die Warteschlange gilt für alle Projekte, darum hier auch die Läufe der anderen
+    const act = alleJobs.filter((j) => j.status === "läuft" || j.status === "wartet");
     const a = $("#active"), r = $("#recent");
     if (!a) return;
     a.innerHTML = act.map(jobItem).join("") || `<li class="muted">${t.no_active}</li>`;
@@ -1667,7 +1749,8 @@ async function loadInhalt() {
   if (form.inhalt && form.inhalt.src === form.quelle) return drawInhalt();
   el.innerHTML = `<p class="muted"><span class="pulse"></span> ${T().s2_lade}</p>`;
   try {
-    const d = await api(`/api/quellen/inhalt?quelle=${encodeURIComponent(form.quelle)}`);
+    const q = form.quelle, d = await api(`/api/quellen/inhalt?quelle=${encodeURIComponent(q)}`);
+    if (q !== form.quelle) return;
     form.inhalt = { src: form.quelle, dbs: d.datenbanken };
     const arten = new Set(); d.datenbanken.forEach((x) => Object.keys(x.arten).forEach((a) => arten.add(a)));
     form.inhalt.arten = ARTEN.filter((a) => arten.has(a)).concat([...arten].filter((a) => !ARTEN.includes(a)));
@@ -1741,8 +1824,8 @@ document.addEventListener("click", (e) => { if (mkMenu && !e.composedPath().incl
 let mkListen = [];
 const mkAktiv = () => { const l = localStorage.getItem("merkliste"); return mkListen.includes(l) ? l : mkListen[0] || ""; };
 async function mkApi(b) {
-  const r = await api("/api/merkliste", b && { method: "POST", body: JSON.stringify(b) });
-  mkListen = r.listen;
+  const p = pid, r = await api("/api/merkliste", b && { method: "POST", body: JSON.stringify(b) });
+  if (p === pid) mkListen = r.listen;
   return r;
 }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") mkZu(); });
@@ -2193,7 +2276,7 @@ function renderSettings() {
   $("#logout").onclick = async () => {
     try { await api("/api/logout", { method: "POST" }, false); } catch (e) { /* schon abgemeldet */ }
     localStorage.removeItem("token"); me = null; view = "start";
-    await askToken(); await loadInfo(); await loadSources(); await loadJobs(); shell();
+    await askToken(); await loadInfo(); await loadProjekte().catch(() => {}); await loadJobs(); shell();
   };
 }
 
@@ -2205,10 +2288,12 @@ function route() {
   // Link auf einen Lauf (#lauf=…&tab=…) öffnet die Ergebnisse, sonst «Neuer Lauf»
   const h = new URLSearchParams(location.hash.slice(1));
   if (h.get("lauf")) go("ergebnisse", Number(h.get("lauf")), h.get("tab"));
+  else if (h.has("projekte")) go("projekte");
   else if (h.has("nachlieferung")) go("nachlieferung");
   else if (h.has("merkliste")) go("merkliste");
   else if (h.has("lineage")) {
-    const l = (k) => (h.get(k) || "").split("|").filter(Boolean);
+    const l = (k) => (h.get(k) || "").split("|").filter(Boolean), p = projVon(h.get("quelle"));
+    if (p) setProjekt(p.id);
     linSetzen(h.get("quelle") || form.quelle, l("db"), l("art"), h.get("objekt"), h.get("seite") === "ziel" ? "ziel" : "quelle", Number(h.get("lin_lauf")) || null);
     lin.db = h.get("offen"); lin.aussen = h.has("aussen"); go("lineage");
   }
@@ -2227,12 +2312,11 @@ window.onpopstate = () => { if (location.hash === "#merkliste") go("merkliste");
     if (ich.anmeldung_noetig) await askToken();
   } catch (e) { /* Dienst nicht erreichbar: loadInfo meldet es */ }
   await loadInfo();
-  await loadSources();
-  if (!form.quelle && sources.length) form.quelle = sources[0].pfad;
+  try { await loadProjekte(); } catch (e) { /* loadInfo meldet es */ }
   await loadJobs();
   mkApi().catch(() => {});
   route();
   setInterval(loadJobs, 3000);
-  setInterval(refreshSources, 10000);
-  window.addEventListener("focus", refreshSources);
+  setInterval(refreshProjekte, 10000);
+  window.addEventListener("focus", refreshProjekte);
 })();

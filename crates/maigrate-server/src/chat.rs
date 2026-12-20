@@ -12,7 +12,6 @@
 //!
 //! Ans LLM geht nur Code: Status, Objektnamen, Fehlermeldungen, Fragen. Keine Tabelleninhalte.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Result, bail};
@@ -705,7 +704,7 @@ pub fn act(
     frage: Option<&str>,
     user: &str,
 ) -> Result<Value> {
-    let rules_dir = PathBuf::from(&sh.cfg.rules.dir);
+    let rules_dir = sh.ordner(&job.request.projekt);
     let when = format!(
         "Entscheid im Chat, Lauf #{}, {}, {}",
         job.id,
@@ -812,6 +811,7 @@ pub fn act(
             }
             let r = JobRequest {
                 kind: "deploy".into(),
+                projekt: job.request.projekt.clone(),
                 quelle: job.request.quelle.clone(),
                 nur: job.request.nur.clone(),
                 ohne: job.request.ohne.clone(),
@@ -927,8 +927,8 @@ fn detail_aus_lauf(sh: &Shared, id: u64, name: &str) -> Option<Value> {
 
 /// Entscheide «wird nachgeliefert» aus den Regeln, die noch nicht auf der Liste stehen,
 /// nachtragen. Details aus dem neusten Lauf mit Ergebnissen.
-pub fn nachtragen(sh: &Shared) {
-    let dir = PathBuf::from(&sh.cfg.rules.dir);
+pub fn nachtragen(sh: &Shared, projekt: &str) {
+    let dir = sh.ordner(projekt);
     let rb = book::active();
     let mut namen: Vec<String> = rb
         .file
@@ -965,6 +965,7 @@ pub fn nachtragen(sh: &Shared) {
         let st = sh.state.lock().unwrap();
         st.jobs
             .iter()
+            .filter(|j| j.request.projekt == projekt)
             .filter(|j| {
                 sh.job_dir(j.id)
                     .join("ergebnis")

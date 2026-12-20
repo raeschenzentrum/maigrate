@@ -4,6 +4,7 @@
 //! `rules.toml` Schlüssel für Schlüssel, die Textdateien ganz.
 //! Fest im Code bleibt: Text-Typen bekommen immer `CHARACTER SET UNICODE`.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
@@ -422,14 +423,34 @@ pub fn fill(template: &str, values: &[(&str, &str)]) -> String {
 // Das kostet je Neuladen einige KB und kommt selten vor.
 static ACTIVE: RwLock<Option<&'static RuleBook>> = RwLock::new(None);
 
-/// Setzt das Regelwerk. Ein zweiter Aufruf ersetzt es (für neue Übersetzungen).
+thread_local! {
+    /// Regelwerk nur für diesen Thread (Projekte im Dienst); geht dem gemeinsamen vor.
+    static EIGENES: Cell<Option<&'static RuleBook>> = const { Cell::new(None) };
+}
+
+/// Regelwerk für diesen Thread setzen; `None` heisst wieder das gemeinsame. Wer selber Threads
+/// startet, gibt [`active`] an sie weiter.
+pub fn fuer_thread(r: Option<&'static RuleBook>) {
+    EIGENES.with(|e| e.set(r));
+}
+
+/// Setzt das Regelwerk. Ein zweiter Aufruf ersetzt es (für neue Übersetzungen). Hat der
+/// Thread ein eigenes, ersetzt der Aufruf nur dieses.
 pub fn install(r: RuleBook) -> Result<()> {
-    *ACTIVE.write().unwrap() = Some(Box::leak(Box::new(r)));
+    let r: &'static RuleBook = Box::leak(Box::new(r));
+    if EIGENES.with(Cell::get).is_some() {
+        fuer_thread(Some(r));
+    } else {
+        *ACTIVE.write().unwrap() = Some(r);
+    }
     Ok(())
 }
 
 /// Das aktive Regelwerk; ohne `install` die eingebaute Fassung.
 pub fn active() -> &'static RuleBook {
+    if let Some(r) = EIGENES.with(Cell::get) {
+        return r;
+    }
     if let Some(r) = *ACTIVE.read().unwrap() {
         return r;
     }
@@ -549,6 +570,19 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn regelwerk_je_thread() {
+        let mut r = RuleBook::builtin();
+        r.source = "nur hier".into();
+        let r: &'static RuleBook = Box::leak(Box::new(r));
+        fuer_thread(Some(r));
+        assert_eq!(active().source, "nur hier");
+        let s = std::thread::spawn(|| active().source.clone());
+        assert_ne!(s.join().unwrap(), "nur hier");
+        fuer_thread(None);
+        assert_ne!(active().source, "nur hier");
+    }
 
     #[test]
     fn eingebaut_gueltig() {

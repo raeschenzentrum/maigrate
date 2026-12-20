@@ -12,6 +12,7 @@ mod beschreibungen;
 mod chat;
 mod merkliste;
 mod nachlieferung;
+mod projekte;
 mod stellen;
 
 use std::collections::{HashMap, VecDeque};
@@ -25,6 +26,7 @@ use maigrate_core::Config;
 use maigrate_core::deploy::DeployOptions;
 use maigrate_core::herkunft::Herkunft;
 use maigrate_core::progress::{Event, Progress};
+use maigrate_core::rules::book::{self, RuleBook};
 use maigrate_core::runner;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -35,7 +37,11 @@ use tiny_http::{Header, Method, Request, Response, Server};
 pub struct JobRequest {
     /// `translate`, `check`, `deploy` oder `test`.
     pub kind: String,
-    /// Zip-Datei oder Verzeichnis auf dem Server.
+    /// Projekt; leer = aus der Quelle, sonst ohne Projekt.
+    #[serde(default)]
+    pub projekt: String,
+    /// Zip-Datei oder Verzeichnis auf dem Server; leer = Quelle des Projekts.
+    #[serde(default)]
     pub quelle: String,
     #[serde(default)]
     pub nur: Vec<String>,
@@ -96,6 +102,9 @@ struct Shared {
     sessions: auth::Sessions,
     /// Laufende Beschreibungen (F24).
     auftraege: beschreibungen::Auftraege,
+    projekte: projekte::Ablage,
+    /// Geladene Regelwerke je Projekt, mit der Änderungszeit von `rules.toml`.
+    regelwerke: Mutex<HashMap<String, (u128, &'static RuleBook)>>,
 }
 
 fn now() -> u64 {
@@ -132,6 +141,39 @@ pub fn validate(r: &JobRequest) -> Result<(), String> {
 }
 
 impl Shared {
+    /// Ordner mit Regeln und Listen des Projekts.
+    fn ordner(&self, projekt: &str) -> PathBuf {
+        self.projekte.ordner(projekt)
+    }
+
+    /// Regelwerk des Projekts für diesen Thread setzen. Neu geladen wird nur, wenn sich
+    /// `rules.toml` geändert hat. Ohne Projekt gilt das gemeinsame Regelwerk.
+    fn regeln_setzen(&self, projekt: &str) -> Result<()> {
+        if projekt.is_empty() {
+            book::fuer_thread(None);
+            return Ok(());
+        }
+        let dir = self.ordner(projekt);
+        let stand = std::fs::metadata(dir.join("rules.toml"))
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos());
+        let mut alle = self.regelwerke.lock().unwrap();
+        let rb = match alle.get(projekt) {
+            Some((s, rb)) if *s == stand => *rb,
+            _ => {
+                let rb = RuleBook::load(dir.is_dir().then_some(dir.as_path()))
+                    .with_context(|| format!("Regeln des Projekts {projekt}"))?;
+                let rb: &'static RuleBook = Box::leak(Box::new(rb));
+                alle.insert(projekt.to_owned(), (stand, rb));
+                rb
+            }
+        };
+        book::fuer_thread(Some(rb));
+        Ok(())
+    }
+
     fn job_dir(&self, id: u64) -> PathBuf {
         self.dir.join(format!("{id:05}"))
     }
@@ -241,7 +283,8 @@ fn run_job(shared: &Arc<Shared>, id: u64) {
             }
         });
     };
-    let result: Result<Value> = (|| match req.kind.as_str() {
+    let regeln = shared.regeln_setzen(&req.projekt);
+    let result: Result<Value> = regeln.and_then(|_| match req.kind.as_str() {
         "translate" => {
             let tr = runner::run_translate(&quelle, &cfg, &out)?;
             on_tr(&tr);
@@ -273,7 +316,7 @@ fn run_job(shared: &Arc<Shared>, id: u64) {
             }}))
         }
         k => bail!("Befehl {k} unbekannt"),
-    })();
+    });
     let job = shared.with_job(id, |j| {
         j.beendet = Some(now());
         match result {
@@ -298,7 +341,19 @@ fn run_job(shared: &Arc<Shared>, id: u64) {
 }
 
 /// Neuen Auftrag prüfen und in die Warteschlange stellen.
-fn enqueue(sh: &Arc<Shared>, r: JobRequest) -> Result<u64, String> {
+fn enqueue(sh: &Arc<Shared>, mut r: JobRequest) -> Result<u64, String> {
+    if r.projekt.is_empty() {
+        r.projekt = sh.projekt_zu(&r.quelle);
+    } else {
+        let Some(p) = sh.projekte.finde(&r.projekt) else {
+            return Err(format!("Projekt {} gibt es nicht", r.projekt));
+        };
+        if r.quelle.trim().is_empty() {
+            r.quelle = p.pfad().map_err(|e| format!("{e:#}"))?.to_owned();
+        } else if sh.projekt_zu(&r.quelle) != p.id {
+            return Err(format!("Die Quelle gehört nicht zum Projekt «{}»", p.name));
+        }
+    }
     validate(&r)?;
     if !Path::new(r.quelle.trim()).exists() {
         return Err(format!("Quelle nicht gefunden: {}", r.quelle));
@@ -389,7 +444,26 @@ pub fn serve(cfg: Config) -> Result<()> {
     let addr = format!("{}:{}", cfg.server.bind, cfg.server.port);
     let dir = PathBuf::from(&cfg.server.jobs_dir);
     std::fs::create_dir_all(&dir).with_context(|| format!("Ordner {}", dir.display()))?;
-    let jobs = load_jobs(&dir);
+    let mut jobs = load_jobs(&dir);
+    let mut haeufig: HashMap<String, usize> = HashMap::new();
+    for j in &jobs {
+        *haeufig
+            .entry(j.request.quelle.trim().to_owned())
+            .or_default() += 1;
+    }
+    let projekte = projekte::Ablage::laden(
+        &dir,
+        Path::new(&cfg.rules.dir),
+        &zips(&cfg, &dir),
+        &haeufig,
+        now(),
+    )?;
+    // Läufe aus der Zeit vor den Projekten über ihre Quelle zuordnen
+    for j in jobs.iter_mut().filter(|j| j.request.projekt.is_empty()) {
+        if let Some(p) = projekte.zu_quelle(j.request.quelle.trim()) {
+            j.request.projekt = p.id;
+        }
+    }
     let next_id = jobs.iter().map(|j| j.id).max().unwrap_or(0) + 1;
     let shared = Arc::new(Shared {
         state: Mutex::new(State {
@@ -402,6 +476,8 @@ pub fn serve(cfg: Config) -> Result<()> {
         dir,
         sessions: auth::Sessions::default(),
         auftraege: Default::default(),
+        projekte,
+        regelwerke: Default::default(),
     });
     {
         let sh = shared.clone();
@@ -538,11 +614,15 @@ fn same(a: &str, b: &str) -> bool {
 }
 
 /// Token aus `Authorization: Bearer …`.
-fn bearer(req: &Request) -> Option<String> {
+fn kopf(req: &Request, name: &'static str) -> Option<String> {
     req.headers()
         .iter()
-        .find(|h| h.field.equiv("Authorization"))
-        .and_then(|h| h.value.as_str().strip_prefix("Bearer ").map(str::to_owned))
+        .find(|h| h.field.equiv(name))
+        .map(|h| h.value.as_str().to_owned())
+}
+
+fn bearer(req: &Request) -> Option<String> {
+    kopf(req, "Authorization").and_then(|h| h.strip_prefix("Bearer ").map(str::to_owned))
 }
 
 /// Zip-Dateien in einem Ordner, bis Tiefe 3.
@@ -558,6 +638,96 @@ fn find_zips(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
             out.push(p);
         }
     }
+}
+
+/// Alle Zips: hochgeladene und die aus `[server] quellen_ordner`, neuste zuerst.
+fn zips(cfg: &Config, jobs_dir: &Path) -> Vec<String> {
+    let mut v = Vec::new();
+    find_zips(&jobs_dir.join("quellen"), 0, &mut v);
+    for d in &cfg.server.quellen_ordner {
+        find_zips(Path::new(d), 0, &mut v);
+    }
+    v.sort_by_key(|p| std::cmp::Reverse(std::fs::metadata(p).and_then(|m| m.modified()).ok()));
+    v.iter()
+        .filter_map(|p| std::fs::canonicalize(p).ok())
+        .map(|p| p.display().to_string())
+        .collect()
+}
+
+impl Shared {
+    /// Projekt zu einer Quelle; leer, wenn sie zu keinem gehört.
+    fn projekt_zu(&self, quelle: &str) -> String {
+        self.projekte
+            .zu_quelle(quelle.trim())
+            .map(|p| p.id)
+            .unwrap_or_default()
+    }
+}
+
+/// Projekte für Auswahl und Übersicht, mit Anzahl Läufen und offenen Einträgen.
+fn projekte_ansicht(sh: &Shared) -> Result<Value> {
+    sh.projekte.abgleich(&zips(&sh.cfg, &sh.dir), now())?;
+    let laeufe: Vec<(String, Value)> = {
+        let st = sh.state.lock().unwrap();
+        let kurz = |j: &Job| json!({"id": j.id, "kind": j.request.kind, "status": j.status, "erstellt": j.erstellt});
+        st.jobs
+            .iter()
+            .map(|j| (j.request.projekt.clone(), kurz(j)))
+            .collect()
+    };
+    let von = |id: &str| -> Vec<&Value> {
+        laeufe
+            .iter()
+            .filter(|(p, _)| p == id)
+            .map(|(_, v)| v)
+            .collect()
+    };
+    let liste: Vec<Value> = sh
+        .projekte
+        .alle()
+        .iter()
+        .map(|p| {
+            let mut v = p.ansicht();
+            let (l, dir) = (von(&p.id), sh.ordner(&p.id));
+            v["laeufe"] = json!(l.len());
+            v["letzter"] = json!(l.last());
+            v["merkliste_offen"] = merkliste::load(&dir).map_or(Value::Null, |m| {
+                json!(m.eintraege.iter().filter(|e| e.status == "offen").count())
+            });
+            v["nachlieferung_offen"] = json!(
+                nachlieferung::load(&dir)
+                    .iter()
+                    .filter(|e| ["offen", "angefragt"].contains(&e.status.as_str()))
+                    .count()
+            );
+            v
+        })
+        .collect();
+    Ok(json!({"projekte": liste, "ohne_projekt": von("").len()}))
+}
+
+/// Projekt anlegen (`id` leer) oder ändern: `name`, `archiviert`, `quelle`.
+fn projekt_aendern(sh: &Shared, id: &str, v: &Value) -> Result<String> {
+    let quelle = v["quelle"].as_str().filter(|q| !q.trim().is_empty());
+    if id.is_empty() {
+        let q = quelle.context("Quelle fehlt")?;
+        return Ok(sh.projekte.anlegen(v["name"].as_str(), q, now())?.id);
+    }
+    if let Some(n) = v["name"].as_str() {
+        sh.projekte.umbenennen(id, n)?;
+    }
+    if let Some(a) = v["archiviert"].as_bool() {
+        sh.projekte.archivieren(id, a)?;
+    }
+    if let Some(q) = quelle {
+        let belegt: Vec<String> = {
+            let st = sh.state.lock().unwrap();
+            st.jobs.iter().map(|j| j.request.projekt.clone()).collect()
+        };
+        sh.projekte
+            .quelle_setzen(id, q, |p| belegt.iter().any(|b| b == p))?;
+    }
+    Ok(id.to_owned())
 }
 
 /// Was die Oberfläche über eine Quelle wissen muss, bevor ein Lauf startet.
@@ -581,12 +751,14 @@ fn mtime(p: &Path) -> Result<u64> {
 /// lokalen Regeln ändern.
 fn quell_info(sh: &Shared, pfad: &str) -> Result<Arc<QuellInfo>> {
     static CACHE: Mutex<Option<HashMap<String, Arc<QuellInfo>>>> = Mutex::new(None);
-    // Nur Quellen aus der Liste: hochgeladen oder aus [server] quellen_ordner
-    if !quellen(sh).iter().any(|x| x["pfad"].as_str() == Some(pfad)) {
+    // Nur Quellen, die zu einem Projekt gehören
+    let projekt = sh.projekt_zu(pfad);
+    if projekt.is_empty() {
         bail!("Quelle unbekannt");
     }
+    sh.regeln_setzen(&projekt)?;
     let p = Path::new(pfad);
-    let regeln = Path::new(&sh.cfg.rules.dir).join("rules.toml");
+    let regeln = sh.ordner(&projekt).join("rules.toml");
     let stand = (mtime(p)?, mtime(&regeln).unwrap_or(0));
     if let Some(i) = CACHE.lock().unwrap().get_or_insert_default().get(pfad)
         && i.stand == stand
@@ -700,7 +872,7 @@ fn beschreibung(sh: &Arc<Shared>, v: &Value, wann: &str) -> Result<Value> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let dir = PathBuf::from(&sh.cfg.rules.dir);
+    let dir = sh.ordner(&sh.projekt_zu(&pfad));
     let o = beschreibungen::Objekt {
         akte: &akte,
         quelle: &quelle,
@@ -720,44 +892,17 @@ fn beschreibung(sh: &Arc<Shared>, v: &Value, wann: &str) -> Result<Value> {
         Some("geprueft") => {
             beschreibungen::als_geprueft(&dir, &o, version, wann)?;
         }
-        Some(tat) => {
-            beschreibungen::starte(sh, akte.clone(), quelle.clone(), tat, wann.to_owned())?
-        }
+        Some(tat) => beschreibungen::starte(
+            sh,
+            akte.clone(),
+            quelle.clone(),
+            dir.clone(),
+            tat,
+            wann.to_owned(),
+        )?,
     }
     let llm = !sh.cfg.llm.url.is_empty();
     beschreibungen::ansicht(&dir, &o, &sh.auftraege, llm)
-}
-
-/// Quellen für die Auswahl: hochgeladene Zips und Zips aus `[server] quellen_ordner`.
-fn quellen(sh: &Shared) -> Vec<Value> {
-    let up = sh.dir.join("quellen");
-    let mut zips = Vec::new();
-    find_zips(&up, 0, &mut zips);
-    let n_up = zips.len();
-    for d in &sh.cfg.server.quellen_ordner {
-        find_zips(Path::new(d), 0, &mut zips);
-    }
-    let mut out: Vec<Value> = zips
-        .iter()
-        .enumerate()
-        .map(|(i, p)| {
-            let meta = std::fs::metadata(p).ok();
-            let geaendert = meta
-                .as_ref()
-                .and_then(|m| m.modified().ok())
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map(|d| d.as_secs());
-            json!({
-                "pfad": std::fs::canonicalize(p).unwrap_or(p.clone()).display().to_string(),
-                "name": p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-                "bytes": meta.map(|m| m.len()).unwrap_or(0),
-                "geaendert": geaendert,
-                "hochgeladen": i < n_up,
-            })
-        })
-        .collect();
-    out.sort_by(|a, b| b["geaendert"].as_u64().cmp(&a["geaendert"].as_u64()));
-    out
 }
 
 /// Dateiname für einen Upload: nur Buchstaben, Ziffern, `-_.`; Endung `.zip`.
@@ -888,6 +1033,28 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
     let param = |k: &str| params.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone());
     let method = req.method().clone();
     let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
+    // Projekt der Anfrage: gewähltes Projekt der Oberfläche, bei einem Lauf seines
+    let projekt = match parts.as_slice() {
+        ["api", "jobs", id, ..] => sh
+            .with_job(id.parse().unwrap_or(0), |j| j.request.projekt.clone())
+            .unwrap_or_default(),
+        _ => param("projekt")
+            .or_else(|| kopf(&req, "X-Projekt"))
+            .unwrap_or_default(),
+    };
+    if !projekt.is_empty() && sh.projekte.finde(&projekt).is_none() && parts != ["api", "projekte"]
+    {
+        return respond_json(
+            req,
+            404,
+            &json!({"fehler": format!("Projekt {projekt} gibt es nicht"), "projekt_fehlt": true}),
+        );
+    }
+    if let ["api", "jobs", _, "chat", ..] = parts.as_slice()
+        && let Err(e) = sh.regeln_setzen(&projekt)
+    {
+        return respond_json(req, 400, &json!({"fehler": format!("{e:#}")}));
+    }
     match (&method, parts.as_slice()) {
         (Method::Get, [""]) => respond_text(req, 200, "text/html; charset=utf-8", INDEX.into()),
         (Method::Get, ["app.js"]) => respond_text(
@@ -912,7 +1079,19 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
             });
             respond_json(req, 200, &v)
         }
-        (Method::Get, ["api", "quellen"]) => respond_json(req, 200, &json!(quellen(sh))),
+        (Method::Get, ["api", "projekte"]) => match projekte_ansicht(sh) {
+            Ok(v) => respond_json(req, 200, &v),
+            Err(e) => respond_json(req, 500, &json!({"fehler": format!("{e:#}")})),
+        },
+        (Method::Post, ["api", "projekte", rest @ ..]) if rest.len() < 2 => {
+            let mut body = String::new();
+            req.as_reader().read_to_string(&mut body)?;
+            let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+            match projekt_aendern(sh, rest.first().copied().unwrap_or_default(), &v) {
+                Ok(id) => respond_json(req, 200, &json!({"id": id})),
+                Err(e) => respond_json(req, 400, &json!({"fehler": format!("{e:#}")})),
+            }
+        }
         (Method::Post, ["api", "quellen"]) => {
             let Some(name) = param("name").as_deref().and_then(upload_name) else {
                 return respond_json(req, 400, &json!({"fehler": "Nur .zip-Dateien"}));
@@ -939,10 +1118,40 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
             }
             let dir = sh.dir.join("quellen");
             std::fs::create_dir_all(&dir)?;
-            let p = dir.join(&name);
-            std::fs::write(&p, &body)?;
-            let pfad = std::fs::canonicalize(&p).unwrap_or(p).display().to_string();
-            respond_json(req, 201, &json!({"pfad": pfad, "name": name}))
+            let p = std::fs::canonicalize(&dir)?.join(&name);
+            let pfad = p.display().to_string();
+            // Ein Upload darf nie das Zip eines anderen Projekts überschreiben
+            let ersetzen = param("ersetzen").is_some();
+            let besitzer = sh.projekte.zu_quelle(&pfad);
+            if let Some(b) = &besitzer
+                && p.exists()
+                && !(ersetzen && b.id == projekt)
+            {
+                let f = format!(
+                    "Ein Zip mit diesem Namen gehört schon zum Projekt «{}». Für eine neue Fassung dort «Zip ersetzen» nehmen.",
+                    b.name
+                );
+                return respond_json(req, 409, &json!({"fehler": f}));
+            }
+            // Erst daneben schreiben: ein abgebrochener Upload zerstört kein Zip
+            let tmp = dir.join(format!("{name}.neu"));
+            std::fs::write(&tmp, &body)?;
+            std::fs::rename(&tmp, &p)?;
+            let r = if ersetzen {
+                projekt_aendern(sh, &projekt, &json!({"quelle": pfad}))
+            } else if let Some(b) = besitzer {
+                Ok(b.id)
+            } else {
+                projekt_aendern(sh, "", &json!({"quelle": pfad}))
+            };
+            match r {
+                Ok(id) => respond_json(
+                    req,
+                    201,
+                    &json!({"pfad": pfad, "name": name, "projekt": id}),
+                ),
+                Err(e) => respond_json(req, 400, &json!({"fehler": format!("{e:#}")})),
+            }
         }
         (Method::Get, ["api", "quellen", "inhalt"]) => {
             match quell_info(sh, param("quelle").unwrap_or_default().trim()) {
@@ -1058,8 +1267,11 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
         }
         // Nachliefer-Liste (U9, U16)
         (Method::Get, ["api", "nachlieferung"]) => {
-            chat::nachtragen(sh);
-            let dir = PathBuf::from(&sh.cfg.rules.dir);
+            if let Err(e) = sh.regeln_setzen(&projekt) {
+                return respond_json(req, 400, &json!({"fehler": format!("{e:#}")}));
+            }
+            chat::nachtragen(sh, &projekt);
+            let dir = sh.ordner(&projekt);
             respond_json(
                 req,
                 200,
@@ -1067,7 +1279,7 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
             )
         }
         (Method::Get, ["api", "nachlieferung.md"]) => {
-            let dir = PathBuf::from(&sh.cfg.rules.dir);
+            let dir = sh.ordner(&projekt);
             respond_text(
                 req,
                 200,
@@ -1079,7 +1291,7 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
             let mut body = String::new();
             req.as_reader().read_to_string(&mut body)?;
             let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-            let dir = PathBuf::from(&sh.cfg.rules.dir);
+            let dir = sh.ordner(&projekt);
             let name = v["name"].as_str().unwrap_or_default();
             let wann = format!(
                 "{}, {}",
@@ -1104,14 +1316,12 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
             }
         }
         // Merklisten: was beim Durchsehen auffällt
-        (Method::Get, ["api", "merkliste"]) => {
-            match merkliste::load(&PathBuf::from(&sh.cfg.rules.dir)) {
-                Ok(l) => respond_json(req, 200, &json!(l)),
-                Err(e) => respond_json(req, 500, &json!({"fehler": format!("{e:#}")})),
-            }
-        }
+        (Method::Get, ["api", "merkliste"]) => match merkliste::load(&sh.ordner(&projekt)) {
+            Ok(l) => respond_json(req, 200, &json!(l)),
+            Err(e) => respond_json(req, 500, &json!({"fehler": format!("{e:#}")})),
+        },
         (Method::Get, ["api", "merkliste.md"]) => {
-            let l = merkliste::load(&PathBuf::from(&sh.cfg.rules.dir));
+            let l = merkliste::load(&sh.ordner(&projekt));
             match l.and_then(|l| merkliste::markdown(&l, param("liste").as_deref())) {
                 Ok(m) => respond_text(req, 200, "text/markdown; charset=utf-8", m.into_bytes()),
                 Err(e) => respond_json(req, 400, &json!({"fehler": format!("{e:#}")})),
@@ -1121,7 +1331,7 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
             let mut body = String::new();
             req.as_reader().read_to_string(&mut body)?;
             let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-            let dir = PathBuf::from(&sh.cfg.rules.dir);
+            let dir = sh.ordner(&projekt);
             let wann = format!(
                 "{}, {}",
                 chat::today(),
@@ -1302,6 +1512,7 @@ mod tests {
     fn req(kind: &str) -> JobRequest {
         JobRequest {
             kind: kind.into(),
+            projekt: String::new(),
             quelle: "x.zip".into(),
             nur: vec![],
             ohne: vec![],

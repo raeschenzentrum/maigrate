@@ -21,6 +21,8 @@ header { display: flex; align-items: center; gap: 28px; padding: 0 24px; height:
 nav { display: flex; gap: 4px; height: 100%; }
 nav button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font: inherit; padding: 0 12px; cursor: pointer; }
 nav button.on { color: var(--fg); border-color: var(--accent); }
+#proj { width: auto; min-width: 170px; max-width: 300px; font: inherit; font-weight: 600; padding: 6px 8px; }
+.pj td { vertical-align: top; } .pj td .link { text-align: left; } .pj-a { white-space: nowrap; } .pj-a .link { margin-left: 12px; }
 .conn { margin-left: auto; color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 6px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
 .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }

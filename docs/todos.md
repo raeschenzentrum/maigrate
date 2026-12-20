@@ -57,6 +57,11 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | F24 | Beschreibung anzeigen, erstellen und von Hand bearbeiten: in der Objektansicht der Lineage und auf der Objektseite eines Laufs. Das LLM arbeitet im Hintergrund, nur auf Klick, ein Objekt nach dem anderen | 8 | erledigt (2026-12-20) |
 | F25 | Beschreibung mit KI prüfen, mit oder ohne Änderung am Code: «stimmt noch» oder Vorschlag mit Abweichungen, alt und neu nebeneinander, übernehmen oder verwerfen. Von Hand geänderter Text wird nie ohne Bestätigung ersetzt | 8 | erledigt (2026-12-20) |
 | F26 | Beschreibungen für mehrere Objekte auf Kommando, z. B. alle Lader einer Datenbank. Immer mit Anzahl und Bestätigung | 8 | offen |
+| F27 | Projekte: je Quelle eigene Läufe, Regeln, Merklisten, Nachlieferung und Beschreibungen; Auswahl in der Kopfzeile, Übersicht zum Verwalten; ein neues Zip bekommt von selbst ein Projekt | 8 | erledigt (2026-12-20) |
+| F28 | Mehrere Zips je Projekt, zusammen gelesen. Offen: was gilt, wenn dasselbe Objekt in zwei Zips steht | 7 | offen |
+| F29 | Datenbank-Verbindung (MS SQL) als Quelle eines Projekts. Offen: wie der Zugang abgelegt wird | 7 | offen |
+| F30 | Git-Repository als Quelle eines Projekts. Offen: welcher Branch oder Stand gilt, wie der Zugang abgelegt wird | 7 | offen |
+| F31 | Präfix der Ziel-Datenbanken je Projekt. Heute gilt eines für alle: Zwei Projekte mit gleichen Datenbanknamen schreiben beim Einspielen in dieselben Datenbanken | 8 | offen |
 | F8 | Benutzerverwaltung: weitere Benutzer und Rollen (z. B. nur lesen), anlegen und löschen in der Oberfläche | 7 | offen |
 | F2 | HTTP-Service (`maigrate serve`, Crate `maigrate-server`): Läufe als Aufträge in einer Warteschlange, Fortschritt, Ergebnisse über eine JSON-API; volle Läufe nur mit Bestätigung | 7 | erledigt (2026-12-17) |
 | F4 | CLI mit `--server <url>` als zweitem Weg (Lauf am Dienst starten, Fortschritt in der Konsole) | 7 | offen |

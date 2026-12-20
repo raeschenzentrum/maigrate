@@ -19,6 +19,7 @@ use maigrate_core::beschreibung::{
     Abweichung, Akte, Erstellen, Pruefen, Summen, befund, eigene_abschnitte,
 };
 use maigrate_core::llm::LlmClient;
+use maigrate_core::rules::book;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -398,6 +399,7 @@ pub fn starte(
     sh: &Arc<crate::Shared>,
     akte: Akte,
     quelle: String,
+    dir: PathBuf,
     tat: &str,
     wann: String,
 ) -> Result<()> {
@@ -413,8 +415,9 @@ pub fn starte(
         bail!("Für dieses Objekt läuft schon ein Auftrag");
     }
     let (sh, tat) = (sh.clone(), tat.to_owned());
+    let regeln = book::active();
     std::thread::spawn(move || {
-        let dir = PathBuf::from(&sh.cfg.rules.dir);
+        book::fuer_thread(Some(regeln));
         let o = Objekt {
             akte: &akte,
             quelle: &quelle,

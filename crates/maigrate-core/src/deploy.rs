@@ -249,11 +249,13 @@ fn run_jobs(
     } else {
         let next = std::sync::atomic::AtomicUsize::new(0);
         let (tx, rx) = std::sync::mpsc::channel::<(usize, Result<JobResult>)>();
+        let regeln = crate::rules::book::active();
         std::thread::scope(|s| -> Result<()> {
             for mut e in forks.drain(..) {
                 let tx = tx.clone();
                 let next = &next;
                 s.spawn(move || {
+                    crate::rules::book::fuer_thread(Some(regeln));
                     loop {
                         let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                         if i >= jobs.len() {
