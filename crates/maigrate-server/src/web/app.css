@@ -416,3 +416,12 @@ table.inh tr.off td, table.inh td.off { opacity: .45; }
 .mkl td select[data-li] { margin-top: 4px; }
 .mktabs small { color: inherit; opacity: .75; }
 .mkli { display: flex; align-items: center; gap: 6px; margin-top: 4px; } .mkli select { margin: 0 !important; padding-top: 4px; padding-bottom: 4px; }
+/* Beladung (ETL) */
+.le.etl { stroke: var(--accent); opacity: .8; } .le.view { stroke: var(--teal); stroke-dasharray: 5 4; opacity: .8; }
+.lm.etl path { fill: var(--accent); } .lm.view path { fill: var(--teal); }
+.lp { cursor: pointer; } .lp .lt { fill: none; stroke: transparent; stroke-width: 14; } .lp:hover .le, .lp.on .le { opacity: 1; stroke-width: 6 !important; }
+.pl rect { stroke-width: 1; } .pl text { font-size: 10px; font-weight: 600; }
+.pl.etl rect { fill: var(--accent-soft); stroke: var(--accent); } .pl.etl text { fill: var(--accent); }
+.pl.view rect { fill: var(--teal-soft); stroke: var(--teal); } .pl.view text { fill: var(--teal); }
+.pl.ohne rect { fill: var(--warn-soft); stroke: var(--warn); } .pl.ohne text, .l2.lw { fill: var(--warn); } .l2.lw { font-weight: 600; }
+.pill.etl { background: var(--accent-soft); color: var(--accent); }

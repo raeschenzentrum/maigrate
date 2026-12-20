@@ -22,6 +22,9 @@ const TEXT = {
       open: "Lineage der Auswahl ansehen →", run: "Lineage der Quelle", obj: "Lineage dieses Objekts", change: "Auswahl ändern", all: "alles", dbs: "Datenbanken", lade: "Lineage wird gelesen …",
       search: "Objekt suchen …", none: "Nichts gefunden.", outside: "auch Objekte ausserhalb der Auswahl", outn: "{n} Verweise führen aus der Auswahl hinaus (nicht gewählt oder fehlt im Zip).", calls: "Procedure-Aufrufe",
       depth: "Stufen", alle: "alle", more: "+{n} weitere", pre: "Woher", post: "Wohin", focus: "Objekt", empty: "In der Auswahl gibt es keine Verweise von oder zu diesem Objekt.", leer: "Zur Auswahl gehören keine Objekte.",
+      v_etl: "Beladung (ETL)", v_alle: "Alle Verweise", etl: "ETL", ebeladen: "geladen durch Procedure, Skript oder SSIS", eview: "nur gelesen durch View", ohne: "ohne Beladung", ohneT: "Kein Objekt im Zip schreibt in diese Tabelle.",
+      etlhelp: "Dicke Pfeile sind ETL: so viele Procedures (P), Skripte (S) oder SSIS-Schritte laden Daten von einer Datenbank in die andere, auch über Views dazwischen. Ein Klick auf einen Pfeil zeigt sie. Ein Klick auf eine Datenbank zeigt ihre Objekte.",
+      bel: "{a} von {n} Tabellen beladen", belalle: "alle {n} Tabellen beladen", durch: "Beladen durch", steuer: "Steuer-Datenbanken zeigen ({l})", korr: "Korrektur-Skripte zeigen ({n})", korrT: "Skripte, die nur Tabellen ändern, die schon eine Procedure oder SSIS lädt, oder die in Tabellen schreiben, die im Zip fehlen.", pfeil: "ETL von {a} nach {b}", pfeilv: "Views in {b}, die {a} lesen", lq: "liest", lz: "lädt", lv: "über Views", lin: "liegt in",
       e: { liest: "liest", schreibt: "schreibt", ruft: "ruft auf", function: "nutzt Function" }, fehlt: "fehlt im Zip", aussen: "ausserhalb der Auswahl", dyn: "Dieses Objekt enthält dynamisches SQL. Verweise darin erkennt mAIgrate nicht.",
       code: "MS-SQL-Code", nocode: "Kein Code: das Objekt fehlt im Zip.", c_in: "gelesen oder aufgerufen", c_out: "geschrieben", n_in: "Vorgänger", n_out: "Nachfolger", dbclick: "Ein Klick auf eine Datenbank zeigt ihre Objekte. Die Zahl am Pfeil zählt die Verweise.", back: "← alle Datenbanken" },
     nl_t: "Nachlieferung: fehlende Objekte aus dem Altsystem",
@@ -161,6 +164,9 @@ const TEXT = {
       open: "Show lineage of the selection →", run: "Source lineage", obj: "Lineage of this object", change: "Change selection", all: "everything", dbs: "Databases", lade: "Reading lineage …",
       search: "Find object …", none: "Nothing found.", outside: "also objects outside the selection", outn: "{n} references leave the selection (not selected or missing in the zip).", calls: "Procedure calls",
       depth: "Levels", alle: "all", more: "+{n} more", pre: "From", post: "To", focus: "Object", empty: "Within the selection nothing refers to or from this object.", leer: "The selection contains no objects.",
+      v_etl: "Loads (ETL)", v_alle: "All references", etl: "ETL", ebeladen: "loaded by procedure, script or SSIS", eview: "only read by a view", ohne: "not loaded", ohneT: "No object in the zip writes to this table.",
+      etlhelp: "Thick arrows are ETL: that many procedures (P), scripts (S) or SSIS steps load data from one database into the other, also through views in between. Click an arrow to see them. Click a database to see its objects.",
+      bel: "{a} of {n} tables loaded", belalle: "all {n} tables loaded", durch: "Loaded by", steuer: "show control databases ({l})", korr: "show correction scripts ({n})", korrT: "Scripts that only change tables already loaded by a procedure or SSIS, or that write to tables missing in the zip.", pfeil: "ETL from {a} to {b}", pfeilv: "Views in {b} reading {a}", lq: "reads", lz: "loads", lv: "through views", lin: "lives in",
       e: { liest: "reads", schreibt: "writes", ruft: "calls", function: "uses function" }, fehlt: "missing in the zip", aussen: "outside the selection", dyn: "This object contains dynamic SQL. References inside it are not detected.",
       code: "MS SQL code", nocode: "No code: the object is missing in the zip.", c_in: "read or called", c_out: "written", n_in: "Predecessors", n_out: "Successors", dbclick: "Click a database to see its objects. The number on an arrow counts the references.", back: "← all databases" },
     nl_t: "Delivery: objects missing from the export",
@@ -1149,7 +1155,7 @@ async function objChatSenden(r, text) {
 
 // ---------------------------------------------------------------- Lineage der Quelle
 // Zwei Stufen: Datenbanken der Auswahl, dann ein Objekt mit Vorgängern und Nachfolgern.
-const lin = { quelle: "", dbs: [], arten: [], focus: null, db: null, aussen: false, ruft: true, tiefe: 2, offen: new Set(), g: null, seite: "quelle", lauf: null };
+const lin = { quelle: "", dbs: [], arten: [], focus: null, db: null, aussen: false, ruft: true, ansicht: "etl", steuer: false, korr: false, pfeil: null, tiefe: 2, offen: new Set(), g: null, seite: "quelle", lauf: null };
 // `seite`: quelle oder ziel; `lauf`: Ziel-Code aus diesem Lauf statt nach den heutigen Regeln
 function linSetzen(quelle, dbs, arten, focus, seite, lauf) {
   Object.assign(lin, { quelle, dbs: dbs || [], arten: arten || [], focus: focus || null, db: null, offen: new Set(), seite: seite || "quelle", lauf: lauf || null });
@@ -1204,6 +1210,79 @@ const linShow = (i) => lin.aussen || linIn(lin.g.k[i]);
 const linEdge = (e) => (lin.ruft || e[2] !== "ruft") && linShow(e[0]) && linShow(e[1]) && (linIn(lin.g.k[e[0]]) || linIn(lin.g.k[e[1]]));
 const linVoll = (k) => (k.art === "Skript" || k.art === "Paket" ? k.name : `${k.db}.${k.name}`);
 
+// Beladung: welches Objekt lädt welche Tabellen, und woher. Views und andere Objekte zwischen
+// Tabelle und Lader zählen als Weg, nicht als Quelle.
+const LADER = new Set(["Procedure", "Skript", "Paket", "Trigger"]);
+function linEtl(g) {
+  if (g.etl) return g.etl;
+  const lader = new Map(), durch = new Map(), weg = new Set();
+  const quellen = (i) => {
+    const q = new Map(), seen = new Set([i]), todo = g.rein[i].filter((e) => e[2] === "liest" || e[2] === "function").map((e) => [e[0], []]);
+    while (todo.length) {
+      const [j, via] = todo.pop();
+      if (seen.has(j)) continue;
+      seen.add(j);
+      const k = g.k[j];
+      if (k.art === "Sequence") continue;
+      if (k.art === "Tabelle" || k.fehlt) { if (!(k.fehlt && k.art === "Function")) q.set(j, via); continue; }
+      for (const e of g.rein[j]) if (e[2] === "liest" || e[2] === "function") todo.push([e[0], [j, ...via]]);
+    }
+    return q;
+  };
+  g.k.forEach((k, i) => {
+    if (!LADER.has(k.art) || k.fehlt) return;
+    const ziele = [...new Set(g.raus[i].filter((e) => e[2] === "schreibt").map((e) => e[1]))];
+    if (!ziele.length) return;
+    const q = quellen(i);
+    lader.set(i, { ziele, q });
+    ziele.forEach((z) => { if (!durch.has(z)) durch.set(z, []); durch.get(z).push(i); });
+    q.forEach((via) => via.forEach((v) => weg.add(v)));
+  });
+  // Korrektur: ein Skript schreibt in eine Tabelle, die schon anders geladen wird oder im Zip fehlt
+  const korr = (i, z) => g.k[i].art === "Skript" && (g.k[z].fehlt || durch.get(z).some((j) => g.k[j].art !== "Skript"));
+  const nKorr = [...lader].filter(([i, o]) => o.ziele.every((z) => korr(i, z))).length;
+  // Steuer-Datenbanken (Konstanten, Ladedatum): selbst nicht beladen, aber in fast allen Ladungen gelesen
+  const von = new Map(), nach = new Set();
+  lader.forEach(({ ziele, q }, i) => q.forEach((_, j) => ziele.forEach((z) => {
+    const a = g.k[j].db, b = g.k[z].db;
+    if (a === b || korr(i, z)) return;
+    nach.add(b); von.set(a, (von.get(a) || new Set()).add(b));
+  })));
+  const steuer = [...von].filter(([a, z]) => !nach.has(a) && z.size > 3).filter(([, z]) => z.size >= nach.size / 3).map(([a]) => a).sort(natCmp);
+  return (g.etl = { lader, durch, weg, korr, nKorr, steuer: new Set(steuer), quellen });
+}
+const linDb = (k) => !lin.dbs.length || lin.dbs.includes(k.qdb);
+// Tabelle aus dem Zip, in die nichts schreibt
+const linOhne = (i) => { const k = lin.g.k[i]; return k.art === "Tabelle" && !k.fehlt && !linEtl(lin.g).durch.has(i); };
+
+// Pfeile der Beladung zwischen Datenbanken: je Paar die Lader, sonst Views, die niemand weiterlädt
+function linEtlPfeile() {
+  const g = lin.g, x = linEtl(g), w = new Map();
+  const zeig = (k) => linDb(k) || k.fehlt || lin.aussen;
+  const dazu = (a, b, typ, i, q, z) => {
+    if (a === b || (x.steuer.has(a) && !lin.steuer)) return;
+    const key = a + "|" + b, p = w.get(key) || w.set(key, { a, b, ruft: 0, etl: new Map(), view: new Map() }).get(key);
+    const m = p[typ], o = m.get(i) || m.set(i, { q: new Set(), z: new Set() }).get(i);
+    o.q.add(q); o.z.add(z);
+  };
+  x.lader.forEach(({ ziele, q }, i) => ziele.forEach((z) => {
+    if (!linDb(g.k[z]) || (!lin.korr && x.korr(i, z))) return;
+    q.forEach((_, j) => { if (zeig(g.k[j])) dazu(g.k[j].db, g.k[z].db, "etl", i, j, z); });
+  }));
+  g.k.forEach((k, i) => {
+    if (k.art !== "View" || k.fehlt || x.weg.has(i) || !linDb(k)) return;
+    x.quellen(i).forEach((_, j) => { if (zeig(g.k[j])) dazu(g.k[j].db, k.db, "view", i, j, i); });
+  });
+  const kurz = { Procedure: "P", Skript: "S", Paket: "SSIS", Trigger: "Tr" };
+  return [...w.values()].map((p) => {
+    p.daten = p.etl.size || p.view.size;
+    const n = {};
+    p.etl.forEach((_, i) => { const a = g.k[i].art; n[a] = (n[a] || 0) + 1; });
+    p.txt = p.etl.size ? "ETL " + Object.keys(kurz).filter((a) => n[a]).map((a) => `${n[a]} ${kurz[a]}`).join(" · ") : `${p.view.size} V`;
+    return p;
+  });
+}
+
 // Adresse der Lineage mit der heutigen Auswahl
 function linHash(focus, offen) {
   const p = new URLSearchParams({ lineage: "", quelle: lin.quelle });
@@ -1221,15 +1300,21 @@ function linDraw() {
   const t = T(), l = t.li, g = lin.g;
   history.replaceState(null, "", linHash(lin.focus, lin.db));
   const aus = g.e.filter((e) => linIn(g.k[e[0]]) !== linIn(g.k[e[1]])).length;
-  const f = lin.focus == null ? undefined : g.id.get(lin.focus);
-  $("#lin-body").innerHTML = `<div class="lin-bar"><span class="lin-find"><input type="text" id="lin-q" placeholder="${l.search}" autocomplete="off"><div id="lin-hits" hidden></div></span>
+  const f = lin.focus == null ? undefined : g.id.get(lin.focus), etl = f === undefined && lin.ansicht === "etl", st = [...linEtl(g).steuer];
+  $("#lin-body").innerHTML = `${f === undefined ? `<div class="modes">${["etl", "alle"].map((a) => `<button type="button" class="btn2 ${a === lin.ansicht ? "on" : ""}" data-ans="${a}">${l["v_" + a]}</button>`).join("")}</div>` : ""}
+    <div class="lin-bar"><span class="lin-find"><input type="text" id="lin-q" placeholder="${l.search}" autocomplete="off"><div id="lin-hits" hidden></div></span>
       <label><input type="checkbox" id="lin-aus" ${lin.aussen ? "checked" : ""}> ${l.outside}</label>
-      <label><input type="checkbox" id="lin-ruft" ${lin.ruft ? "checked" : ""}> ${l.calls}</label>
+      ${etl ? "" : `<label><input type="checkbox" id="lin-ruft" ${lin.ruft ? "checked" : ""}> ${l.calls}</label>`}
+      ${etl && linEtl(g).nKorr ? `<label title="${esc(l.korrT)}"><input type="checkbox" id="lin-korr" ${lin.korr ? "checked" : ""}> ${fmt(l.korr, { n: linEtl(g).nKorr })}</label>` : ""}
+      ${etl && st.length ? `<label><input type="checkbox" id="lin-st" ${lin.steuer ? "checked" : ""}> ${esc(fmt(l.steuer, { l: st.join(", ") }))}</label>` : ""}
       ${f !== undefined ? `<label>${l.depth} <select id="lin-t">${[1, 2, 3, 99].map((n) => `<option value="${n}" ${n === lin.tiefe ? "selected" : ""}>${n === 99 ? l.alle : n}</option>`).join("")}</select></label>` : ""}
-      <span class="lin-leg">${["liest", "schreibt", "ruft", "function"].map((k) => `<svg width="26" height="8"><path class="le ${k}" d="M1 4H25"/></svg> ${l.e[k]}`).join(" ")}</span></div>
+      <span class="lin-leg">${etl ? [["etl", l.ebeladen], ["view", l.eview]].map(([k, x]) => `<svg width="30" height="8"><path class="le ${k}" d="M1 4H29"/></svg> ${x}`).join(" ") : ["liest", "schreibt", "ruft", "function"].map((k) => `<svg width="26" height="8"><path class="le ${k}" d="M1 4H25"/></svg> ${l.e[k]}`).join(" ")}</span></div>
     ${aus && !lin.aussen ? `<div class="help">${fmt(l.outn, { n: aus })}</div>` : ""}<div id="lin-main"></div>`;
   $("#lin-aus").onchange = (e) => { lin.aussen = e.target.checked; linDraw(); };
-  $("#lin-ruft").onchange = (e) => { lin.ruft = e.target.checked; linDraw(); };
+  $$(".lin [data-ans]").forEach((b) => b.onclick = () => { lin.ansicht = b.dataset.ans; lin.pfeil = null; linDraw(); });
+  if ($("#lin-korr")) $("#lin-korr").onchange = (e) => { lin.korr = e.target.checked; linDraw(); };
+  if ($("#lin-st")) $("#lin-st").onchange = (e) => { lin.steuer = e.target.checked; linDraw(); };
+  if ($("#lin-ruft")) $("#lin-ruft").onchange = (e) => { lin.ruft = e.target.checked; linDraw(); };
   if ($("#lin-t")) $("#lin-t").onchange = (e) => { lin.tiefe = Number(e.target.value); lin.offen.clear(); linDraw(); };
   const q = $("#lin-q"), hits = $("#lin-hits");
   q.oninput = () => {
@@ -1246,7 +1331,7 @@ function linFokus(i) { lin.focus = lin.g.k[i].id; lin.offen = new Set(); linDraw
 
 // Pfeil zwischen zwei Kästen
 const linBogen = (x1, y1, x2, y2) => { const d = Math.max(28, Math.abs(x2 - x1) / 2); return `M${x1} ${y1}C${x1 + d} ${y1} ${x2 - d} ${y2} ${x2} ${y2}`; };
-const LIN_DEFS = `<defs>${["liest", "schreibt", "ruft", "function"].map((k) => `<marker id="pf-${k}" class="lm ${k}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L8 4L0 8z"/></marker>`).join("")}</defs>`;
+const LIN_DEFS = `<defs>${["liest", "schreibt", "ruft", "function", "etl", "view"].map((k) => `<marker id="pf-${k}" class="lm ${k}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L8 4L0 8z"/></marker>`).join("")}</defs>`;
 
 // Beim Zeigen auf einen Kasten nur seine Pfeile hervorheben
 function linHover(svg) {
@@ -1263,7 +1348,9 @@ function linDbs() {
   const db = (n) => dbs.get(n) || dbs.set(n, { n, arten: {}, aussen: true }).get(n);
   g.k.forEach((k) => { if (linIn(k)) { const d = db(k.db); d.aussen = false; d.arten[k.art] = (d.arten[k.art] || 0) + 1; } });
   if (!dbs.size) { main.innerHTML = `<p class="muted">${l.leer}</p>`; return; }
-  for (const e of g.e) {
+  const etl = lin.ansicht === "etl";
+  if (etl) linEtlPfeile().forEach((p) => { db(p.a); db(p.b); w.set(p.a + "|" + p.b, p); });
+  else for (const e of g.e) {
     const a = g.k[e[0]].db, b = g.k[e[1]].db;
     if (a === b || !linEdge(e)) continue;
     db(a); db(b);
@@ -1271,6 +1358,7 @@ function linDbs() {
     if (e[2] === "ruft") x.ruft++; else x.daten++;
   }
   const kanten = [...w.values()];
+  if (etl && !lin.steuer) linEtl(g).steuer.forEach((n) => { if (!kanten.some((k) => k.a === n || k.b === n)) dbs.delete(n); });
   // Reihenfolge: zuerst, wer am wenigsten aus den noch offenen Datenbanken bekommt
   const rest = new Set(dbs.keys()), ord = [];
   while (rest.size) {
@@ -1288,16 +1376,16 @@ function linDbs() {
   const spalten = [], punkte = new Map();
   const punkt = (id, x, h) => { const p = { id, x, h, vor: [], nach: [] }; punkte.set(id, p); (spalten[x] = spalten[x] || []).push(p); return p; };
   const ports = (n) => Math.max(kanten.filter((k) => k.b === n && ebene.get(k.a) < ebene.get(n)).length, kanten.filter((k) => k.a === n && ebene.get(k.b) > ebene.get(n)).length);
-  ord.forEach((n) => punkt(n, ebene.get(n), Math.max(50, 13 * ports(n) + 8)));
+  ord.forEach((n) => punkt(n, ebene.get(n), Math.max(etl ? 64 : 50, (etl ? 19 : 13) * ports(n) + 8)));
   for (const k of kanten) {
     const x1 = ebene.get(k.a), x2 = ebene.get(k.b);
     if (x1 >= x2) continue;
     k.weg = [punkte.get(k.a)];
-    for (let x = x1 + 1; x < x2; x++) k.weg.push(punkt(`${k.a}|${k.b}|${x}`, x, 4));
+    for (let x = x1 + 1; x < x2; x++) k.weg.push(punkt(`${k.a}|${k.b}|${x}`, x, etl ? 10 : 4));
     k.weg.push(punkte.get(k.b));
     k.weg.forEach((q, n) => { if (n) { k.weg[n - 1].nach.push(q); q.vor.push(k.weg[n - 1]); } });
   }
-  const B = Math.max(186, Math.min(300, 20 + 8.1 * Math.max(...ord.map((n) => n.length)))), GX = 58, GY = 16, hoch = (s) => s.reduce((q, p) => q + p.h + GY, -GY);
+  const B = Math.max(186, Math.min(300, 20 + 8.1 * Math.max(...ord.map((n) => n.length)))), GX = etl ? 112 : 58, GY = etl ? 34 : 16, hoch = (s) => s.reduce((q, p) => q + p.h + GY, -GY);
   const hoehe = Math.max(...spalten.map(hoch)) + 70;
   const stapeln = (s) => { let y = (hoehe - 20 - hoch(s)) / 2; for (const q of s) { q.y = y; q.m = y + q.h / 2; y += q.h + GY; } };
   spalten.forEach(stapeln);
@@ -1320,8 +1408,8 @@ function linDbs() {
   }
   const kurz = { Tabelle: "T", View: "V", Procedure: "P", Function: "F", Sequence: "Seq", Skript: "S", Paket: "SSIS" };
   const pfad = kanten.map((k) => {
-    const a = pos.get(k.a), b = pos.get(k.b), art = k.daten ? "liest" : "ruft", n = k.daten || k.ruft;
-    const sw = Math.min(4.5, 1 + Math.log2(n) / 2);
+    const a = pos.get(k.a), b = pos.get(k.b), art = etl ? (k.etl.size ? "etl" : "view") : k.daten ? "liest" : "ruft", n = k.daten || k.ruft;
+    const sw = etl ? (k.etl.size ? Math.min(6, 2 + Math.log2(n) / 2) : 1.6) : Math.min(4.5, 1 + Math.log2(n) / 2);
     let d, tx, ty;
     if (k.weg) {
       d = ""; let x = a.x + B, y = k.y1;
@@ -1339,28 +1427,58 @@ function linDbs() {
       d = `M${x1} ${a.y + a.h}C${x1} ${a.y + a.h + 46} ${x2} ${b.y + b.h + 46} ${x2} ${b.y + b.h + 1}`; tx = x2 + 18; ty = b.y + b.h + 16;
     }
     const tip = `${k.a} → ${k.b}: ${k.daten}${k.ruft ? ` (+ ${k.ruft} ${l.e.ruft})` : ""}`;
+    if (etl) {
+      const pb = 12 + 6.1 * k.txt.length, mitte = !k.weg, px0 = mitte ? tx - pb / 2 : tx - pb - 2, py = mitte ? ty - 4 : k.y2 - 8;
+      return `<g class="lp ${lin.pfeil === k.a + "|" + k.b ? "on" : ""}" data-a="${esc(k.a)}" data-b="${esc(k.b)}" data-p="${esc(k.a + "|" + k.b)}"><path class="lt" d="${d}"/><path class="le ${art}" style="stroke-width:${sw.toFixed(1)}" marker-end="url(#pf-${art})" d="${d}"/>
+        <g class="pl ${art}"><title>${esc(fmt(k.etl.size ? l.pfeil : l.pfeilv, k))}: ${esc(k.txt)}</title><rect x="${px0}" y="${py}" width="${pb}" height="16" rx="8"/><text x="${px0 + pb / 2}" y="${py + 11.5}" text-anchor="middle">${esc(k.txt)}</text></g></g>`;
+    }
     return `<g data-a="${esc(k.a)}" data-b="${esc(k.b)}"><path class="le ${art}" style="stroke-width:${sw.toFixed(1)}" marker-end="url(#pf-${art})" d="${d}"><title>${esc(tip)}</title></path><text class="lz" x="${tx}" y="${ty}" text-anchor="end">${n}</text></g>`;
   }).join("");
-  const da = new Set(g.k.filter((k) => !k.fehlt).map((k) => k.db));
+  const da = new Set(g.k.filter((k) => !k.fehlt).map((k) => k.db)), ladet = new Set(kanten.filter((k) => k.etl && k.etl.size).map((k) => k.b)), tab = new Map();
+  if (etl) g.k.forEach((k, i) => { if (k.art === "Tabelle" && !k.fehlt) { const x = tab.get(k.db) || tab.set(k.db, { n: 0, a: 0 }).get(k.db); x.n++; if (!linOhne(i)) x.a++; } });
   const box = ord.map((n) => {
     const d = dbs.get(n), p = pos.get(n), wo = da.has(n) ? l.aussen : l.fehlt, z = ARTEN.filter((a) => d.arten[a]).map((a) => `${d.arten[a]} ${kurz[a] || a}`).join(" · ");
+    // Eine Datenbank ohne ETL-Pfeil ist eine Quelle; dort ist «ohne Beladung» normal
+    const tb = etl && !d.aussen && tab.get(n), y = p.h / 2 - (tb ? 11 : 4), z3 = tb ? `<text x="9" y="${y + 33}" class="l2 ${ladet.has(n) && tb.a < tb.n ? "lw" : ""}">${esc(tb.a === tb.n && tb.n > 1 ? fmt(l.belalle, tb) : fmt(l.bel, tb))}</text>` : "";
     return `<g class="lb ${d.aussen ? "aus" : "da"} ${lin.db === n ? "on" : ""}" data-n="${esc(n)}"${mk({ name: n, art: "Datenbank", link: linHash(null, n) })} transform="translate(${p.x} ${p.y})"><title>${esc(n)}${d.aussen ? " · " + wo : ""}</title>
-      <rect width="${B}" height="${p.h}" rx="8"/><text x="9" y="${p.h / 2 - 4}" class="l1">${esc(n)}</text><text x="9" y="${p.h / 2 + 13}" class="l2">${esc(d.aussen ? wo : z)}</text></g>`;
+      <rect width="${B}" height="${p.h}" rx="8"/><text x="9" y="${y}" class="l1">${esc(n)}</text><text x="9" y="${y + 17}" class="l2">${esc(d.aussen ? wo : z)}</text>${z3}</g>`;
   }).join("");
-  main.innerHTML = `<div class="help">${l.dbclick} T = ${esc(t.art.Tabelle || "Tabelle")}, V = View, P = Procedure, S = ${esc(t.art.Skript || "Skript")}.</div>
+  main.innerHTML = `<div class="help">${etl ? l.etlhelp : l.dbclick} T = ${esc(t.art.Tabelle || "Tabelle")}, V = View, P = Procedure, S = ${esc(t.art.Skript || "Skript")}.</div>
     <div class="lin-scroll"><svg class="lg" viewBox="0 0 ${breite} ${hoehe}" style="width:100%;min-width:${Math.round(breite * 0.72)}px;max-width:${breite}px">${LIN_DEFS}${pfad}${box}</svg></div><div id="lin-liste"></div>`;
   const svg = main.querySelector("svg.lg");
   linHover(svg);
-  svg.querySelectorAll("[data-n]").forEach((b) => b.onclick = () => { lin.db = lin.db === b.dataset.n ? null : b.dataset.n; linDraw(); if (lin.db) $("#lin-liste").scrollIntoView({ block: "nearest" }); });
+  svg.querySelectorAll("[data-p]").forEach((b) => b.onclick = () => { lin.pfeil = lin.pfeil === b.dataset.p ? null : b.dataset.p; lin.db = null; linDraw(); if (lin.pfeil) $("#lin-liste").scrollIntoView({ block: "nearest" }); });
+  if (etl && lin.pfeil) linPfeil(kanten.find((k) => k.a + "|" + k.b === lin.pfeil));
+  svg.querySelectorAll("[data-n]").forEach((b) => b.onclick = () => { lin.db = lin.db === b.dataset.n ? null : b.dataset.n; lin.pfeil = null; linDraw(); if (lin.db) $("#lin-liste").scrollIntoView({ block: "nearest" }); });
   if (lin.db) linListe();
+}
+
+// Objekte hinter einem Pfeil der Beladung
+function linPfeil(p) {
+  if (!p) return;
+  const t = T(), l = t.li, g = lin.g, x = linEtl(g), e = p.etl.size > 0, m = e ? p.etl : p.view;
+  const namen = (s, voll) => { const v = [...s].map((i) => (voll ? linVoll(g.k[i]) : g.k[i].name)).sort(natCmp); return `<span title="${esc(v.join("\n"))}">${esc(v.slice(0, 3).join(", "))}${v.length > 3 ? ` <small class="muted">+${v.length - 3}</small>` : ""}</span>`; };
+  const r = [...m].sort((a, b) => ARTEN.indexOf(g.k[a[0]].art) - ARTEN.indexOf(g.k[b[0]].art) || natCmp(g.k[a[0]].name, g.k[b[0]].name));
+  $("#lin-liste").innerHTML = `<div class="crumb"><b>${esc(fmt(e ? l.pfeil : l.pfeilv, p))}</b> (${r.length})</div><div class="scroll"><table><thead><tr><th>${t.col.kind}</th><th>${t.col.name}</th><th>${l.lin}</th><th>${l.lq}</th>${e ? `<th>${l.lv}</th><th>${l.lz}</th>` : ""}</tr></thead>
+    <tbody>${r.map(([i, o]) => { const k = g.k[i], via = new Set(); if (e) o.q.forEach((q) => x.lader.get(i).q.get(q).forEach((v) => via.add(v)));
+      return `<tr class="click" data-i="${i}"${mk(mkKnoten(k))}><td>${esc(t.art[k.art] || k.art)}</td><td>${esc(k.name)}</td><td>${esc(k.db)}</td><td>${namen(o.q)}</td>${e ? `<td>${namen(via)}</td><td>${namen(o.z)}</td>` : ""}</tr>`; }).join("")}</tbody></table></div>`;
+  $$("#lin-liste [data-i]").forEach((b) => b.onclick = () => linFokus(Number(b.dataset.i)));
+}
+
+// Wer eine Tabelle lädt, als Text
+function linDurch(i, max) {
+  const l = T().li, g = lin.g, d = linEtl(g).durch.get(i);
+  if (linOhne(i)) return `<span class="pill warn" title="${esc(l.ohneT)}">${l.ohne}</span>`;
+  if (!d) return "";
+  return `<span title="${esc(d.map((j) => linVoll(g.k[j])).join("\n"))}">${esc(d.slice(0, max).map((j) => g.k[j].name).join(", "))}${d.length > max ? ` <small class="muted">+${d.length - max}</small>` : ""}</span>`;
 }
 
 function linListe() {
   const t = T(), l = t.li, g = lin.g;
   const r = g.k.map((k, i) => ({ k, i, a: g.rein[i].filter(linEdge).length, b: g.raus[i].filter(linEdge).length })).filter(({ k, i }) => k.db === lin.db && linShow(i))
     .sort((x, y) => ARTEN.indexOf(x.k.art) - ARTEN.indexOf(y.k.art) || natCmp(x.k.name, y.k.name));
-  $("#lin-liste").innerHTML = `<div class="crumb"><b>${esc(lin.db)}</b> (${r.length})</div><div class="scroll"><table><thead><tr><th>${t.col.kind}</th><th>${t.col.name}</th><th class="num">${l.n_in}</th><th class="num">${l.n_out}</th></tr></thead>
-    <tbody>${r.map(({ k, i, a, b }) => `<tr class="click" data-i="${i}"${mk(mkKnoten(k))}><td>${esc(t.art[k.art] || k.art)}</td><td>${esc(k.name)}${k.fehlt ? ` <span class="pill warn">${l.fehlt}</span>` : ""}</td><td class="num">${a || "·"}</td><td class="num">${b || "·"}</td></tr>`).join("")}</tbody></table></div>`;
+  $("#lin-liste").innerHTML = `<div class="crumb"><b>${esc(lin.db)}</b> (${r.length})</div><div class="scroll"><table><thead><tr><th>${t.col.kind}</th><th>${t.col.name}</th><th>${l.durch}</th><th class="num">${l.n_in}</th><th class="num">${l.n_out}</th></tr></thead>
+    <tbody>${r.map(({ k, i, a, b }) => `<tr class="click" data-i="${i}"${mk(mkKnoten(k))}><td>${esc(t.art[k.art] || k.art)}</td><td>${esc(k.name)}${k.fehlt ? ` <span class="pill warn">${l.fehlt}</span>` : ""}${linEtl(g).lader.has(i) ? ` <span class="pill etl">${l.etl}</span>` : ""}</td><td>${linDurch(i, 2)}</td><td class="num">${a || "·"}</td><td class="num">${b || "·"}</td></tr>`).join("")}</tbody></table></div>`;
   $$("#lin-liste [data-i]").forEach((x) => x.onclick = () => linFokus(Number(x.dataset.i)));
 }
 
@@ -1411,12 +1529,12 @@ function linObjekt(f) {
   const box = [...pos.entries()].map(([key, p]) => {
     const k = g.k[p.i], aus = !linIn(k);
     return `<g class="lb a-${esc(k.art.replace(/\W/g, "_"))} ${aus ? "aus" : "da"} ${p.i === f ? "on" : ""}" data-n="${key}" data-i="${p.i}"${mk(mkKnoten(k))} transform="translate(${p.x} ${p.y})"><title>${esc(linVoll(k))} · ${esc(t.art[k.art] || k.art)}${k.fehlt ? " · " + l.fehlt : aus ? " · " + l.aussen : ""}</title>
-      <rect width="${B}" height="${H}" rx="6"/><rect class="lk" width="4" height="${H}"/><text x="11" y="17" class="l1">${esc(cut(k.name, 37))}</text><text x="11" y="32" class="l2">${esc(cut(`${k.fehlt ? l.fehlt : t.art[k.art] || k.art} · ${k.db}`, 48))}</text></g>`;
+      <rect width="${B}" height="${H}" rx="6"/><rect class="lk" width="4" height="${H}"/><text x="11" y="17" class="l1">${esc(cut(k.name, linEtl(g).lader.has(p.i) ? 31 : linOhne(p.i) ? 25 : 37))}</text><text x="11" y="32" class="l2">${esc(cut(`${k.fehlt ? l.fehlt : t.art[k.art] || k.art} · ${k.db}`, 48))}</text>${linEtl(g).lader.has(p.i) ? `<g class="pl etl"><rect x="${B - 38}" y="4" width="32" height="15" rx="7.5"/><text x="${B - 22}" y="15" text-anchor="middle">${l.etl}</text></g>` : linOhne(p.i) ? `<g class="pl ohne"><title>${esc(l.ohneT)}</title><rect x="${B - 88}" y="4" width="82" height="15" rx="7.5"/><text x="${B - 47}" y="15" text-anchor="middle">${l.ohne}</text></g>` : ""}</g>`;
   }).join("");
   const kopf = spalten.map((c) => `<text class="lh" x="${8 + c.x * (B + GX)}" y="14">${c.seite === "f" ? l.focus : `${c.seite === "v" ? l.pre : l.post} ${Number(c.key.slice(1)) + 1} (${c.s.length})`}</text>`).join("");
   const k = g.k[f];
   main.innerHTML = `<button type="button" class="link" id="lin-back">${l.back}</button>
-    <h3${mk(mkKnoten(k))}>${esc(t.art[k.art] || k.art)} ${esc(linVoll(k))}</h3>${k.dynamisch ? `<p class="box-warn">${l.dyn}</p>` : ""}${k.art === "Paket" && lin.seite === "ziel" ? `<p class="box-warn">${l.paketz}</p>` : ""}${k.todo ? `<p class="box-warn">${l.todo}</p>` : ""}${vor.length || nach.length ? "" : `<p class="muted">${l.empty}</p>`}
+    <h3${mk(mkKnoten(k))}>${esc(t.art[k.art] || k.art)} ${esc(linVoll(k))}${linEtl(g).lader.has(f) ? ` <span class="pill etl">${l.etl}</span>` : ""}</h3>${k.art === "Tabelle" && !k.fehlt ? `<p class="help">${l.durch}: ${linDurch(f, 5)}</p>` : ""}${k.dynamisch ? `<p class="box-warn">${l.dyn}</p>` : ""}${k.art === "Paket" && lin.seite === "ziel" ? `<p class="box-warn">${l.paketz}</p>` : ""}${k.todo ? `<p class="box-warn">${l.todo}</p>` : ""}${vor.length || nach.length ? "" : `<p class="muted">${l.empty}</p>`}
     <div class="lin-scroll" id="lin-sc"><svg class="lg" width="${breite}" height="${hoehe}">${LIN_DEFS}${kopf}${pfad.join("")}${box}
       ${mehr.map((m) => `<g class="lm-more" data-mehr="${m.key}" transform="translate(${m.x} ${m.y})"><rect width="${B}" height="${H - 8}" rx="6"/><text x="11" y="20">${fmt(l.more, { n: m.n })}</text></g>`).join("")}</svg></div>
     <h3>${lin.seite === "ziel" && k.art !== "Paket" ? l.codez : l.code}</h3><div class="help"><span class="leg"><i class="c-gelb"></i>${l.c_in} <i class="c-gruen"></i>${l.c_out}</span></div><div class="dcode" id="lin-code"${mk(Object.assign(mkKnoten(k), { seite: lin.seite === "ziel" ? "Teradata" : "MS SQL" }))}><p class="muted">…</p></div>`;
