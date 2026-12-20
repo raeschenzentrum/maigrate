@@ -46,6 +46,18 @@ pub const BUILTIN: &[(&str, &str)] = &[
         "prompts/review.txt",
         include_str!("../../rules/prompts/review.txt"),
     ),
+    (
+        "prompts/beschreibung_system.txt",
+        include_str!("../../rules/prompts/beschreibung_system.txt"),
+    ),
+    (
+        "prompts/beschreibung_erstellen.txt",
+        include_str!("../../rules/prompts/beschreibung_erstellen.txt"),
+    ),
+    (
+        "prompts/beschreibung_pruefen.txt",
+        include_str!("../../rules/prompts/beschreibung_pruefen.txt"),
+    ),
 ];
 
 fn builtin(name: &str) -> &'static str {
@@ -214,6 +226,10 @@ pub struct Prompts {
     pub proc_repair: String,
     /// Fachliche Prüfung einer LLM-Fassung gegen die Quelle (U14).
     pub review: String,
+    /// Beschreibung je Objekt (F22): Rolle, erstellen, prüfen.
+    pub beschreibung_system: String,
+    pub beschreibung_erstellen: String,
+    pub beschreibung_pruefen: String,
 }
 
 /// Das geladene Regelwerk.
@@ -281,6 +297,9 @@ impl RuleBook {
             proc_translate: prompt("prompts/proc_translate.txt", &mut used)?,
             proc_repair: prompt("prompts/proc_repair.txt", &mut used)?,
             review: prompt("prompts/review.txt", &mut used)?,
+            beschreibung_system: prompt("prompts/beschreibung_system.txt", &mut used)?,
+            beschreibung_erstellen: prompt("prompts/beschreibung_erstellen.txt", &mut used)?,
+            beschreibung_pruefen: prompt("prompts/beschreibung_pruefen.txt", &mut used)?,
         };
         let source = match (dir, used.is_empty()) {
             (Some(d), false) => format!("{} ({}), Rest eingebaut", d.display(), used.join(", ")),

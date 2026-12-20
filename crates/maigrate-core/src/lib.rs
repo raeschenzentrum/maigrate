@@ -4,6 +4,8 @@
 //! und regelbasiert nach Teradata übersetzen.
 //! Stufe 2: Ziel-SQL über den Teradata-MCP-Server prüfen und einspielen.
 
+pub mod aufgabe;
+pub mod beschreibung;
 pub mod config;
 pub mod deploy;
 pub mod deploy_proc;

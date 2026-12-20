@@ -32,6 +32,8 @@ pub struct Teil {
     /// Datenbank der Verbindung; ohne bekannte Datenbank `(Verbindung NAME)`.
     pub db: String,
     pub sql: String,
+    /// `refId` des Tasks, für die Reihenfolge.
+    task: String,
 }
 
 /// Ein Ladeschritt: ein Container des Pakets mit seinen Tasks, ohne Container der Task selbst.
@@ -43,6 +45,8 @@ pub struct Schritt {
     pub teile: Vec<Teil>,
     /// SQL entsteht erst beim Lauf (Ausdruck), Verweise können fehlen.
     pub dynamisch: bool,
+    /// Das Paket legt die Reihenfolge der Tasks fest.
+    pub geordnet: bool,
 }
 
 /// Attribut ohne Rücksicht auf den Namespace (`DTS:ObjectName`, `SQLTask:Connection`).
@@ -226,6 +230,7 @@ fn komponente(k: Node, v: &Verbindungen, s: &mut Schritt) {
         name,
         db,
         sql,
+        task: String::new(),
     });
 }
 
@@ -255,8 +260,38 @@ fn befehl(task: Node, d: Node, v: &Verbindungen, s: &mut Schritt) {
                 .to_owned(),
             db: db_zu(v, attr(d, "Connection"), None),
             sql,
+            task: String::new(),
         });
     }
+}
+
+/// Rang jedes Tasks nach den Verknüpfungen im Paket (`PrecedenceConstraint`): ein Task kommt
+/// nach allen, auf die er wartet. Tasks mit gleichem Rang laufen nebeneinander.
+fn reihenfolge(d: &Document) -> HashMap<String, usize> {
+    let kanten: Vec<(&str, &str)> = d
+        .descendants()
+        .filter(|n| n.has_tag_name_lokal("PrecedenceConstraint"))
+        .filter_map(|n| Some((attr(n, "From")?, attr(n, "To")?)))
+        .collect();
+    let mut rang: HashMap<String, usize> = kanten
+        .iter()
+        .flat_map(|(a, b)| [(a.to_string(), 0), (b.to_string(), 0)])
+        .collect();
+    // Längster Weg; bei einem Kreis hört die Schleife trotzdem auf
+    for _ in 0..rang.len() {
+        let mut neu = false;
+        for (a, b) in &kanten {
+            let r = rang[*a] + 1;
+            if rang[*b] < r {
+                rang.insert(b.to_string(), r);
+                neu = true;
+            }
+        }
+        if !neu {
+            break;
+        }
+    }
+    rang
 }
 
 /// Ladeschritte aller Pakete. Nicht lesbare Dateien fallen weg.
@@ -319,10 +354,12 @@ pub fn schritte(dateien: &[SourceFile]) -> Vec<Schritt> {
                         name,
                         teile: Vec::new(),
                         dynamisch: false,
+                        geordnet: true,
                     });
                     out.len() - 1
                 }
             };
+            let bisher = out[i].teile.len();
             if let Some(x) = sql {
                 befehl(task, x, &v, &mut out[i]);
             }
@@ -333,6 +370,21 @@ pub fn schritte(dateien: &[SourceFile]) -> Vec<Schritt> {
             {
                 komponente(k, &v, &mut out[i]);
             }
+            let neu = &mut out[i].teile[bisher..];
+            // Im Datenfluss zuerst lesen, dann schreiben
+            neu.sort_by_key(|t| t.rolle == Rolle::Ziel);
+            for t in neu {
+                t.task = eigenschaft(task, "refId").unwrap_or_default().to_owned();
+            }
+        }
+        let rang = reihenfolge(d);
+        for s in &mut out[anfang..] {
+            let mehrere = s.teile.iter().any(|t| t.task != s.teile[0].task);
+            s.geordnet = !mehrere || s.teile.iter().all(|t| rang.contains_key(&t.task));
+            if s.geordnet {
+                s.teile
+                    .sort_by_key(|t| rang.get(&t.task).copied().unwrap_or(0));
+            }
         }
     }
     out.retain(|s| !s.teile.is_empty() || s.dynamisch);
@@ -342,6 +394,11 @@ pub fn schritte(dateien: &[SourceFile]) -> Vec<Schritt> {
 /// Lesbare Form eines Schritts für die Anzeige.
 pub fn text(s: &Schritt) -> String {
     let mut t = format!("-- SSIS-Paket {}\n", s.datei);
+    if !s.geordnet {
+        t.push_str("-- Das Paket legt die Reihenfolge dieser Tasks nicht fest\n");
+    } else if s.teile.len() > 1 {
+        t.push_str("-- In der Reihenfolge, in der das Paket sie ausführt\n");
+    }
     for x in &s.teile {
         let r = match x.rolle {
             Rolle::Quelle => "Datenfluss, Quelle",
@@ -379,12 +436,13 @@ pub(crate) mod tests {
 <DTS:ConnectionManagers><DTS:ConnectionManager DTS:ObjectName="Ziel" DTS:DTSID="{B2}"><DTS:ObjectData><DTS:ConnectionManager DTS:ConnectionString="Server=x;Database=dwh"/></DTS:ObjectData></DTS:ConnectionManager></DTS:ConnectionManagers>
 <DTS:Executables>
  <DTS:Executable DTS:ObjectName="Kunde"><DTS:Executables>
-  <DTS:Executable DTS:ObjectName="Fluss"><DTS:ObjectData><pipeline><components>
+  <DTS:Executable DTS:refId="P\K\F" DTS:ObjectName="Fluss"><DTS:ObjectData><pipeline><components>
    <component name="q"><properties><property name="SqlCommand">EXEC dbo.HOLE_KUNDE ?</property><property name="AccessMode">2</property><property name="OpenRowset">[dbo].[ALT]</property></properties><connections><connection connectionManagerID="{A1}:external"/></connections><outputs><output/><output isErrorOut="true"/></outputs></component>
    <component name="z"><properties><property name="OpenRowset">[dbo].[KUNDE_STG]</property><property name="AccessMode">3</property></properties><connections><connection connectionManagerID="x" connectionManagerRefId="Package.ConnectionManagers[Ziel]"/></connections><inputs><input/></inputs><outputs><output isErrorOut="true"/></outputs></component>
   </components></pipeline></DTS:ObjectData></DTS:Executable>
-  <DTS:Executable DTS:ObjectName="Weiter"><DTS:ObjectData><SQLTask:SqlTaskData SQLTask:Connection="{B2}" SQLTask:SqlStatementSource="EXEC dbo.LADE_KUNDE;" xmlns:SQLTask="x"/></DTS:ObjectData></DTS:Executable>
- </DTS:Executables></DTS:Executable>
+  <DTS:Executable DTS:refId="P\K\W" DTS:ObjectName="Weiter"><DTS:ObjectData><SQLTask:SqlTaskData SQLTask:Connection="{B2}" SQLTask:SqlStatementSource="EXEC dbo.LADE_KUNDE;" xmlns:SQLTask="x"/></DTS:ObjectData></DTS:Executable>
+  <DTS:Executable DTS:refId="P\K\L" DTS:ObjectName="Leeren"><DTS:ObjectData><SQLTask:SqlTaskData SQLTask:Connection="{B2}" SQLTask:SqlStatementSource="DELETE FROM dbo.KUNDE_STG;" xmlns:SQLTask="x"/></DTS:ObjectData></DTS:Executable>
+ </DTS:Executables><DTS:PrecedenceConstraints><DTS:PrecedenceConstraint DTS:From="P\K\F" DTS:To="P\K\W"/><DTS:PrecedenceConstraint DTS:From="P\K\L" DTS:To="P\K\F"/></DTS:PrecedenceConstraints></DTS:Executable>
  <DTS:Executable DTS:ObjectName="Alt" DTS:Disabled="True"><DTS:ObjectData><SQLTask:SqlTaskData SQLTask:Connection="{B2}" SQLTask:SqlStatementSource="EXEC dbo.ALT;" xmlns:SQLTask="x"/></DTS:ObjectData></DTS:Executable>
  <DTS:Executable><DTS:Property DTS:Name="ObjectName">Einzeln</DTS:Property><DTS:ObjectData><SQLTask:SqlTaskData SQLTask:Connection="{C3}" SQLTask:SqlStatementSource="TRUNCATE TABLE dbo.T" xmlns:SQLTask="x"/></DTS:ObjectData></DTS:Executable>
 </DTS:Executables></DTS:Executable>"#,
@@ -405,6 +463,8 @@ pub(crate) mod tests {
         assert_eq!(
             t,
             [
+                // Steht in der Datei am Schluss, läuft aber zuerst
+                (Rolle::Befehl, "dwh", "DELETE FROM dbo.KUNDE_STG;"),
                 (Rolle::Quelle, "SRC", "EXEC dbo.HOLE_KUNDE ?"),
                 (Rolle::Ziel, "dwh", "INSERT INTO [dbo].[KUNDE_STG]"),
                 (Rolle::Befehl, "dwh", "EXEC dbo.LADE_KUNDE;"),

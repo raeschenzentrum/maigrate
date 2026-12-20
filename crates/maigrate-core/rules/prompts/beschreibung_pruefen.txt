@@ -1,0 +1,28 @@
+Zu diesem Objekt gibt es eine Beschreibung: {{art}} `{{name}}` in der Datenbank {{db}}. Prüfe, ob sie noch zum heutigen Code passt.
+
+Verweise, die mAIgrate sicher aus dem heutigen Code gelesen hat:
+
+{{verweise}}
+
+Definitionen der beteiligten Tabellen (gekürzt):
+{{tabellen}}
+
+Heutiger Code:
+```sql
+{{code}}
+```
+
+Beschreibung:
+<<<
+{{beschreibung}}
+>>>
+
+Geh die Beschreibung Satz für Satz durch und vergleiche mit dem Code. Melde nur Aussagen, die falsch sind, und Schritte, Filter oder Ausgänge, die im Code stehen und in der Beschreibung fehlen und wichtig sind. Kein Mangel sind: Stil, Reihenfolge, Kürze, weggelassene Kleinigkeiten und Aussagen, die als unsicher gekennzeichnet sind.
+
+Antworte mit genau diesem JSON-Objekt:
+{
+  "abweichungen": [
+    {"beschreibung": "was in der Beschreibung steht oder fehlt", "code": "was der Code wirklich macht, mit der Stelle wörtlich"}
+  ]
+}
+Stimmt alles, ist die Liste leer.

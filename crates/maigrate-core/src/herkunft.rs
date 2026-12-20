@@ -58,6 +58,10 @@ pub struct Herkunft {
     /// Code je Knoten, für die Anzeige.
     #[serde(skip)]
     pub code: HashMap<String, String>,
+    /// Quelle: Text aus der Datei mit den Kommentaren, für Views, Procedures, Functions usw.
+    /// `code` ist dort aus den Tokens gebaut und hat keine.
+    #[serde(skip)]
+    pub original: HashMap<String, String>,
 }
 
 /// Bekannte Objekte: `(DB, SCHEMA, NAME)` gross → Art.
@@ -581,6 +585,29 @@ fn skript_name(file: &str) -> String {
     file.rsplit('/').next().unwrap_or(file).to_owned()
 }
 
+/// Text zwischen den zwei `GO` um `zeile` (ab 1), ohne reine Trennlinien.
+fn batch_text(text: &str, zeile: usize) -> String {
+    let l: Vec<&str> = text.lines().collect();
+    let go = |x: &str| x.trim().trim_end_matches(';').eq_ignore_ascii_case("GO");
+    let hier = zeile.saturating_sub(1).min(l.len());
+    let von = l[..hier].iter().rposition(|x| go(x)).map_or(0, |i| i + 1);
+    let bis = l[hier..]
+        .iter()
+        .position(|x| go(x))
+        .map_or(l.len(), |i| hier + i);
+    l[von..bis]
+        .iter()
+        .filter(|x| {
+            let t = x.trim();
+            t.len() < 4 || !t.chars().all(|c| c == '-')
+        })
+        .map(|x| x.trim_end())
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_owned()
+}
+
 /// Lineage der Quelle. `files`: Dateien der Quelle, für den Text der Skripte; `pakete`:
 /// SSIS-Pakete und ihre Verbindungen.
 pub fn herkunft(tr: &Translation, files: &[SourceFile], pakete: &[SourceFile]) -> Herkunft {
@@ -620,6 +647,21 @@ pub fn herkunft(tr: &Translation, files: &[SourceFile], pakete: &[SourceFile]) -
             teile: vec![code.to_owned()],
             schritt: None,
         });
+    }
+    let mut original = HashMap::new();
+    let mut merke = |d: &str, s: &str, n: &str, l: &crate::model::Loc| {
+        if let Some(t) = text.get(l.file.as_str()) {
+            original.insert(id(d, s, n), batch_text(t, l.line as usize));
+        }
+    };
+    for x in &tr.views {
+        merke(&x.source_database, &x.source_schema, &x.source_name, &x.loc);
+    }
+    for x in &tr.procs {
+        merke(&x.source_database, &x.source_schema, &x.source_name, &x.loc);
+    }
+    for x in &tr.objects {
+        merke(&x.source_database, &x.source_schema, &x.source_name, &x.loc);
     }
     let dbs: HashMap<String, String> = objs
         .iter()
@@ -669,7 +711,9 @@ pub fn herkunft(tr: &Translation, files: &[SourceFile], pakete: &[SourceFile]) -
             schritt: Some(s),
         });
     }
-    baue(objs, schemas, None)
+    let mut h = baue(objs, schemas, None);
+    h.original = original;
+    h
 }
 
 /// Lineage des Ziels aus dem Teradata-Code. `code`: Fassungen, die statt der Übersetzung

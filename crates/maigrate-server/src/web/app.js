@@ -27,6 +27,12 @@ const TEXT = {
       bel: "{a} von {n} Tabellen beladen", belalle: "alle {n} Tabellen beladen", durch: "Beladen durch", steuer: "Steuer-Datenbanken zeigen ({l})", korr: "Korrektur-Skripte zeigen ({n})", korrT: "Skripte, die nur Tabellen ändern, die schon eine Procedure oder SSIS lädt, oder die in Tabellen schreiben, die im Zip fehlen.", pfeil: "ETL von {a} nach {b}", pfeilv: "Views in {b}, die {a} lesen", lq: "liest", lz: "lädt", lv: "über Views", lin: "liegt in",
       e: { liest: "liest", schreibt: "schreibt", ruft: "ruft auf", function: "nutzt Function" }, fehlt: "fehlt im Zip", aussen: "ausserhalb der Auswahl", dyn: "Dieses Objekt enthält dynamisches SQL. Verweise darin erkennt mAIgrate nicht.",
       code: "MS-SQL-Code", nocode: "Kein Code: das Objekt fehlt im Zip.", c_in: "gelesen oder aufgerufen", c_out: "geschrieben", n_in: "Vorgänger", n_out: "Nachfolger", dbclick: "Ein Klick auf eine Datenbank zeigt ihre Objekte. Die Zahl am Pfeil zählt die Verweise.", back: "← alle Datenbanken" },
+    bs: { t: "Beschreibung", neu: "Beschreibung erstellen", leer: "Für dieses Objekt gibt es noch keine Beschreibung. Das LLM liest den Code und die erkannten Verweise und erklärt sie.", pruefen: "Mit KI prüfen", schreiben: "Neu schreiben", edit: "Bearbeiten", ok: "Als geprüft markieren", save: "Speichern", cancel: "Abbrechen",
+      stand: { entwurf: "Entwurf", "geprüft": "geprüft", veraltet: "veraltet" }, schritt: { wartet: "wartet auf das LLM", schreibt: "LLM schreibt", "prüft": "LLM prüft gegen den Code", verbessert: "LLM verbessert den Text" }, weiter: "Du kannst weiterarbeiten, das Ergebnis wird gespeichert.",
+      code: "Der Code wurde seit der Beschreibung geändert.", verweise: "Die Verweise haben sich geändert: andere Ein- oder Ausgänge, Aufrufe oder Aufrufer.", quelle: "Die Beschreibung gehört zu einer anderen Quelle: {q}.",
+      fehlend: "Im Text nicht genannt: {n}", unbekannt: "Im Code nicht gefunden: {n}", kurz: "Der Code ist zu lang für das LLM. Es hat nur den Anfang gelesen.", kein: "Kein LLM eingerichtet. Du kannst selbst eine Beschreibung schreiben.",
+      stimmt: "Die KI hat keine Abweichung gefunden.", vt: "Vorschlag der KI", va: "Abweichungen zum Code", alt: "Heute gespeichert", neuT: "Vorschlag", nimm: "Übernehmen", weg: "Verwerfen", hand: "Der gespeicherte Text wurde von Hand geändert. Wirklich durch den Vorschlag ersetzen?", handV: "Der gespeicherte Text wurde von Hand geändert. Er wird nur ersetzt, wenn Du den Vorschlag übernimmst.",
+      von: "geschrieben von {m}", manuell: "von Hand geändert", selbst: "von Hand geschrieben", gep: "geprüft: {w}", ki: "KI-Prüfung ohne Abweichung: {w}", fmt: "**Titel** auf eigener Zeile, «- » für Listen, `Name` für Namen aus dem Code.", selbstNeu: "Selbst schreiben" },
     nl_t: "Nachlieferung: fehlende Objekte aus dem Altsystem",
     nl_help: "Hier stehen die Objekte, für die im Chat «Nachliefern» gewählt wurde. Die Reihenfolge ist die Priorität: mit den Pfeilen verschieben. Status und Notiz speichern sofort. Die Liste liegt bei den lokalen Regeln (nachlieferung.json), nicht im Repo.",
     nl_empty: "Die Liste ist leer. Einträge entstehen im Chat eines Laufs mit «Nachliefern».",
@@ -169,6 +175,12 @@ const TEXT = {
       bel: "{a} of {n} tables loaded", belalle: "all {n} tables loaded", durch: "Loaded by", steuer: "show control databases ({l})", korr: "show correction scripts ({n})", korrT: "Scripts that only change tables already loaded by a procedure or SSIS, or that write to tables missing in the zip.", pfeil: "ETL from {a} to {b}", pfeilv: "Views in {b} reading {a}", lq: "reads", lz: "loads", lv: "through views", lin: "lives in",
       e: { liest: "reads", schreibt: "writes", ruft: "calls", function: "uses function" }, fehlt: "missing in the zip", aussen: "outside the selection", dyn: "This object contains dynamic SQL. References inside it are not detected.",
       code: "MS SQL code", nocode: "No code: the object is missing in the zip.", c_in: "read or called", c_out: "written", n_in: "Predecessors", n_out: "Successors", dbclick: "Click a database to see its objects. The number on an arrow counts the references.", back: "← all databases" },
+    bs: { t: "Description", neu: "Create description", leer: "There is no description of this object yet. The LLM reads the code and the detected references and explains them (in German).", pruefen: "Check with AI", schreiben: "Write again", edit: "Edit", ok: "Mark as checked", save: "Save", cancel: "Cancel",
+      stand: { entwurf: "draft", "geprüft": "checked", veraltet: "outdated" }, schritt: { wartet: "waiting for the LLM", schreibt: "LLM is writing", "prüft": "LLM is checking against the code", verbessert: "LLM is improving the text" }, weiter: "You can go on working, the result will be saved.",
+      code: "The code has changed since this description.", verweise: "The references have changed: other inputs, outputs, calls or callers.", quelle: "The description belongs to another source: {q}.",
+      fehlend: "Not mentioned in the text: {n}", unbekannt: "Not found in the code: {n}", kurz: "The code is too long for the LLM. It has only read the beginning.", kein: "No LLM configured. You can write a description yourself.",
+      stimmt: "The AI found no difference.", vt: "Suggestion of the AI", va: "Differences to the code", alt: "Saved today", neuT: "Suggestion", nimm: "Accept", weg: "Discard", hand: "The saved text was edited by hand. Really replace it with the suggestion?", handV: "The saved text was edited by hand. It is only replaced if you accept the suggestion.",
+      von: "written by {m}", manuell: "edited by hand", selbst: "written by hand", gep: "checked: {w}", ki: "AI check without difference: {w}", fmt: "**Title** on its own line, “- ” for lists, `name` for names from the code.", selbstNeu: "Write it yourself" },
     nl_t: "Delivery: objects missing from the export",
     nl_help: "Objects for which «deliver» was chosen in the chat. The order is the priority: move with the arrows. Status and note save at once. The list lives next to the local rules (nachlieferung.json), not in the repo.",
     nl_empty: "The list is empty. Entries are added in a run's chat with «deliver».",
@@ -1061,6 +1073,7 @@ async function openObjekt(idx) {
     <h3${mk(mkZeile(r))}>${esc(t.art[r.art] || r.art)} ${esc(r.art === "Skript" ? r.name : r.sdb + "." + r.sname)} <span class="${stCls(r)}">${esc(stand(r.art, r.status))}</span>
       ${r.dep ? " · " + depText(r) : ""} <small class="muted">→ ${esc(r.db)}.${esc(r.art === "Skript" ? "" : r.name)}</small>
       <button type="button" class="link" id="ob-lin">${t.li.obj} →</button> · <button type="button" class="link" id="ob-linz">${t.li.objz} →</button></h3>
+    <div id="ob-bs"></div>
     <div class="ob-grid"><div class="ob-code">
       <div class="cv-bar">${legende()}</div>
       <div class="diff"><div class="dside"><div class="dh">${t.cv_ms}</div><div class="dcode ob-pane" id="ob-src"${mk(Object.assign(mkZeile(r), { seite: "MS SQL" }))}>${r.quelle ? codeTabelle(srcL, fx.src) : `<p class="muted" style="padding:6px">${t.ob_quelle_fehlt}</p>`}</div></div>
@@ -1079,9 +1092,11 @@ async function openObjekt(idx) {
     const p = $(id), m = p && p.querySelector("tr.c-rot, tr.c-gelb, tr.c-gruen");
     if (m) p.scrollTop = Math.max(0, m.offsetTop - 80);
   }
+  const qid = r.art === "Skript" ? r.loc.file : `${r.sdb}.${r.sschema || "dbo"}.${r.sname}`.toUpperCase();
+  bsZeigen($("#ob-bs"), current.job.request.quelle, qid, true);
   $("#ob-lin").onclick = () => {
     const q = current.job.request;
-    linSetzen(q.quelle, q.datenbanken, q.arten, r.art === "Skript" ? r.loc.file : `${r.sdb}.${r.sschema || "dbo"}.${r.sname}`.toUpperCase());
+    linSetzen(q.quelle, q.datenbanken, q.arten, qid);
     go("lineage");
   };
   $("#ob-linz").onclick = () => {
@@ -1151,6 +1166,82 @@ async function objChatSenden(r, text) {
   ui.chatBusy = false;
   try { current.chat = await api(`/api/jobs/${current.id}/chat`); } catch (e) { /* alter Stand */ }
   if (current.tab === "uebersicht" && ui.list[ui.idx] === r) objChat(r);
+}
+
+// ---------------------------------------------------------------- Beschreibung eines Objekts
+// Text mit Titeln (**…**), Listen und `Namen`. `anders`: Zeilen, die in der anderen Fassung stehen;
+// was dort fehlt, bekommt die Klasse `cls`.
+const bsInl = (x) => esc(x).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+function bsHtml(text, anders, cls) {
+  const inl = bsInl;
+  let html = "", liste = "";
+  const zu = (neu) => { if (liste !== neu) { html += (liste ? `</${liste}>` : "") + (neu ? `<${neu}>` : ""); liste = neu; } };
+  for (const roh of text.split("\n")) {
+    const z = roh.trim();
+    if (!z) { zu(""); continue; }
+    const c = anders && !anders.has(z.replace(/^\d+\.\s*/, "")) ? ` class="${cls}"` : "";
+    const titel = z.match(/^\*\*([^*]+)\*\*$/), ul = z.match(/^[-*] (.*)$/), ol = z.match(/^\d+\. (.*)$/);
+    if (titel) { zu(""); html += `<h5${c}>${inl(titel[1])}</h5>`; }
+    else if (ul) { zu("ul"); html += `<li${c}>${inl(ul[1])}</li>`; }
+    else if (ol) { zu("ol"); html += `<li${c}>${inl(ol[1])}</li>`; }
+    else { zu(""); html += `<p${c}>${inl(z)}</p>`; }
+  }
+  zu("");
+  return html;
+}
+const bsZeilen = (t) => new Set(t.split("\n").map((x) => x.trim().replace(/^\d+\.\s*/, "")));
+
+// Beschreibung in `el` zeigen. `id` ist das Objekt der Quelle (MS SQL), auch auf der Zielseite.
+// `zu`: fertige Beschreibung zugeklappt zeigen.
+async function bsZeigen(el, quelle, id, zu) {
+  if (!el) return;
+  const t = T(), b = t.bs;
+  let d, edit = false;
+  const url = `/api/beschreibung?quelle=${encodeURIComponent(quelle)}&id=${encodeURIComponent(id)}`;
+  const tu = async (tat, mehr) => {
+    try { d = await api("/api/beschreibung", { method: "POST", body: JSON.stringify(Object.assign({ quelle, id, tat }, mehr)) }); edit = false; male(); }
+    catch (e) { const m = el.querySelector(".bs-msg"); if (m) m.innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+  };
+  const warte = () => setTimeout(async () => {
+    if (!el.isConnected || edit) return;
+    try { d = await api(url); } catch (e) { return warte(); }
+    if (el.isConnected && !edit) male();
+  }, 2000);
+  const hinweis = (bef, kurz) => [bef && bef.fehlend.length ? fmt(b.fehlend, { n: bef.fehlend.join(", ") }) : "", bef && bef.unbekannt.length ? fmt(b.unbekannt, { n: bef.unbekannt.join(", ") }) : "", kurz ? b.kurz : ""]
+    .filter(Boolean).map((x) => `<p class="box-warn">${esc(x)}</p>`).join("");
+  function male() {
+    const e = d.eintrag && d.eintrag.text ? d.eintrag : null, v = d.eintrag && d.eintrag.vorschlag, a = d.auftrag, laeuft = !!(a && a.laeuft), dis = laeuft ? "disabled" : "";
+    const st = e ? `<span class="pill ${{ "geprüft": "ok", veraltet: "warn" }[d.stand] || "skip"}">${esc(b.stand[d.stand] || d.stand)}</span>` : "";
+    const meta = e ? [e.modell ? fmt(b.von, { m: e.modell }) : b.selbst, e.von_hand && e.modell ? b.manuell : "", e.geaendert, e.geprueft ? fmt(b.gep, { w: e.geprueft }) : "", e.ki_geprueft ? fmt(b.ki, { w: e.ki_geprueft }) : ""].filter(Boolean).join(" · ") : "";
+    const btn = (tat, text, cls) => `<button type="button" class="${cls || "btn2"}" data-tat="${tat}" ${dis}>${text}</button>`;
+    let knoepfe = "";
+    if (!edit) knoepfe = e ? (v ? "" : (d.llm ? btn("pruefen", b.pruefen, d.stand === "veraltet" ? "btn" : "btn2") : "") + btn("edit", b.edit) + (d.stand === "geprüft" ? "" : btn("geprueft", b.ok)) + (d.llm ? btn("erstellen", b.schreiben) : ""))
+      : (d.llm ? btn("erstellen", b.neu, "btn") : "") + btn("edit", b.selbstNeu);
+    let status = "";
+    if (laeuft) status = `<p class="muted"><span class="pulse"></span> ${esc(b.schritt[a.schritt] || a.schritt)} … ${Math.max(0, Math.round(Date.now() / 1000 - a.seit))} s. ${b.weiter}</p>`;
+    else if (a && a.fehler) status = `<p class="bad">${esc(a.fehler)}</p>`;
+    else if (a && a.ergebnis === "stimmt" && e && e.ki_geprueft) status = `<p class="box-info">${b.stimmt}</p>`;
+    const offen = el.querySelector("details") ? el.querySelector("details").open : !(zu && e && !v && d.stand !== "veraltet" && !laeuft);
+    el.innerHTML = `<details class="bs" ${offen ? "open" : ""}><summary><b>${b.t}</b> ${st} <small class="muted">${esc(meta)}</small></summary>
+      ${e && d.stand === "veraltet" ? `<p class="box-warn">${[d.geaendert.code ? b.code : "", d.geaendert.verweise ? b.verweise : "", d.andere_quelle ? esc(fmt(b.quelle, { q: d.andere_quelle })) : ""].filter(Boolean).join(" ")}</p>` : ""}
+      ${status}
+      ${edit ? `<textarea class="bs-edit" spellcheck="false">${esc(e ? e.text : "**Zweck**\n")}</textarea><div class="help">${esc(b.fmt)}</div>`
+      : v && e ? `<div class="box-info"><b>${b.vt}</b> <small class="muted">${esc([v.modell, v.zeit].join(" · "))}</small>${v.abweichungen.length ? `<p>${b.va}:</p><ul>${v.abweichungen.map((x) => `<li>${bsInl(x.beschreibung)} <span class="muted">→ ${bsInl(x.code)}</span></li>`).join("")}</ul>` : ""}${e.von_hand ? `<p><b>${b.handV}</b></p>` : ""}</div>${hinweis(d.vorschlag_befund, v.gekuerzt)}
+        <div class="diff bs-diff"><div class="dside"><div class="dh">${b.alt}</div><div class="bs-text">${bsHtml(e.text, bsZeilen(v.text), "c-alt")}</div></div><div class="dside"><div class="dh">${b.neuT}</div><div class="bs-text">${bsHtml(v.text, bsZeilen(e.text), "c-neu")}</div></div></div>`
+      : e ? `${hinweis(d.befund, e.gekuerzt)}<div class="bs-text">${bsHtml(e.text)}</div>` : laeuft ? "" : `<p class="muted">${d.llm ? b.leer : b.kein}</p>`}
+      <div class="bs-bar">${edit ? `${btn("save", b.save, "btn")}${btn("cancel", b.cancel)}` : v && e ? `${btn("uebernehmen", b.nimm, "btn")}${btn("verwerfen", b.weg)}` : knoepfe}<span class="bs-msg"></span></div></details>`;
+    const ver = d.eintrag ? d.eintrag.version : 0;
+    el.querySelectorAll("[data-tat]").forEach((x) => x.onclick = () => {
+      const tat = x.dataset.tat;
+      if (tat === "edit") { edit = true; male(); const f = el.querySelector("textarea"); f.style.height = Math.min(600, f.scrollHeight + 10) + "px"; f.focus(); return; }
+      if (tat === "cancel") { edit = false; return male(); }
+      if (tat === "uebernehmen" && e.von_hand && !confirm(b.hand)) return;
+      tu(tat, { version: ver, text: tat === "save" ? el.querySelector("textarea").value : undefined, tat: tat === "save" ? "speichern" : tat });
+    });
+    if (laeuft) warte();
+  }
+  try { d = await api(url); } catch (e) { el.innerHTML = ""; return; }
+  if (el.isConnected) male();
 }
 
 // ---------------------------------------------------------------- Lineage der Quelle
@@ -1537,6 +1628,7 @@ function linObjekt(f) {
     <h3${mk(mkKnoten(k))}>${esc(t.art[k.art] || k.art)} ${esc(linVoll(k))}${linEtl(g).lader.has(f) ? ` <span class="pill etl">${l.etl}</span>` : ""}</h3>${k.art === "Tabelle" && !k.fehlt ? `<p class="help">${l.durch}: ${linDurch(f, 5)}</p>` : ""}${k.dynamisch ? `<p class="box-warn">${l.dyn}</p>` : ""}${k.art === "Paket" && lin.seite === "ziel" ? `<p class="box-warn">${l.paketz}</p>` : ""}${k.todo ? `<p class="box-warn">${l.todo}</p>` : ""}${vor.length || nach.length ? "" : `<p class="muted">${l.empty}</p>`}
     <div class="lin-scroll" id="lin-sc"><svg class="lg" width="${breite}" height="${hoehe}">${LIN_DEFS}${kopf}${pfad.join("")}${box}
       ${mehr.map((m) => `<g class="lm-more" data-mehr="${m.key}" transform="translate(${m.x} ${m.y})"><rect width="${B}" height="${H - 8}" rx="6"/><text x="11" y="20">${fmt(l.more, { n: m.n })}</text></g>`).join("")}</svg></div>
+    <div id="lin-bs"></div>
     <h3>${lin.seite === "ziel" && k.art !== "Paket" ? l.codez : l.code}</h3><div class="help"><span class="leg"><i class="c-gelb"></i>${l.c_in} <i class="c-gruen"></i>${l.c_out}</span></div><div class="dcode" id="lin-code"${mk(Object.assign(mkKnoten(k), { seite: lin.seite === "ziel" ? "Teradata" : "MS SQL" }))}><p class="muted">…</p></div>`;
   const svg = main.querySelector("svg.lg"), sc = $("#lin-sc");
   linHover(svg);
@@ -1546,6 +1638,7 @@ function linObjekt(f) {
   svg.querySelectorAll("[data-i]").forEach((b) => b.onclick = () => linFokus(Number(b.dataset.i)));
   svg.querySelectorAll("[data-mehr]").forEach((b) => b.onclick = () => { lin.offen.add(b.dataset.mehr); linDraw(); });
   linCode(f);
+  if (!k.fehlt) bsZeigen($("#lin-bs"), lin.quelle, lin.seite === "ziel" && k.art !== "Paket" ? k.partner : k.id);
 }
 
 async function linCode(f) {

@@ -52,6 +52,11 @@ Status: `offen`, `in Arbeit`, `erledigt`. Stufe = Ausbaustufe im Konzept.
 | F19 | Mehrere Merklisten: im Rechtsklick-Menü Liste wählen oder neu anlegen; in der Ansicht Reiter, umbenennen, löschen, Einträge verschieben | 7 | erledigt (2026-12-19) |
 | F20 | SSIS-Pakete (`.dtsx`) in der Lineage von Quelle und Ziel: Datenflüsse und «Execute SQL»-Tasks verbinden die Stufen eines DWH, wenn weder View noch Procedure noch Skript das tut | 8 | erledigt (2026-12-20) |
 | F21 | Beladung (ETL) in der Lineage kennzeichnen: Pfeile zwischen Datenbanken mit Anzahl Procedures, Skripte und SSIS-Schritte, Liste der Lader, Tabellen ohne Beladung | 8 | erledigt (2026-12-20) |
+| F22 | Beschreibung je Objekt durch das LLM: Zweck, Ablauf, wofür jeder Ein- und Ausgang da ist, wie die Eingänge zusammenhängen, fachliche Daten oder Ladesteuerung, Aufrufer. mAIgrate gibt die Verweise aus der Lineage vor und prüft danach mit Code, ob einer fehlt oder ein Name erfunden ist | 8 | erledigt (2026-12-20) |
+| F23 | Beschreibungen speichern (`beschreibungen.json` bei den lokalen Regeln): Text, Prüfsumme von Code und Verweisen, Modell, Zeit, Stand (Entwurf, geprüft, veraltet). Ein neues Zip mit demselben Objekt findet die Beschreibung wieder | 8 | erledigt (2026-12-20) |
+| F24 | Beschreibung anzeigen, erstellen und von Hand bearbeiten: in der Objektansicht der Lineage und auf der Objektseite eines Laufs. Das LLM arbeitet im Hintergrund, nur auf Klick, ein Objekt nach dem anderen | 8 | erledigt (2026-12-20) |
+| F25 | Beschreibung mit KI prüfen, mit oder ohne Änderung am Code: «stimmt noch» oder Vorschlag mit Abweichungen, alt und neu nebeneinander, übernehmen oder verwerfen. Von Hand geänderter Text wird nie ohne Bestätigung ersetzt | 8 | erledigt (2026-12-20) |
+| F26 | Beschreibungen für mehrere Objekte auf Kommando, z. B. alle Lader einer Datenbank. Immer mit Anzahl und Bestätigung | 8 | offen |
 | F8 | Benutzerverwaltung: weitere Benutzer und Rollen (z. B. nur lesen), anlegen und löschen in der Oberfläche | 7 | offen |
 | F2 | HTTP-Service (`maigrate serve`, Crate `maigrate-server`): Läufe als Aufträge in einer Warteschlange, Fortschritt, Ergebnisse über eine JSON-API; volle Läufe nur mit Bestätigung | 7 | erledigt (2026-12-17) |
 | F4 | CLI mit `--server <url>` als zweitem Weg (Lauf am Dienst starten, Fortschritt in der Konsole) | 7 | offen |

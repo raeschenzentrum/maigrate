@@ -8,6 +8,7 @@
 //! Standard ist `127.0.0.1`: die Oberfläche zeigt Kunden-SQL und ist nicht für das Netz gedacht.
 
 pub mod auth;
+mod beschreibungen;
 mod chat;
 mod merkliste;
 mod nachlieferung;
@@ -93,6 +94,8 @@ struct Shared {
     cfg: Config,
     dir: PathBuf,
     sessions: auth::Sessions,
+    /// Laufende Beschreibungen (F24).
+    auftraege: beschreibungen::Auftraege,
 }
 
 fn now() -> u64 {
@@ -398,6 +401,7 @@ pub fn serve(cfg: Config) -> Result<()> {
         cfg,
         dir,
         sessions: auth::Sessions::default(),
+        auftraege: Default::default(),
     });
     {
         let sh = shared.clone();
@@ -681,6 +685,47 @@ fn ziel_lineage(sh: &Shared, pfad: &str, lauf: Option<u64>) -> Result<Arc<Herkun
     ));
     *LETZTE.lock().unwrap() = Some((key, info, h.clone()));
     Ok(h)
+}
+
+/// Beschreibung zeigen oder ändern. `v`: `quelle`, `id`, dazu `tat` und je nach Tat `text`
+/// und `version`.
+fn beschreibung(sh: &Arc<Shared>, v: &Value, wann: &str) -> Result<Value> {
+    let feld = |k: &str| v[k].as_str().unwrap_or_default().trim().to_owned();
+    let (pfad, id) = (feld("quelle"), feld("id"));
+    let info = quell_info(sh, &pfad)?;
+    let Some(akte) = maigrate_core::beschreibung::Akte::neu(&info.lineage, &id) else {
+        bail!("Das Objekt fehlt im Zip oder hat keinen Code");
+    };
+    let quelle = Path::new(&pfad)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let dir = PathBuf::from(&sh.cfg.rules.dir);
+    let o = beschreibungen::Objekt {
+        akte: &akte,
+        quelle: &quelle,
+    };
+    let version = v["version"].as_u64().unwrap_or(0);
+    match v["tat"].as_str() {
+        None => {}
+        Some("speichern") => {
+            beschreibungen::speichern(&dir, &o, version, &feld("text"), wann)?;
+        }
+        Some("uebernehmen") => {
+            beschreibungen::uebernehmen(&dir, &o, version, wann)?;
+        }
+        Some("verwerfen") => {
+            beschreibungen::verwerfen(&dir, &o, version)?;
+        }
+        Some("geprueft") => {
+            beschreibungen::als_geprueft(&dir, &o, version, wann)?;
+        }
+        Some(tat) => {
+            beschreibungen::starte(sh, akte.clone(), quelle.clone(), tat, wann.to_owned())?
+        }
+    }
+    let llm = !sh.cfg.llm.url.is_empty();
+    beschreibungen::ansicht(&dir, &o, &sh.auftraege, llm)
 }
 
 /// Quellen für die Auswahl: hochgeladene Zips und Zips aus `[server] quellen_ordner`.
@@ -1111,6 +1156,25 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
                     200,
                     &json!({"id": id, "neu": neu, "listen": l.listen, "eintraege": l.eintraege}),
                 ),
+                Err(e) => respond_json(req, 400, &json!({"fehler": format!("{e:#}")})),
+            }
+        }
+        // Beschreibung eines Objekts der Quelle (F22–F25): lesen, ändern, LLM beauftragen
+        (Method::Get | Method::Post, ["api", "beschreibung"]) => {
+            let v: Value = if method == Method::Post {
+                let mut body = String::new();
+                req.as_reader().read_to_string(&mut body)?;
+                serde_json::from_str(&body).unwrap_or(Value::Null)
+            } else {
+                json!({"quelle": param("quelle"), "id": param("id")})
+            };
+            let wann = format!(
+                "{}, {}",
+                chat::today(),
+                user.as_deref().unwrap_or("ohne Anmeldung")
+            );
+            match beschreibung(sh, &v, &wann) {
+                Ok(x) => respond_json(req, 200, &x),
                 Err(e) => respond_json(req, 400, &json!({"fehler": format!("{e:#}")})),
             }
         }

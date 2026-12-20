@@ -425,3 +425,14 @@ table.inh tr.off td, table.inh td.off { opacity: .45; }
 .pl.view rect { fill: var(--teal-soft); stroke: var(--teal); } .pl.view text { fill: var(--teal); }
 .pl.ohne rect { fill: var(--warn-soft); stroke: var(--warn); } .pl.ohne text, .l2.lw { fill: var(--warn); } .l2.lw { font-weight: 600; }
 .pill.etl { background: var(--accent-soft); color: var(--accent); }
+/* Beschreibung eines Objekts */
+.bs { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 14px 0; background: var(--card); }
+p > .pulse { display: inline-block; vertical-align: -1px; margin-right: 4px; }
+.bs summary { cursor: pointer; } .bs summary b { font-size: 15px; margin-right: 4px; }
+.bs-text { max-width: 110ch; line-height: 1.5; overflow-wrap: anywhere; }
+.bs-text h5 { margin: 14px 0 4px; font-size: 13px; } .bs-text p { margin: 2px 0; } .bs-text ul, .bs-text ol { margin: 2px 0; padding-left: 22px; } .bs-text li { margin: 3px 0; }
+.bs-text code, .bs .box-info code { background: var(--code); padding: 0 4px; border-radius: 4px; font-size: .92em; }
+.bs-diff .bs-text { border: 1px solid var(--line); border-radius: 8px; padding: 4px 12px 10px; }
+.bs-text .c-alt { background: var(--bad-soft); } .bs-text .c-neu { background: var(--ok-soft); }
+.bs-edit { width: 100%; min-height: 260px; font-family: ui-monospace, monospace; font-size: 12.5px; margin-top: 8px; }
+.bs-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }

@@ -306,8 +306,8 @@ pub fn extract_sql(text: &str) -> String {
     body.trim().trim_end_matches(';').trim().to_owned()
 }
 
-/// Stabiler Hash für Cache-Dateinamen.
-fn fnv1a(s: &str) -> u64 {
+/// Stabiler Hash für Cache-Dateinamen und Prüfsummen.
+pub(crate) fn fnv1a(s: &str) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     for b in s.bytes() {
         h ^= b as u64;

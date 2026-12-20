@@ -1,0 +1,32 @@
+Beschreibe dieses Objekt: {{art}} `{{name}}` in der Datenbank {{db}}.
+
+mAIgrate hat diese Verweise sicher aus dem Code gelesen. Die Kürzel (E1, A1, R1) brauchst Du in der Antwort.
+
+{{verweise}}
+
+Definitionen der beteiligten Tabellen (gekürzt):
+{{tabellen}}
+
+Code:
+```sql
+{{code}}
+```
+{{zusatz}}
+Antworte mit genau diesem JSON-Objekt:
+{
+  "zweck": "Ein bis zwei Sätze: wozu gibt es dieses Objekt?",
+  "ablauf": ["Schritt 1 in Reihenfolge des Codes", "Schritt 2"] (bei einer Tabelle leer: []),
+  "zusammenhang": "Wie hängen die Eingänge zusammen? Über welche Schlüssel sind sie verbunden, welche Filter gelten? Werden Eingänge unabhängig voneinander gelesen, sag das ausdrücklich.",
+  "ergebnis": "Nur bei View und Function: was ist eine Zeile bzw. der Rückgabewert? Sonst leer.",
+  "verweise": {
+    "E1": {"rolle": "fachlich | Ladesteuerung | Referenz", "text": "wofür dieser Eingang gelesen wird, mit den entscheidenden Spalten"},
+    "A1": {"rolle": "fachlich | Ladesteuerung | Referenz", "text": "was geschrieben wird (neue Zeilen, geänderte Spalten, gelöschte Zeilen) und warum"},
+    "R1": {"text": "wozu der Aufruf dient"}
+  },
+  "beides": {"NAME": "Nur für Objekte, die Eingang und Ausgang sind, ein bis zwei Sätze: warum beides?"},
+  "unsicher": ["Höchstens drei Punkte, nur was für das Verständnis wichtig ist und sich aus dem Code nicht sicher sagen lässt"]
+}
+
+Die Kürzel gehören nur als Schlüssel unter "verweise". In den Texten stehen die Namen.
+Ein Objekt ist oft nur darum Eingang und Ausgang, weil ein UPDATE oder DELETE zuerst die passenden Zeilen in derselben Tabelle sucht. Dann schreib beim Eingang genau das: nach welcher Bedingung die Zeilen gesucht werden. Schreib nie, ein Eingang werde nicht gelesen.
+Jedes Kürzel aus der Liste muss unter "verweise" vorkommen. "rolle": «fachlich» sind die eigentlichen Daten, «Ladesteuerung» sind Protokoll, Ladedatum, Stichzeit, Status und Konstanten des Ladelaufs, «Referenz» sind Nachschlage-Tabellen mit Codes und Texten.
