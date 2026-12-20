@@ -259,6 +259,9 @@ fn create_index(s: &[Token], c: &mut Ctx) -> Result<String, String> {
         .get(ix + 1)
         .filter(|x| x.is_name())
         .ok_or("CREATE INDEX nicht lesbar")?;
+    if s[..ix].iter().any(|x| x.is_kw("COLUMNSTORE")) {
+        return Err("Columnstore-Index: gibt es in Teradata nicht".into());
+    }
     let on = s
         .iter()
         .position(|x| x.is_kw("ON"))

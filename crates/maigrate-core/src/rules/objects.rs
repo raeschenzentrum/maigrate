@@ -189,7 +189,10 @@ pub fn function_shape(rest: &[Token]) -> Option<FunctionShape> {
     while k < rest.len()
         && !(rest[k].is_kw("AS") || rest[k].is_kw("BEGIN") || rest[k].is_kw("RETURN"))
     {
-        k += 1;
+        // `EXECUTE AS OWNER`: dieses AS leitet nicht den Rumpf ein
+        let execute_as = (rest[k].is_kw("EXECUTE") || rest[k].is_kw("EXEC"))
+            && rest.get(k + 1).is_some_and(|t| t.is_kw("AS"));
+        k += if execute_as { 2 } else { 1 };
     }
     if rest.get(k).is_some_and(|t| t.is_kw("AS")) {
         k += 1;

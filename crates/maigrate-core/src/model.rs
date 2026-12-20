@@ -118,6 +118,8 @@ pub struct IndexDef {
     pub name: String,
     pub unique: bool,
     pub clustered: Option<bool>,
+    /// Columnstore-Index; als `CLUSTERED` umfasst er alle Spalten, `columns` ist dann leer.
+    pub columnstore: bool,
     pub columns: Vec<String>,
     pub include: Vec<String>,
     /// Bedingung eines Filtered Index.

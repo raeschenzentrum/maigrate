@@ -17,6 +17,9 @@ use crate::parse::ViewDef;
 #[derive(Debug, Default)]
 pub struct Catalog {
     map: HashMap<(String, String, String), Target>,
+    /// Objekte im Bestand, die es in Teradata so nicht gibt (Table-Functions mit Parametern).
+    /// Sie fehlen nicht; der Aufrufer braucht eine andere Lösung.
+    ohne_ziel: std::collections::HashSet<(String, String, String)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -33,6 +36,24 @@ pub struct Target {
 }
 
 impl Catalog {
+    pub fn insert_ohne_ziel(&mut self, db: &str, schema: &str, name: &str) {
+        self.ohne_ziel.insert((
+            db.to_uppercase(),
+            schema.to_uppercase(),
+            name.to_uppercase(),
+        ));
+    }
+    fn ist_ohne_ziel(&self, db: &str, schema: &str, name: &str) -> bool {
+        self.ohne_ziel.contains(&(
+            db.to_uppercase(),
+            schema.to_uppercase(),
+            name.to_uppercase(),
+        ))
+    }
+    /// Gibt es im Bestand Objekte aus dieser Datenbank?
+    fn kennt_db(&self, db: &str) -> bool {
+        self.map.keys().any(|k| k.0.eq_ignore_ascii_case(db))
+    }
     pub fn insert(&mut self, db: &str, schema: &str, name: &str, t: Target) {
         self.map.insert(
             (
@@ -1532,6 +1553,59 @@ fn missing_sql(parts: &[Option<&Token>], ctx: &Ctx) -> Option<String> {
         .clone()
 }
 
+/// Methoden von `geography`, `geometry`, `xml` und `hierarchyid`: `alias.spalte.Methode`.
+const METHODEN: [&str; 24] = [
+    "Lat",
+    "Long",
+    "STX",
+    "STY",
+    "STAsText",
+    "STAsBinary",
+    "STArea",
+    "STBuffer",
+    "STDistance",
+    "STGeometryType",
+    "STIntersects",
+    "STContains",
+    "STLength",
+    "STSrid",
+    "ToString",
+    "value",
+    "query",
+    "nodes",
+    "exist",
+    "modify",
+    "GetLevel",
+    "GetAncestor",
+    "IsDescendantOf",
+    "GetDescendant",
+];
+
+/// Ist das der Name einer Methode eines CLR- oder XML-Typs?
+pub(crate) fn ist_methode(name: &str) -> bool {
+    METHODEN.iter().any(|m| name.eq_ignore_ascii_case(m))
+}
+
+/// Ein Name an der Stelle eines Objekts, der nicht im Katalog steht: fehlt das Objekt im
+/// Export, oder kann man es gar nicht nachliefern? Dann ist es ein Fall fürs LLM.
+fn nicht_gefunden(db: &str, schema: &str, obj: &str, ctx: &mut Ctx) {
+    let grund = if obj.starts_with('#') {
+        format!("{obj} (Variable oder temporäre Tabelle)")
+    } else if schema.eq_ignore_ascii_case("sys")
+        || schema.eq_ignore_ascii_case("INFORMATION_SCHEMA")
+    {
+        format!("Systemtabelle {schema}.{obj} (in Teradata: Views in DBC)")
+    } else if ctx.cat.ist_ohne_ziel(db, schema, obj) {
+        format!(
+            "Table-Function {schema}.{obj} mit Parametern: Teradata kennt keine, Abfrage hier einsetzen"
+        )
+    } else {
+        ctx.r.missing.push(format!("{db}.{schema}.{obj}"));
+        return;
+    };
+    ctx.r.llm.push(grund);
+}
+
 fn name_parts(parts: &[Option<&Token>], after_from: bool, line: u32, ctx: &mut Ctx) -> Vec<O> {
     let txt = |p: &Option<&Token>| p.map(name_of);
     let n = parts.len();
@@ -1584,7 +1658,25 @@ fn name_parts(parts: &[Option<&Token>], after_from: bool, line: u32, ctx: &mut C
                 )];
             }
         }
-        ctx.r.missing.push(format!("{db}.{sch}.{obj}"));
+        if !after_from && n == 3 {
+            // schema.tabelle.spalte
+            if let (Some(a), Some(b)) = (txt(&parts[0]), txt(&parts[1]))
+                && let Some(s) = object(ctx.db, &a, &b, ctx)
+            {
+                return vec![o(
+                    &format!("{s}.{}", parts[2].map(col).unwrap_or_default()),
+                    line,
+                )];
+            }
+            // alias.spalte.Methode
+            if ist_methode(&obj) && !ctx.cat.kennt_db(&db) {
+                ctx.r
+                    .llm
+                    .push(format!("Methode .{obj} (geography, geometry oder xml)"));
+                return vec![o(&joined(parts), line)];
+            }
+        }
+        nicht_gefunden(&db, &sch, &obj, ctx);
         return vec![o(&joined(parts), line)];
     }
     if n == 2 {
@@ -1594,7 +1686,7 @@ fn name_parts(parts: &[Option<&Token>], after_from: bool, line: u32, ctx: &mut C
             return vec![o(&s, line)];
         }
         if after_from || a.eq_ignore_ascii_case("dbo") {
-            ctx.r.missing.push(format!("{}.{a}.{b}", ctx.db));
+            nicht_gefunden(ctx.db, &a, &b, ctx);
         }
         return vec![o(&joined(parts), line)];
     }
@@ -1606,7 +1698,7 @@ fn name_parts(parts: &[Option<&Token>], after_from: bool, line: u32, ctx: &mut C
         if let Some(s) = object(ctx.db, "dbo", &a, ctx) {
             return vec![o(&s, line)];
         }
-        ctx.r.missing.push(format!("{}.dbo.{a}", ctx.db));
+        nicht_gefunden(ctx.db, "dbo", &a, ctx);
     }
     vec![o(&joined(parts), line)]
 }

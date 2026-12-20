@@ -383,6 +383,20 @@ pub fn translate_table(
         if matches!(&pi, PiChoice::Unique(_, PiSource::Index(n)) if n == &i.name) {
             continue;
         }
+        if i.columnstore {
+            deferred.push(format!(
+                "Columnstore-Index {}: gibt es in Teradata nicht, weggelassen",
+                i.name
+            ));
+            msgs.push(Message::info(
+                loc.clone(),
+                format!(
+                    "Columnstore-Index {} weggelassen. Ersatz bei Bedarf: spaltenpartitionierte Tabelle (PARTITION BY COLUMN)",
+                    i.name
+                ),
+            ));
+            continue;
+        }
         let what = format!(
             "{}Index {} ({})",
             if i.unique { "Unique " } else { "" },

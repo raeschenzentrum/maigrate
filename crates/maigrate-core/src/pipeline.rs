@@ -339,19 +339,30 @@ pub fn translate(source: &dyn Source, cfg: &Config) -> Result<Translation> {
             Some(FunctionShape::InlineTable { params, select }) if params.is_empty() => {
                 extra_views.push(objs::inline_table_view(m, &select));
             }
-            Some(FunctionShape::InlineTable { .. }) => out_objects.push(objs::manual_function(
+            Some(FunctionShape::InlineTable { .. }) => {
+                cat.insert_ohne_ziel(&m.database, &m.schema, &m.name);
+                out_objects.push(objs::manual_function(
                 m,
                 &db,
                 &name,
                 "Table-Function mit Parametern: Teradata kennt keine (Ersatz: View, Filter beim Aufrufer)",
-            )),
-            Some(FunctionShape::MultiTable) => out_objects.push(objs::manual_function(
+            ));
+            }
+            Some(FunctionShape::MultiTable) => {
+                cat.insert_ohne_ziel(&m.database, &m.schema, &m.name);
+                out_objects.push(objs::manual_function(
                 m,
                 &db,
                 &name,
                 "Table-Function mit mehreren Statements (RETURNS @t TABLE): Teradata kennt keine",
+            ));
+            }
+            None => out_objects.push(objs::manual_function(
+                m,
+                &db,
+                &name,
+                "Kopf der Function nicht lesbar",
             )),
-            None => out_objects.push(objs::manual_function(m, &db, &name, "Kopf der Function nicht lesbar")),
         }
     }
     for m in parsed

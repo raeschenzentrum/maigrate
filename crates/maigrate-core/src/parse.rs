@@ -38,7 +38,10 @@ enum Pending {
         db: Option<String>,
         index: IndexDef,
     },
-    /// `MS_Description` aus `sp_addextendedproperty`.
+    /// `sp_addextendedproperty`, das keine Beschreibung einer Tabelle oder Spalte ist.
+    /// Zählt nicht als Anweisung eines Skripts.
+    Eigenschaft { text: String, loc: Loc },
+    /// Beschreibung aus `sp_addextendedproperty`.
     Comment {
         table: ObjName,
         db: Option<String>,
@@ -165,6 +168,16 @@ fn parse_file(f: &SourceFile, out: &mut Parsed, pending: &mut Vec<Pending>) {
         }
         let rest = &t[k.min(t.len())..];
         if rest.is_empty() || is_set_options(rest) {
+            continue;
+        }
+        if is_rights(rest) {
+            out.messages.push(Message::info(
+                Some(Loc {
+                    file: f.path.clone(),
+                    line: rest[0].line,
+                }),
+                "Rechte, Logins und Benutzer nicht übernommen: im Ziel neu vergeben",
+            ));
             continue;
         }
         let drops = if is_drop_prolog(rest) {
@@ -425,9 +438,7 @@ fn parse_batch(
         }
         if (p.kw("EXEC") || p.kw("EXECUTE")) && is_extended_property(p) {
             p.i += 1;
-            if let Some(c) = parse_extended_property(p, db.as_deref(), &loc) {
-                pending.push(c);
-            }
+            pending.push(parse_extended_property(p, db.as_deref(), &loc));
             continue;
         }
         if ["INSERT", "UPDATE", "DELETE", "MERGE", "TRUNCATE"]
@@ -460,6 +471,30 @@ fn parse_batch(
         }
         p.i += 1;
     }
+}
+
+/// Batch mit Rechten oder Benutzern: `GRANT`, `DENY`, `REVOKE`, `CREATE LOGIN|USER|ROLE`.
+/// Enthält der Batch daneben andere Anweisungen, bleibt er ein Skript.
+fn is_rights(t: &[Token]) -> bool {
+    let recht = |x: &Token| ["GRANT", "DENY", "REVOKE"].iter().any(|k| x.is_kw(k));
+    let benutzer = ["CREATE", "ALTER", "DROP"].iter().any(|k| t[0].is_kw(k))
+        && t.get(1)
+            .is_some_and(|x| ["LOGIN", "USER", "ROLE"].iter().any(|k| x.is_kw(k)));
+    if !recht(&t[0]) && !benutzer {
+        return false;
+    }
+    // `GRANT SELECT, INSERT ON …`: hier sind es Rechte, sonst beginnt eine Anweisung
+    t.iter().enumerate().skip(1).all(|(i, x)| {
+        ![
+            "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "TRUNCATE", "EXEC", "EXECUTE",
+            "DECLARE", "IF",
+        ]
+        .iter()
+        .any(|k| x.is_kw(k))
+            || recht(&t[i - 1])
+            || t[i - 1].is_sym(',')
+            || t[i - 1].is_kw("FOR")
+    })
 }
 
 fn is_index_start(p: &P, mut j: usize) -> bool {
@@ -936,6 +971,7 @@ fn parse_alter_table(p: &mut P, _loc: &Loc) -> Result<Option<(ObjName, Vec<Eleme
 fn parse_create_index(p: &mut P, loc: &Loc) -> Result<(ObjName, IndexDef), String> {
     let mut unique = false;
     let mut clustered = None;
+    let mut columnstore = false;
     while !p.kw("INDEX") {
         if p.kw("UNIQUE") {
             unique = true;
@@ -943,6 +979,8 @@ fn parse_create_index(p: &mut P, loc: &Loc) -> Result<(ObjName, IndexDef), Strin
             clustered = Some(true);
         } else if p.kw("NONCLUSTERED") {
             clustered = Some(false);
+        } else if p.kw("COLUMNSTORE") {
+            columnstore = true;
         }
         p.i += 1;
     }
@@ -950,7 +988,17 @@ fn parse_create_index(p: &mut P, loc: &Loc) -> Result<(ObjName, IndexDef), Strin
     let name = p.ident()?;
     p.expect_kw("ON")?;
     let table = p.name()?;
-    let columns = p.column_list()?;
+    // CLUSTERED COLUMNSTORE: keine Spaltenliste, der Index umfasst die ganze Tabelle
+    let columns = if columnstore && !p.sym('(') {
+        Vec::new()
+    } else {
+        p.column_list()?
+    };
+    // Columnstore mit Sortierung: `ORDER (a, b)`
+    if columnstore && p.kw("ORDER") && p.peek(1).is_some_and(|t| t.is_sym('(')) {
+        p.i += 1;
+        p.skip_balanced();
+    }
     let mut include = Vec::new();
     let mut filter = None;
     if p.kw("INCLUDE") {
@@ -973,6 +1021,7 @@ fn parse_create_index(p: &mut P, loc: &Loc) -> Result<(ObjName, IndexDef), Strin
             name,
             unique,
             clustered,
+            columnstore,
             columns,
             include,
             filter,
@@ -1135,7 +1184,9 @@ fn parse_proc(p: &mut P, j: usize, db: Option<&str>, loc: &Loc) -> Result<ProcDe
             break;
         } else if d == 0 && t.is_kw("WITH") {
             while !p.at_end() && !p.kw("AS") {
-                p.i += 1;
+                // `EXECUTE AS OWNER`: dieses AS leitet nicht den Rumpf ein
+                let execute_as = (p.kw("EXECUTE") || p.kw("EXEC")) && p.kw_at(p.i + 1, "AS");
+                p.i += if execute_as { 2 } else { 1 };
             }
             break;
         }
@@ -1214,7 +1265,7 @@ fn is_extended_property(p: &P) -> bool {
 }
 
 /// Liest die Argumente, benannt (`@name = N'…'`) oder nach Position.
-fn parse_extended_property(p: &mut P, db: Option<&str>, loc: &Loc) -> Option<Pending> {
+fn parse_extended_property(p: &mut P, db: Option<&str>, loc: &Loc) -> Pending {
     let _ = p.name();
     const ORDER: [&str; 8] = [
         "@name",
@@ -1255,16 +1306,41 @@ fn parse_extended_property(p: &mut P, db: Option<&str>, loc: &Loc) -> Option<Pen
         break;
     }
     let get = |k: &str| args.get(k).map(String::as_str).unwrap_or("");
-    if !get("@name").eq_ignore_ascii_case("MS_Description")
+    // `MS_Description` schreibt das Management Studio, `Description` ist auch üblich
+    let beschreibung = ["MS_Description", "Description"]
+        .iter()
+        .any(|n| get("@name").eq_ignore_ascii_case(n));
+    // Ebene 2: nur Spalten; die Beschreibung eines Index gehört nicht an die Tabelle
+    let ebene2 = get("@level2type");
+    if !beschreibung
         || !get("@level1type").eq_ignore_ascii_case("TABLE")
+        || !(ebene2.is_empty()
+            || ebene2.eq_ignore_ascii_case("NULL")
+            || ebene2.eq_ignore_ascii_case("COLUMN"))
     {
-        return None;
+        let ziel: Vec<&str> = ["@level0name", "@level1name", "@level2name"]
+            .iter()
+            .map(|k| get(k))
+            .filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case("NULL"))
+            .collect();
+        return Pending::Eigenschaft {
+            text: format!(
+                "Erweiterte Eigenschaft {} für {} nicht übernommen",
+                get("@name"),
+                if ziel.is_empty() {
+                    "die Datenbank".to_owned()
+                } else {
+                    ziel.join(".")
+                }
+            ),
+            loc: loc.clone(),
+        };
     }
     let schema = get("@level0name");
     let column = get("@level2type")
         .eq_ignore_ascii_case("COLUMN")
         .then(|| get("@level2name").to_owned());
-    Some(Pending::Comment {
+    Pending::Comment {
         table: ObjName {
             database: None,
             schema: (!schema.is_empty()).then(|| schema.to_owned()),
@@ -1274,7 +1350,7 @@ fn parse_extended_property(p: &mut P, db: Option<&str>, loc: &Loc) -> Option<Pen
         column,
         text: get("@value").to_owned(),
         loc: loc.clone(),
-    })
+    }
 }
 
 // ---------------------------------------------------------------- Auflösen
@@ -1332,6 +1408,11 @@ fn resolve(out: &mut Parsed, pending: Vec<Pending>) {
             Pending::Alter { table, db, loc, .. } => (table, db, loc.clone()),
             Pending::Index { table, db, index } => (table, db, index.loc.clone()),
             Pending::Comment { table, db, loc, .. } => (table, db, loc.clone()),
+            Pending::Eigenschaft { text, loc } => {
+                out.messages
+                    .push(Message::info(Some(loc.clone()), text.clone()));
+                continue;
+            }
         };
         let Ok(database) = resolve_db(name, db.as_deref()) else {
             out.messages.push(Message::error(
@@ -1365,6 +1446,7 @@ fn resolve(out: &mut Parsed, pending: Vec<Pending>) {
                 }
             }
             Pending::Index { index, .. } => t.indexes.push(index),
+            Pending::Eigenschaft { .. } => {}
             Pending::Comment {
                 column: None, text, ..
             } => t.comment = Some(text),
@@ -1696,6 +1778,71 @@ mod tests {
         assert!(p.messages.is_empty(), "{:?}", p.messages);
         assert_eq!(p.tables[0].comment.as_deref(), Some("Kunden"));
         assert_eq!(p.tables[0].columns[0].comment.as_deref(), Some("Nummer"));
+    }
+
+    #[test]
+    fn description_und_andere_eigenschaften() {
+        let e = |name: &str, rest: &str| {
+            format!(
+                "EXECUTE sp_addextendedproperty @name = N'{name}', @value = 'Text', \
+                 @level0type = N'SCHEMA', @level0name = N'dbo', @level1type = N'TABLE', @level1name = N'T'{rest};\nGO\n"
+            )
+        };
+        let p = parse(&format!(
+            "USE D\nGO\nCREATE TABLE dbo.T (A int)\nGO\n{}{}{}",
+            e(
+                "Description",
+                ", @level2type = N'COLUMN', @level2name = N'A'"
+            ),
+            e(
+                "Description",
+                ", @level2type = N'INDEX', @level2name = N'IX'"
+            ),
+            e("Version", ""),
+        ));
+        assert_eq!(p.tables[0].columns[0].comment.as_deref(), Some("Text"));
+        // Beschreibung eines Index ist keine der Tabelle
+        assert_eq!(p.tables[0].comment, None);
+        assert_eq!(p.messages.len(), 2, "{:?}", p.messages);
+        assert!(p.messages.iter().all(|m| m.level == Level::Info));
+        assert!(p.scripts.is_empty(), "{:?}", p.scripts);
+    }
+
+    #[test]
+    fn columnstore_index() {
+        let p = parse(
+            "USE D\nGO\nCREATE TABLE dbo.T (A int, B int)\nGO\n\
+             CREATE CLUSTERED COLUMNSTORE INDEX CCX ON dbo.T ON [PS_Date] ([A]);\nGO\n\
+             CREATE CLUSTERED COLUMNSTORE INDEX CCX2 ON dbo.T;\nGO\n\
+             CREATE NONCLUSTERED COLUMNSTORE INDEX NCCX ON dbo.T (A, B);\nGO\n",
+        );
+        assert!(p.messages.is_empty(), "{:?}", p.messages);
+        let ix = &p.tables[0].indexes;
+        assert_eq!(ix.len(), 3);
+        assert!(ix.iter().all(|i| i.columnstore));
+        assert!(ix[0].columns.is_empty());
+        assert_eq!(ix[2].columns, vec!["A", "B"]);
+        assert!(p.scripts.is_empty());
+    }
+
+    #[test]
+    fn rechte_sind_kein_skript() {
+        let p = parse(
+            "USE D\nGO\nCREATE USER U FROM LOGIN U WITH DEFAULT_SCHEMA=dbo;\nGO\n\
+             GRANT EXECUTE ON SCHEMA::dbo TO U;\nGO\nGRANT SELECT, INSERT ON dbo.T TO U\nGO\n\
+             GRANT SELECT ON dbo.T TO U\nINSERT INTO dbo.T VALUES (1)\nGO\n",
+        );
+        assert_eq!(p.messages.len(), 3, "{:?}", p.messages);
+        assert_eq!(p.scripts.len(), 1, "{:?}", p.scripts);
+    }
+
+    #[test]
+    fn execute_as_owner() {
+        let p = parse(
+            "USE D\nGO\nCREATE PROCEDURE dbo.P @a int\nWITH EXECUTE AS OWNER, RECOMPILE\nAS\nBEGIN\nDELETE FROM dbo.T\nEND\nGO\n",
+        );
+        assert_eq!(p.procs[0].params.len(), 2);
+        assert!(p.procs[0].body[0].is_kw("BEGIN"), "{:?}", p.procs[0].body);
     }
 
     #[test]

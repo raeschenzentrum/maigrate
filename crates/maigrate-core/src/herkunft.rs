@@ -273,6 +273,12 @@ impl Leser<'_> {
         true
     }
 
+    /// `alias.spalte.Methode(…)` bei `geography`, `xml` usw.: kein Aufruf einer Function.
+    fn methode(&self, p: &[String]) -> bool {
+        crate::rules::view::ist_methode(&p[2])
+            && !self.kat.keys().any(|k| k.0.eq_ignore_ascii_case(&p[0]))
+    }
+
     /// Objekt zu einem Alias: nächste Stelle nach `i` mit `FROM|JOIN|, name [AS] alias`.
     fn alias(t: &[Token], i: usize, alias: &str) -> Option<Vec<String>> {
         let mut j = i;
@@ -470,7 +476,8 @@ impl Leser<'_> {
                     let klammer = t.get(e).is_some_and(|y| y.is_sym('('));
                     let schema = p[p.len() - 2].to_uppercase();
                     let sicher = klammer
-                        && (p.len() == 3 || (p.len() == 2 && self.schemas.contains(&schema)));
+                        && ((p.len() == 3 && !self.methode(&p))
+                            || (p.len() == 2 && self.schemas.contains(&schema)));
                     let kante = if klammer {
                         Kante::Function
                     } else {

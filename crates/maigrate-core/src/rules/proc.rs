@@ -376,6 +376,16 @@ pub fn translate_proc(
             }
         }
     }
+    // Namen der Cursor: `FETCH NEXT FROM c` liest keine Tabelle. Eine gleichnamige Tabelle geht vor.
+    for s in &stmts {
+        if s[0].is_kw("DECLARE")
+            && let Some(n) = s.get(1).filter(|x| x.is_name())
+            && s.iter().skip(2).take(3).any(|x| x.is_kw("CURSOR"))
+            && cat.get(&p.database, "dbo", &n.text).is_none()
+        {
+            ctx.local.insert(n.text.to_uppercase());
+        }
+    }
     let last = stmts.len().saturating_sub(1);
     let mut flow = Flow::default();
     // Ablaufsteuerung (IF/ELSE/WHILE/BEGIN … END) als Baum; geht das nicht, Statement für Statement
@@ -962,7 +972,14 @@ fn dml_check(s: &[Token]) -> Result<(), String> {
 /// `EXEC name args`: Regel aus dem Regelwerk, sonst `CALL` auf eine Procedure im Bestand.
 fn exec(s: &[Token], ctx: &mut Ctx, procs: &ProcCatalog, out: &mut Out) -> Result<(), String> {
     let mut j = 1;
-    if s.get(1).is_some_and(|x| x.is_sym('(')) || s.get(1).is_some_and(|x| x.text.starts_with('@'))
+    // `EXEC @rc = name`: Rückgabewert einer Procedure, gibt es in Teradata nicht
+    let rueckgabe = s.get(1).is_some_and(|x| x.text.starts_with('@'))
+        && s.get(2).is_some_and(|x| x.is_sym('='))
+        && s.get(3).is_some_and(|x| !x.text.starts_with('@'));
+    if rueckgabe {
+        j = 3;
+    } else if s.get(1).is_some_and(|x| x.is_sym('('))
+        || s.get(1).is_some_and(|x| x.text.starts_with('@'))
     {
         return Err("dynamisches SQL (EXEC)".into());
     }
@@ -990,6 +1007,7 @@ fn exec(s: &[Token], ctx: &mut Ctx, procs: &ProcCatalog, out: &mut Out) -> Resul
     }
     if let Some(r) = active().call_rule(&name)
         && r.action == "drop"
+        && !rueckgabe
     {
         out.notes.push(match &r.note {
             Some(n) => format!("Aufruf {name} entfällt: {n}"),
@@ -1012,8 +1030,16 @@ fn exec(s: &[Token], ctx: &mut Ctx, procs: &ProcCatalog, out: &mut Out) -> Resul
         ctx.r
             .missing
             .push(format!("{db}.{schema}.{name} (Procedure)"));
-        return Ok(());
+        return if rueckgabe {
+            Err(format!("EXEC @variable = {name} (Rückgabewert)"))
+        } else {
+            Ok(())
+        };
     };
+    if rueckgabe {
+        out.proc_refs.push((tdb, tname));
+        return Err(format!("EXEC @variable = {name} (Rückgabewert)"));
+    }
     let rest = &s[j..];
     let mut args = Vec::new();
     if !rest.is_empty() {
@@ -1400,6 +1426,47 @@ mod tests {
     use crate::parse::parse_files;
     use crate::rules::view::Target;
     use crate::source::SourceFile;
+
+    #[test]
+    fn nicht_jeder_name_ist_ein_fehlendes_objekt() {
+        let r = run("USE Db1\nGO\nCREATE PROCEDURE dbo.P AS\n\
+             DECLARE Liste CURSOR FAST_FORWARD READ_ONLY FOR SELECT A FROM dbo.T;\n\
+             OPEN Liste;\nFETCH NEXT FROM Liste INTO @x;\n\
+             DELETE FROM dbo.T WHERE dbo.T.A = 1;\n\
+             SELECT A FROM #tmp;\n\
+             SELECT name FROM sys.tables;\n\
+             SELECT t.Ort.Lat FROM dbo.T t;\nGO\n");
+        assert!(r.missing.is_empty(), "{:?}", r.missing);
+        assert!(
+            r.sql.contains("DELETE FROM MG_Db1.T WHERE MG_Db1.T.A = 1;"),
+            "{}",
+            r.sql
+        );
+        assert!(
+            r.llm.iter().any(|x| x.contains("Systemtabelle sys.tables")),
+            "{:?}",
+            r.llm
+        );
+        assert!(
+            r.llm.iter().any(|x| x.contains("Methode .Lat")),
+            "{:?}",
+            r.llm
+        );
+        // Procedure mit Rückgabewert: fehlt sie, steht sie in der Liste
+        let r = run(
+            "USE Db1\nGO\nCREATE PROCEDURE dbo.P AS\nDECLARE @rc int;\nEXEC @rc = dbo.Fehlt;\nGO\n",
+        );
+        assert_eq!(r.missing, vec!["Db1.dbo.Fehlt (Procedure)"]);
+        assert!(
+            r.llm.iter().any(|x| x.contains("Rückgabewert")),
+            "{:?}",
+            r.llm
+        );
+        // wirklich fehlende Objekte bleiben gemeldet
+        let r = run("USE Db1\nGO\nCREATE PROCEDURE dbo.P AS\n\
+             DELETE FROM Weg;\nDELETE FROM Db9.dbo.Weg;\nDELETE FROM s.Weg\nGO\n");
+        assert_eq!(r.missing, vec!["Db1.dbo.Weg", "Db1.s.Weg", "Db9.dbo.Weg"]);
+    }
 
     #[test]
     fn dezimal_division_mit_variablen() {
