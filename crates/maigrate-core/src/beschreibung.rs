@@ -284,12 +284,18 @@ impl Akte {
             let t = self.tabellen_text(platz - o.chars().count());
             return (o.clone(), t, false);
         }
-        let gekuerzt = self.code.chars().count() > platz;
-        let code = if gekuerzt {
-            let c: String = self.code.chars().take(platz).collect();
-            format!("{c}\n-- … ab hier gekürzt, der Rest des Codes fehlt")
+        // Zu lang: erst gleich gebaute Zeilen zusammenfassen (U35, Strategie 3), dann kürzen
+        let roh = if self.code.chars().count() > platz {
+            verdichte(self.original.as_deref().unwrap_or(&self.code))
         } else {
             self.code.clone()
+        };
+        let gekuerzt = roh.chars().count() > platz;
+        let code = if gekuerzt {
+            let c: String = roh.chars().take(platz).collect();
+            format!("{c}\n-- … ab hier gekürzt, der Rest des Codes fehlt")
+        } else {
+            roh
         };
         let t = self.tabellen_text(platz.saturating_sub(code.chars().count()));
         (code, t, gekuerzt)
@@ -452,6 +458,115 @@ fn platz(num_ctx: u32, fest: usize, anteil: f64) -> usize {
     let alles = (num_ctx as usize).saturating_sub(ANTWORT_TOKENS) as f64 * ZEICHEN_JE_TOKEN;
     // 200 Zeichen für den Hinweis auf die Kürzung und die Namen im Kopf der Anfrage
     ((alles - fest as f64 - 200.0).max(0.0) * anteil) as usize
+}
+
+/// Code ohne Kommentarzeilen, gleich gebaute Zeilen zusammengefasst (U35, Strategie 3).
+///
+/// Wiederholt sich ein Block von 1 bis 8 Zeilen mindestens dreimal, die sich nur in Namen,
+/// Zahlen und Strings unterscheiden, bleiben die ersten zwei Wiederholungen ganz. Von den
+/// übrigen steht je eine Kommentarzeile mit den Werten, die sich ändern. So sieht das LLM
+/// alle Tabellen und Spalten, aber nicht jedes Mal den gleichen Rahmen.
+pub fn verdichte(code: &str) -> String {
+    let zeilen: Vec<&str> = code
+        .lines()
+        .map(str::trim_end)
+        .filter(|z| {
+            let t = z.trim_start();
+            !t.is_empty() && !t.starts_with("--")
+        })
+        .collect();
+    let formen: Vec<(String, Vec<String>)> = zeilen.iter().map(|z| form(z)).collect();
+    let mut aus = String::new();
+    let mut i = 0;
+    while i < zeilen.len() {
+        // Längster Gewinn: Blocklänge k mit r Wiederholungen
+        let mut best = (0usize, 0usize);
+        for k in 1..=8 {
+            let mut r = 1;
+            while i + (r + 1) * k <= zeilen.len()
+                && (0..k).all(|j| formen[i + r * k + j].0 == formen[i + j].0)
+            {
+                r += 1;
+            }
+            if r >= 3 && (r - 2) * k > best.0.saturating_sub(2) * best.1 {
+                best = (r, k);
+            }
+        }
+        let (r, k) = best;
+        if r < 3 {
+            aus.push_str(zeilen[i]);
+            aus.push('\n');
+            i += 1;
+            continue;
+        }
+        for z in &zeilen[i..i + 2 * k] {
+            aus.push_str(z);
+            aus.push('\n');
+        }
+        // Werte je Wiederholung; was in allen gleich ist, fällt weg
+        let werte: Vec<Vec<&str>> = (0..r)
+            .map(|n| {
+                (0..k)
+                    .flat_map(|j| formen[i + n * k + j].1.iter().map(String::as_str))
+                    .collect()
+            })
+            .collect();
+        let anders: Vec<usize> = (0..werte[0].len())
+            .filter(|&p| werte.iter().any(|w| w[p] != werte[0][p]))
+            .collect();
+        let _ = writeln!(
+            aus,
+            "-- … {} weitere gleich gebaute Stellen, je Zeile die Werte, die sich ändern:",
+            r - 2
+        );
+        for w in &werte[2..] {
+            let v: Vec<&str> = anders.iter().map(|&p| w[p]).collect();
+            let _ = writeln!(aus, "--   {}", v.join(" | "));
+        }
+        i += r * k;
+    }
+    aus
+}
+
+/// Form einer Zeile: Namen, Zahlen und Strings durch Platzhalter ersetzt, dazu die Werte.
+/// Als Name gilt, was in `[...]` steht oder `_` oder eine Ziffer enthält.
+fn form(z: &str) -> (String, Vec<String>) {
+    let c: Vec<char> = z.chars().collect();
+    let (mut f, mut w) = (String::new(), Vec::new());
+    let mut i = 0;
+    while i < c.len() {
+        let x = c[i];
+        let ende = |zu: char, i: usize| c[i + 1..].iter().position(|&y| y == zu).map(|p| i + 1 + p);
+        if (x == '[' || x == '\'')
+            && let Some(e) = ende(if x == '[' { ']' } else { '\'' }, i)
+        {
+            f.push(x);
+            f.push('?');
+            // Namen ohne Klammern, Strings mit Anführungszeichen
+            let von = if x == '[' { i + 1 } else { i };
+            let bis = if x == '[' { e } else { e + 1 };
+            w.push(c[von..bis].iter().collect());
+            i = e + 1;
+        } else if x.is_alphanumeric() || x == '_' || x == '@' || x == '#' {
+            let a = i;
+            while i < c.len() && (c[i].is_alphanumeric() || matches!(c[i], '_' | '@' | '#')) {
+                i += 1;
+            }
+            let t: String = c[a..i].iter().collect();
+            if t.contains('_') || t.chars().any(|y| y.is_ascii_digit()) {
+                f.push('?');
+                w.push(t);
+            } else {
+                f.push_str(&t.to_uppercase());
+            }
+        } else {
+            if !x.is_whitespace() {
+                f.push(x);
+            }
+            i += 1;
+        }
+    }
+    (f, w)
 }
 
 /// Was an einer Beschreibung auffällt, per Code geprüft.
@@ -1167,11 +1282,37 @@ mod tests {
     }
 
     #[test]
+    fn gleich_gebaute_zeilen_werden_verdichtet() {
+        let mut c = String::from("-- Kopf\nALTER TABLE [dbo].[A_T] WITH NOCHECK ADD\n");
+        for n in 0..50 {
+            let _ = write!(
+                c,
+                ",CONSTRAINT [FK{n:04}_A_T]\nFOREIGN KEY([COL_{n}])\nREFERENCES [dbo].[RT_{n}] ([REF_{n}])\n---\n"
+            );
+        }
+        c.push_str("SELECT 1;\n");
+        let v = verdichte(&c);
+        assert!(v.contains("48 weitere") && v.contains("RT_49") && v.contains("SELECT 1"));
+        assert!(!v.contains("-- Kopf") && !v.contains("[dbo].[A_T] |"));
+        assert!(v.len() * 3 < c.len() * 2, "{v}");
+        // Kurzer Code bleibt, wie er ist
+        assert_eq!(verdichte("SELECT a\nFROM b"), "SELECT a\nFROM b\n");
+    }
+
+    #[test]
     fn prompt_passt_in_den_kontext() {
         // So lang wie die längste Procedure im Testbestand (U35)
         let mut a = akte(SQL);
         a.original = None;
-        a.code = "UPDATE dbo.KUNDE SET BIS = NULL WHERE ID = 1;\n".repeat(1500);
+        // Jede Zeile anders gebaut, damit nichts verdichtet wird
+        a.code = (0..1500u32)
+            .map(|n| {
+                let w: Vec<&str> = (0..11)
+                    .map(|b| if n >> b & 1 == 1 { "X" } else { "Y" })
+                    .collect();
+                format!("UPDATE dbo.KUNDE SET BIS = NULL WHERE {};\n", w.join(" "))
+            })
+            .collect();
         let auf = Erstellen {
             akte: &a,
             num_ctx: 32768,

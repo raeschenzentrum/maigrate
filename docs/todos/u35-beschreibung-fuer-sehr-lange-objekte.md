@@ -51,7 +51,17 @@ Prüfen mit der längsten Procedure des Testbestands und mit F25 (Beschreibung p
 - **2:** Meldet das LLM einen zu langen Prompt, fragt `loese()` mit der Hälfte des Codes noch einmal, danach mit einem Viertel. Gilt für alle Aufgaben, auch für «Beschreibung prüfen».
 - **6:** Reicht auch ein Viertel nicht, kommt eine Meldung mit der Abhilfe (`[llm] num_ctx` oder ein Modell mit mehr Kontext) statt «HTTP 400». Eine gekürzte Beschreibung trägt wie bisher den Hinweis, dass das LLM nur den Anfang gelesen hat.
 
-Offen: 3, 4 und 5.
+Strategie 3 ist auch umgesetzt (Funktion `verdichte` in `crates/maigrate-core/src/beschreibung.rs`):
+
+- Greift nur, wenn der Code nicht in den Prompt passt. Kürzerer Code geht unverändert ans LLM.
+- Kommentarzeilen fallen weg.
+- Wiederholt sich ein Block von 1 bis 8 Zeilen mindestens dreimal und unterscheidet sich nur in Namen, Zahlen und Strings, bleiben die ersten zwei Wiederholungen ganz. Von den übrigen steht je eine Kommentarzeile mit den Werten, die sich ändern. So sieht das LLM alle Tabellen und Spalten.
+- Als Name gilt, was in `[...]` steht oder `_` oder eine Ziffer enthält. Namen ohne beides erkennt die Verdichtung nicht.
+- Reicht auch das nicht, wird wie bisher gekürzt.
+
+Gemessen an der längsten Procedure im Testbestand: 66'792 Zeichen vorher, 44'009 nachher. Der Platz bei 32'768 Tokens reicht für etwa 52'000 Zeichen. Die Procedure geht also ganz ans LLM. Mit dem LLM noch nicht getestet.
+
+Offen: 4 und 5.
 
 ## Weiteres Vorgehen (Entscheid 2026-12-22)
 
