@@ -1106,6 +1106,11 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
             });
             respond_json(req, 200, &v)
         }
+        // Speicher des LLM-Modells für die Kopfleiste
+        (Method::Get, ["api", "llm"]) => match maigrate_core::llm::speicher(&sh.cfg.llm) {
+            Ok(v) => respond_json(req, 200, &v),
+            Err(e) => respond_json(req, 502, &json!({"fehler": format!("{e:#}")})),
+        },
         (Method::Get, ["api", "projekte"]) => match projekte_ansicht(sh) {
             Ok(v) => respond_json(req, 200, &v),
             Err(e) => respond_json(req, 500, &json!({"fehler": format!("{e:#}")})),

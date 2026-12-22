@@ -327,6 +327,52 @@ fn functions(sql: &str) -> String {
 }
 
 /// Ollama will eine Zahl (Sekunden, `-1` = immer) oder eine Dauer wie `30m`.
+/// Speicher des Modells laut Ollama (`/api/ps`): `bytes` gesamt, `vram` davon auf der GPU,
+/// `kontext` in Tokens, `datei` Grösse des Modells auf der Platte. Ollama zählt Gewichte, die es
+/// aus der Datei einblendet, nicht immer mit; dann ist `bytes` viel kleiner als `datei`. `Null` bei anderen Schnittstellen; `geladen: false`, wenn das Modell
+/// gerade nicht im Speicher ist.
+pub fn speicher(cfg: &LlmConfig) -> Result<Value> {
+    if cfg.url.is_empty() || cfg.api != "ollama" {
+        return Ok(Value::Null);
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(3)))
+        .build()
+        .into();
+    let hole = |pfad: &str| -> Result<Value> {
+        let url = format!("{}{pfad}", cfg.url.trim_end_matches('/'));
+        let text = agent
+            .get(&url)
+            .call()
+            .with_context(|| format!("LLM nicht erreichbar: {url}"))?
+            .body_mut()
+            .read_to_string()?;
+        Ok(serde_json::from_str(&text)?)
+    };
+    let modell = |v: &Value| {
+        v["models"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|m| m["name"] == cfg.model.as_str() || m["model"] == cfg.model.as_str())
+            .cloned()
+    };
+    let datei = hole("/api/tags")
+        .ok()
+        .and_then(|v| modell(&v))
+        .map_or(Value::Null, |m| m["size"].clone());
+    Ok(match modell(&hole("/api/ps")?) {
+        Some(m) => json!({
+            "geladen": true,
+            "bytes": m["size"],
+            "vram": m["size_vram"],
+            "kontext": m["context_length"],
+            "datei": datei,
+        }),
+        None => json!({"geladen": false, "datei": datei}),
+    })
+}
+
 fn keep_alive(v: &str) -> Value {
     match v.trim().parse::<i64>() {
         Ok(n) => json!(n),

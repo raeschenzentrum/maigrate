@@ -91,6 +91,8 @@ const TEXT = {
       all_objs: "alle Objekte zeigen", objs: "Objekte", planned: "Nur geplant: Nichts wurde an Teradata gesendet.",
       calls_n: (n, a) => `${n} LLM-Aufrufe, ${a} Versuche auf Teradata`, none: "keine" },
     connected: "verbunden", offline: "Dienst nicht erreichbar",
+    ram: (gb, gpu) => `${gb} GB RAM${gpu ? `, davon ${gpu} GB GPU` : ""}`, ram_datei: (gb) => `Modell ${gb} GB`, ram_aus: "nicht geladen",
+    ram_t: "Speicher des Modells laut Ollama, alle 30 Sekunden neu. Ollama zählt Gewichte, die es direkt aus der Modelldatei einblendet, nicht immer mit. Dann ist die Zahl viel kleiner als das Modell.",
     new_run: "Neuer Lauf",
     s1: "Quelle", s1_help: "Zip-Datei mit den exportierten MS-SQL-Skripten.",
     upload: "Zip hochladen …", uploading: "lade hoch …", other_path: "Anderen Pfad auf dem Server eingeben",
@@ -244,6 +246,8 @@ const TEXT = {
       all_objs: "show all objects", objs: "objects", planned: "Planned only: nothing was sent to Teradata.",
       calls_n: (n, a) => `${n} LLM calls, ${a} tries on Teradata`, none: "none" },
     connected: "connected", offline: "Service not reachable",
+    ram: (gb, gpu) => `${gb} GB RAM${gpu ? `, ${gpu} GB of it on GPU` : ""}`, ram_datei: (gb) => `model ${gb} GB`, ram_aus: "not loaded",
+    ram_t: "Model memory according to Ollama, refreshed every 30 seconds. Ollama does not always count weights it maps directly from the model file. Then the number is much smaller than the model.",
     new_run: "New run",
     s1: "Source", s1_help: "Zip file with the exported MS SQL scripts.",
     upload: "Upload zip …", uploading: "uploading …", other_path: "Enter another path on the server",
@@ -428,8 +432,23 @@ function go(v, id, tab) {
 async function loadInfo() {
   try {
     info = await api("/api/info");
-    $("#conn").innerHTML = `<span class="dot ok"></span>${T().connected} · ${esc(info.praefix || "")} · ${esc(info.llm || "LLM " + T().off)}`; $("#conn").title = $("#conn").textContent;
+    $("#conn").innerHTML = `<span class="dot ok"></span>${T().connected} · ${esc(info.praefix || "")} · ${esc(info.llm || "LLM " + T().off)}<span id="ram"></span>`; $("#conn").title = $("#conn").textContent;
+    loadRam();
   } catch (e) { $("#conn").innerHTML = `<span class="dot bad"></span>${T().offline}`; }
+}
+
+// Speicher des LLM-Modells hinter dem Namen; nur bei Ollama
+async function loadRam() {
+  const el = $("#ram");
+  if (!el || !info || !info.llm || document.hidden) return;
+  let r;
+  try { r = await api("/api/llm", {}, false); } catch (e) { el.textContent = ""; return; }
+  if (!r) { el.textContent = ""; return; }
+  const gb = (b) => (b / 1e9).toLocaleString(lang === "de" ? "de-CH" : "en", { maximumFractionDigits: 1 });
+  const datei = r.datei ? ` (${T().ram_datei(gb(r.datei))})` : "";
+  el.textContent = " · " + (r.geladen ? T().ram(gb(r.bytes), r.vram && r.vram < r.bytes ? gb(r.vram) : "") : T().ram_aus) + datei;
+  el.title = T().ram_t;
+  $("#conn").title = $("#conn").textContent;
 }
 
 // ---------------------------------------------------------------- Formular
@@ -2329,6 +2348,7 @@ window.onpopstate = () => { if (location.hash === "#merkliste") go("merkliste");
   mkApi().catch(() => {});
   route();
   setInterval(loadJobs, 3000);
+  setInterval(loadRam, 30000);
   setInterval(refreshProjekte, 10000);
   window.addEventListener("focus", refreshProjekte);
 })();
