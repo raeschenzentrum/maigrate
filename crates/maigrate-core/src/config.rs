@@ -226,6 +226,9 @@ pub struct Llm {
     /// Ordner mit Markdown-Dateien; passende Abschnitte aus Seiten mit `ki: übersetzen` im Kopf
     /// gehen beim Übersetzen und Reparieren mit. Der Dienst setzt sie selbst (Anwendung und Projekt).
     pub wissen: Vec<String>,
+    /// Dienst, der den Speicher der GPU auf dem LLM-Server meldet (`deploy/gpu_speicher.py`),
+    /// z. B. `http://host:11435`. Leer: die Kopfleiste zeigt nur, was Ollama meldet.
+    pub gpu_url: String,
 }
 
 impl Default for Llm {
@@ -246,6 +249,7 @@ impl Default for Llm {
             review: true,
             fresh: false,
             wissen: Vec::new(),
+            gpu_url: String::new(),
         }
     }
 }

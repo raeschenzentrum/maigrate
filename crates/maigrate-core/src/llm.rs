@@ -361,7 +361,7 @@ pub fn speicher(cfg: &LlmConfig) -> Result<Value> {
         .ok()
         .and_then(|v| modell(&v))
         .map_or(Value::Null, |m| m["size"].clone());
-    Ok(match modell(&hole("/api/ps")?) {
+    let mut v = match modell(&hole("/api/ps")?) {
         Some(m) => json!({
             "geladen": true,
             "bytes": m["size"],
@@ -370,7 +370,18 @@ pub fn speicher(cfg: &LlmConfig) -> Result<Value> {
             "datei": datei,
         }),
         None => json!({"geladen": false, "datei": datei}),
-    })
+    };
+    // Ollama zählt auf manchen GPUs zu wenig; der echte Wert kommt vom Server selbst
+    if !cfg.gpu_url.is_empty() {
+        v["gpu"] = agent
+            .get(&cfg.gpu_url)
+            .call()
+            .ok()
+            .and_then(|mut r| r.body_mut().read_to_string().ok())
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .map_or(Value::Null, |g| g["karten"].clone());
+    }
+    Ok(v)
 }
 
 fn keep_alive(v: &str) -> Value {

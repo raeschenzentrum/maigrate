@@ -91,8 +91,9 @@ const TEXT = {
       all_objs: "alle Objekte zeigen", objs: "Objekte", planned: "Nur geplant: Nichts wurde an Teradata gesendet.",
       calls_n: (n, a) => `${n} LLM-Aufrufe, ${a} Versuche auf Teradata`, none: "keine" },
     connected: "verbunden", offline: "Dienst nicht erreichbar",
-    ram: (gb, gpu) => `${gb} GB RAM${gpu ? `, davon ${gpu} GB GPU` : ""}`, ram_datei: (gb) => `Modell ${gb} GB`, ram_aus: "nicht geladen",
-    ram_t: "Speicher des Modells laut Ollama, alle 30 Sekunden neu. Ollama zählt Gewichte, die es direkt aus der Modelldatei einblendet, nicht immer mit. Dann ist die Zahl viel kleiner als das Modell.",
+    ram_geladen: "geladen", ram_aus: "nicht geladen", ram_datei: (gb) => `Modell ${gb} GB`, ram_gpu: (b, g) => `GPU ${b} / ${g} GB`,
+    ram_t: (o, gtt) => `Alle 30 Sekunden neu. GPU: belegter Speicher der ganzen GPU, laut Server.${gtt ? ` Dazu ${gtt} GB Arbeitsspeicher, den die GPU mitbenutzt (GTT).` : ""} Ollama selbst meldet für das Modell ${o} GB; auf GPUs mit gemeinsamem Speicher ist das zu wenig.`,
+    ram_t_ohne: (o) => `Alle 30 Sekunden neu. Ollama meldet für das Modell ${o} GB; auf GPUs mit gemeinsamem Speicher ist das zu wenig. Den echten Wert zeigt mAIgrate mit [llm] gpu_url.`,
     new_run: "Neuer Lauf",
     s1: "Quelle", s1_help: "Zip-Datei mit den exportierten MS-SQL-Skripten.",
     upload: "Zip hochladen …", uploading: "lade hoch …", other_path: "Anderen Pfad auf dem Server eingeben",
@@ -246,8 +247,9 @@ const TEXT = {
       all_objs: "show all objects", objs: "objects", planned: "Planned only: nothing was sent to Teradata.",
       calls_n: (n, a) => `${n} LLM calls, ${a} tries on Teradata`, none: "none" },
     connected: "connected", offline: "Service not reachable",
-    ram: (gb, gpu) => `${gb} GB RAM${gpu ? `, ${gpu} GB of it on GPU` : ""}`, ram_datei: (gb) => `model ${gb} GB`, ram_aus: "not loaded",
-    ram_t: "Model memory according to Ollama, refreshed every 30 seconds. Ollama does not always count weights it maps directly from the model file. Then the number is much smaller than the model.",
+    ram_geladen: "loaded", ram_aus: "not loaded", ram_datei: (gb) => `model ${gb} GB`, ram_gpu: (b, g) => `GPU ${b} / ${g} GB`,
+    ram_t: (o, gtt) => `Refreshed every 30 seconds. GPU: memory used on the whole GPU, according to the server.${gtt ? ` Plus ${gtt} GB of system memory the GPU also uses (GTT).` : ""} Ollama itself reports ${o} GB for the model; on GPUs with shared memory that is too low.`,
+    ram_t_ohne: (o) => `Refreshed every 30 seconds. Ollama reports ${o} GB for the model; on GPUs with shared memory that is too low. mAIgrate shows the real value with [llm] gpu_url.`,
     new_run: "New run",
     s1: "Source", s1_help: "Zip file with the exported MS SQL scripts.",
     upload: "Upload zip …", uploading: "uploading …", other_path: "Enter another path on the server",
@@ -445,9 +447,14 @@ async function loadRam() {
   try { r = await api("/api/llm", {}, false); } catch (e) { el.textContent = ""; return; }
   if (!r) { el.textContent = ""; return; }
   const gb = (b) => (b / 1e9).toLocaleString(lang === "de" ? "de-CH" : "en", { maximumFractionDigits: 1 });
-  const datei = r.datei ? ` (${T().ram_datei(gb(r.datei))})` : "";
-  el.textContent = " · " + (r.geladen ? T().ram(gb(r.bytes), r.vram && r.vram < r.bytes ? gb(r.vram) : "") : T().ram_aus) + datei;
-  el.title = T().ram_t;
+  // Belegt auf der GPU laut Server, sonst nur Modellgrösse und ob es geladen ist
+  const k = (r.gpu || [])[0], teile = [];
+  if (k) teile.push(T().ram_gpu(gb(k.vram_belegt), gb(k.vram_gesamt)));
+  if (r.datei) teile.push(T().ram_datei(gb(r.datei)));
+  teile.push(r.geladen ? T().ram_geladen : T().ram_aus);
+  el.textContent = " · " + teile.join(", ");
+  const o = r.bytes ? gb(r.bytes) : "?";
+  el.title = k ? T().ram_t(o, k.gtt_belegt ? gb(k.gtt_belegt) : "") : T().ram_t_ohne(o);
   $("#conn").title = $("#conn").textContent;
 }
 
