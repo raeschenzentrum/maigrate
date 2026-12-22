@@ -440,10 +440,18 @@ fn kurz_ddl(ddl: &str, code: &str) -> String {
     )
 }
 
-/// Wie viel Code neben Anweisung und Antwort in den Kontext passt. SQL braucht etwa ein Token
-/// je drei Zeichen.
-fn platz(num_ctx: u32) -> usize {
-    (num_ctx as usize).saturating_sub(8000) * 3
+/// Zeichen je Token, vorsichtig geschätzt. Gemessen bei langem SQL: 2,4 bis 2,5, bei kurzem 3,3
+/// (U35).
+const ZEICHEN_JE_TOKEN: f64 = 2.2;
+/// Tokens für die Antwort. Beim zweiten Versuch steht auch die erste Antwort im Prompt.
+const ANTWORT_TOKENS: usize = 6000;
+
+/// Wie viele Zeichen Code und Tabellen Platz haben neben `fest` Zeichen für alles andere
+/// (Anweisungen, Verweise, Wissen, bisheriger Text). `anteil` wie bei [`Aufgabe::anfrage`].
+fn platz(num_ctx: u32, fest: usize, anteil: f64) -> usize {
+    let alles = (num_ctx as usize).saturating_sub(ANTWORT_TOKENS) as f64 * ZEICHEN_JE_TOKEN;
+    // 200 Zeichen für den Hinweis auf die Kürzung und die Namen im Kopf der Anfrage
+    ((alles - fest as f64 - 200.0).max(0.0) * anteil) as usize
 }
 
 /// Was an einer Beschreibung auffällt, per Code geprüft.
@@ -544,11 +552,6 @@ pub struct Erstellen<'a> {
     pub wissen: &'a str,
 }
 
-fn eingaben(a: &Akte, platz: usize) -> (String, String, String, bool) {
-    let (code, tabellen, gekuerzt) = a.passend(platz);
-    (a.verweise_text(), code, tabellen, gekuerzt)
-}
-
 impl Aufgabe for Erstellen<'_> {
     type Ergebnis = Fassung;
 
@@ -556,7 +559,22 @@ impl Aufgabe for Erstellen<'_> {
         active().prompts.beschreibung_system.clone()
     }
 
-    fn anfrage(&self) -> String {
+    fn anfrage(&self, anteil: f64) -> String {
+        self.eingabe(anteil).0
+    }
+
+    fn lies(&self, antwort: &str, anteil: f64) -> Gelesen<Fassung> {
+        let v = match json_objekt(antwort) {
+            Ok(v) => v,
+            Err(e) => return Gelesen::Mangel(e, None),
+        };
+        self.lies_json(&v, anteil)
+    }
+}
+
+impl Erstellen<'_> {
+    /// Anfrage und ob der Code darin gekürzt ist.
+    fn eingabe(&self, anteil: f64) -> (String, bool) {
         let a = self.akte;
         let alt = self.alt.map_or(String::new(), |(t, abw)| {
             let l: Vec<String> = abw
@@ -576,10 +594,20 @@ impl Aufgabe for Erstellen<'_> {
                 self.wissen
             )
         };
-        let voll = platz(self.num_ctx).saturating_sub(alt.chars().count());
-        let (verweise, code, tabellen, _) = eingaben(a, voll);
-        fill(
-            &active().prompts.beschreibung_erstellen,
+        let p = &active().prompts;
+        let verweise = a.verweise_text();
+        let fest = [
+            p.beschreibung_system.as_str(),
+            &p.beschreibung_erstellen,
+            &verweise,
+            &alt,
+        ]
+        .iter()
+        .map(|t| t.chars().count())
+        .sum();
+        let (code, tabellen, gekuerzt) = a.passend(platz(self.num_ctx, fest, anteil));
+        let text = fill(
+            &p.beschreibung_erstellen,
             &[
                 ("art", &a.art),
                 ("name", &a.name),
@@ -589,14 +617,12 @@ impl Aufgabe for Erstellen<'_> {
                 ("code", &code),
                 ("zusatz", &alt),
             ],
-        )
+        );
+        (text, gekuerzt)
     }
 
-    fn lies(&self, antwort: &str) -> Gelesen<Fassung> {
-        let v = match json_objekt(antwort) {
-            Ok(v) => v,
-            Err(e) => return Gelesen::Mangel(e, None),
-        };
+    fn lies_json(&self, v: &Value, anteil: f64) -> Gelesen<Fassung> {
+        let v = v.clone();
         if satz(&v["zweck"]).is_empty() {
             return Gelesen::Mangel("\"zweck\" fehlt.".into(), None);
         }
@@ -631,12 +657,9 @@ impl Aufgabe for Erstellen<'_> {
                 b.unbekannt.join(", ")
             ));
         }
-        let voll = platz(self.num_ctx)
-            .saturating_sub(self.alt.map_or(0, |(t, _)| t.chars().count()))
-            .max(4000);
         let f = Fassung {
             text,
-            gekuerzt: self.akte.code.chars().count() > voll,
+            gekuerzt: self.eingabe(anteil).1,
         };
         if mangel.is_empty() {
             Gelesen::Gut(f)
@@ -668,14 +691,22 @@ impl Aufgabe for Pruefen<'_> {
         active().prompts.beschreibung_system.clone()
     }
 
-    fn anfrage(&self) -> String {
+    fn anfrage(&self, anteil: f64) -> String {
         let a = self.akte;
-        let (verweise, code, tabellen, _) = eingaben(
-            a,
-            platz(self.num_ctx).saturating_sub(self.text.chars().count()),
-        );
+        let p = &active().prompts;
+        let verweise = a.verweise_text();
+        let fest = [
+            p.beschreibung_system.as_str(),
+            &p.beschreibung_pruefen,
+            &verweise,
+            self.text,
+        ]
+        .iter()
+        .map(|t| t.chars().count())
+        .sum();
+        let (code, tabellen, _) = a.passend(platz(self.num_ctx, fest, anteil));
         fill(
-            &active().prompts.beschreibung_pruefen,
+            &p.beschreibung_pruefen,
             &[
                 ("art", &a.art),
                 ("name", &a.name),
@@ -688,7 +719,7 @@ impl Aufgabe for Pruefen<'_> {
         )
     }
 
-    fn lies(&self, antwort: &str) -> Gelesen<Vec<Abweichung>> {
+    fn lies(&self, antwort: &str, _: f64) -> Gelesen<Vec<Abweichung>> {
         let v = match json_objekt(antwort) {
             Ok(v) => v,
             Err(e) => return Gelesen::Mangel(e, None),
@@ -1028,10 +1059,10 @@ mod tests {
             alt: None,
             wissen: "",
         };
-        assert!(auf.anfrage().contains("E2: Tabelle `KUNDE_STG`"));
+        assert!(auf.anfrage(1.0).contains("E2: Tabelle `KUNDE_STG`"));
         // Kommentare des Autors sieht das LLM, in die Prüfsumme gehen sie nicht ein
-        assert!(auf.anfrage().contains("schliesst alte Zeilen"));
-        assert!(auf.anfrage().contains("sicher): `ALLES`"));
+        assert!(auf.anfrage(1.0).contains("schliesst alte Zeilen"));
+        assert!(auf.anfrage(1.0).contains("sicher): `ALLES`"));
         // Erste Antwort ohne A1 und mit erfundener Spalte: zweiter Versuch
         let schlecht = ANTWORT
             .replace("\"A1\"", "\"A9\"")
@@ -1133,5 +1164,26 @@ mod tests {
         a.code = format!("{}\n{}", a.code, "SELECT 1;\n".repeat(2000));
         let (c, _, g) = a.passend(5000);
         assert!(g && c.contains("gekürzt") && c.chars().count() < 5100);
+    }
+
+    #[test]
+    fn prompt_passt_in_den_kontext() {
+        // So lang wie die längste Procedure im Testbestand (U35)
+        let mut a = akte(SQL);
+        a.original = None;
+        a.code = "UPDATE dbo.KUNDE SET BIS = NULL WHERE ID = 1;\n".repeat(1500);
+        let auf = Erstellen {
+            akte: &a,
+            num_ctx: 32768,
+            alt: None,
+            wissen: "",
+        };
+        for anteil in [1.0, 0.5] {
+            let (t, g) = auf.eingabe(anteil);
+            let system = active().prompts.beschreibung_system.chars().count();
+            let tokens = (t.chars().count() + system) as f64 / ZEICHEN_JE_TOKEN;
+            assert!(g && tokens + ANTWORT_TOKENS as f64 <= 32768.0, "{tokens}");
+        }
+        assert!(auf.eingabe(0.5).0.len() < auf.eingabe(1.0).0.len());
     }
 }

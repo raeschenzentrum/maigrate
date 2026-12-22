@@ -1,6 +1,6 @@
 ---
 titel: "Beschreibung für sehr lange Objekte"
-status: "offen"
+status: "in Arbeit"
 kategorie: "Frontends"
 stufe: "6"
 ---
@@ -44,3 +44,29 @@ Zu prüfen: Ollama meldet «currently available». Möglich ist, dass der Server
 3. 4 nur, wenn danach noch Objekte gekürzt werden müssen. 5 nur, wenn der LLM-Server genug Speicher hat.
 
 Prüfen mit der längsten Procedure des Testbestands und mit F25 (Beschreibung prüfen), das denselben Platz braucht.
+
+## Umgesetzt (2026-12-22)
+
+- **1:** `platz()` rechnet mit 2,2 Zeichen je Token und lässt 6000 Tokens für die Antwort frei, auch für die Korrektur, bei der die erste Antwort im Prompt steht. Mitgezählt werden Anweisungen, Verweise, Wissen und der bisherige Text. Ein Test prüft, dass ein Objekt so lang wie die längste Procedure in 32'768 Tokens passt.
+- **2:** Meldet das LLM einen zu langen Prompt, fragt `loese()` mit der Hälfte des Codes noch einmal, danach mit einem Viertel. Gilt für alle Aufgaben, auch für «Beschreibung prüfen».
+- **6:** Reicht auch ein Viertel nicht, kommt eine Meldung mit der Abhilfe (`[llm] num_ctx` oder ein Modell mit mehr Kontext) statt «HTTP 400». Eine gekürzte Beschreibung trägt wie bisher den Hinweis, dass das LLM nur den Anfang gelesen hat.
+
+Offen: 3, 4 und 5.
+
+## Weiteres Vorgehen (Entscheid 2026-12-22)
+
+Kürzen ist nur eine Notlösung. Wird der Code abgeschnitten, sieht das LLM nur den Anfang und kann den Zweck falsch einschätzen. Beispiel: Die Procedure baut erst Hilfstabellen auf und lädt erst ganz am Schluss die eigentliche Zieltabelle. Die Verweise bleiben auch dann vollständig, weil sie aus der Lineage kommen. Falsch oder dünn wird nur die Erklärung.
+
+Darum in dieser Reihenfolge:
+
+1. **3, Code verdichten:** gleich gebaute Anweisungen zusammenfassen. Billig, und bei den langen Procedures im Testbestand reicht das wahrscheinlich.
+2. **4, in Teilen beschreiben,** für alles, was danach noch zu lang ist:
+   - **Aufteilen:** Code an Anweisungsgrenzen in Stücke teilen, z. B. je Block mit `INSERT`, `UPDATE` oder `MERGE`. Kommentare bleiben bei ihrem Stück, weil sie oft gerade dieses Stück erklären. Code und Kommentare nicht getrennt schicken, sonst geht der Bezug verloren.
+   - **Verstehen:** Das LLM beschreibt jedes Stück kurz: was es liest, was es schreibt, wozu.
+   - **Ablegen:** jede Zusammenfassung mit Prüfsumme des Stücks speichern. Ändert sich der Code, liest mAIgrate nur die geänderten Stücke neu.
+   - **Zusammenführen:** Aus den Zusammenfassungen und den Verweisen aus der Lineage schreibt das LLM die Beschreibung des ganzen Objekts.
+   - Kurze Objekte bleiben bei einem Aufruf.
+3. Gekürzt beschreiben nur noch, wenn auch 3 und 4 nicht reichen.
+
+Ein Vector Store hilft hier nicht. Er findet zu einer Frage die passenden Stücke, eine Beschreibung braucht aber alle Stücke. Er ist eigenes Todo U36.
+
