@@ -286,7 +286,14 @@ impl Akte {
         }
         // Zu lang: erst gleich gebaute Zeilen zusammenfassen (U35, Strategie 3), dann kürzen
         let roh = if self.code.chars().count() > platz {
-            verdichte(self.original.as_deref().unwrap_or(&self.code))
+            // Mit Kommentaren, wenn es so passt; sie erklären oft, was der Code nicht zeigt
+            let quelle = self.original.as_deref().unwrap_or(&self.code);
+            let mit = verdichte(quelle, true);
+            if mit.chars().count() <= platz {
+                mit
+            } else {
+                verdichte(quelle, false)
+            }
         } else {
             self.code.clone()
         };
@@ -460,19 +467,21 @@ fn platz(num_ctx: u32, fest: usize, anteil: f64) -> usize {
     ((alles - fest as f64 - 200.0).max(0.0) * anteil) as usize
 }
 
-/// Code ohne Kommentarzeilen, gleich gebaute Zeilen zusammengefasst (U35, Strategie 3).
+/// Code mit gleich gebauten Zeilen zusammengefasst (U35, Strategie 3). Leerzeilen und
+/// Trennlinien aus `-` fallen weg, andere Kommentarzeilen nur ohne `kommentare`.
 ///
 /// Wiederholt sich ein Block von 1 bis 8 Zeilen mindestens dreimal, die sich nur in Namen,
 /// Zahlen und Strings unterscheiden, bleiben die ersten zwei Wiederholungen ganz. Von den
 /// übrigen steht je eine Kommentarzeile mit den Werten, die sich ändern. So sieht das LLM
 /// alle Tabellen und Spalten, aber nicht jedes Mal den gleichen Rahmen.
-pub fn verdichte(code: &str) -> String {
+pub fn verdichte(code: &str, kommentare: bool) -> String {
     let zeilen: Vec<&str> = code
         .lines()
         .map(str::trim_end)
         .filter(|z| {
             let t = z.trim_start();
-            !t.is_empty() && !t.starts_with("--")
+            let strich = t.chars().all(|c| c == '-');
+            !t.is_empty() && !strich && (kommentare || !t.starts_with("--"))
         })
         .collect();
     let formen: Vec<(String, Vec<String>)> = zeilen.iter().map(|z| form(z)).collect();
@@ -516,7 +525,7 @@ pub fn verdichte(code: &str) -> String {
             .collect();
         let _ = writeln!(
             aus,
-            "-- … {} weitere gleich gebaute Stellen, je Zeile die Werte, die sich ändern:",
+            "-- [mAIgrate] Hier folgen im Code {} weitere Wiederholungen dieses Blocks. Sie sind echter Code, nicht auskommentiert. Um Platz zu sparen, steht je Wiederholung nur eine Zeile mit den Werten, die sich ändern:",
             r - 2
         );
         for w in &werte[2..] {
@@ -1291,12 +1300,17 @@ mod tests {
             );
         }
         c.push_str("SELECT 1;\n");
-        let v = verdichte(&c);
-        assert!(v.contains("48 weitere") && v.contains("RT_49") && v.contains("SELECT 1"));
+        let v = verdichte(&c, false);
+        assert!(verdichte(&c, true).contains("-- Kopf"));
+        assert!(
+            v.contains("48 weitere Wiederholungen")
+                && v.contains("RT_49")
+                && v.contains("SELECT 1")
+        );
         assert!(!v.contains("-- Kopf") && !v.contains("[dbo].[A_T] |"));
         assert!(v.len() * 3 < c.len() * 2, "{v}");
         // Kurzer Code bleibt, wie er ist
-        assert_eq!(verdichte("SELECT a\nFROM b"), "SELECT a\nFROM b\n");
+        assert_eq!(verdichte("SELECT a\nFROM b", true), "SELECT a\nFROM b\n");
     }
 
     #[test]

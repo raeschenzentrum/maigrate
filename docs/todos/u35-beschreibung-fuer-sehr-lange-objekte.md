@@ -54,12 +54,13 @@ Prüfen mit der längsten Procedure des Testbestands und mit F25 (Beschreibung p
 Strategie 3 ist auch umgesetzt (Funktion `verdichte` in `crates/maigrate-core/src/beschreibung.rs`):
 
 - Greift nur, wenn der Code nicht in den Prompt passt. Kürzerer Code geht unverändert ans LLM.
-- Kommentarzeilen fallen weg.
+- Leerzeilen und Trennlinien aus `-` fallen weg. Andere Kommentare bleiben, wenn es so passt. Sonst fallen auch sie weg. Kommentare erklären oft, was der Code nicht zeigt, zum Beispiel was vor dem Aufruf zu tun ist.
+- Die Zusammenfassung sagt dem LLM ausdrücklich, dass die Wiederholungen echter Code sind. Ohne diesen Satz hielt das LLM sie für auskommentiert.
 - Wiederholt sich ein Block von 1 bis 8 Zeilen mindestens dreimal und unterscheidet sich nur in Namen, Zahlen und Strings, bleiben die ersten zwei Wiederholungen ganz. Von den übrigen steht je eine Kommentarzeile mit den Werten, die sich ändern. So sieht das LLM alle Tabellen und Spalten.
 - Als Name gilt, was in `[...]` steht oder `_` oder eine Ziffer enthält. Namen ohne beides erkennt die Verdichtung nicht.
 - Reicht auch das nicht, wird wie bisher gekürzt.
 
-Gemessen an der längsten Procedure im Testbestand: 66'792 Zeichen vorher, 44'009 nachher. Der Platz bei 32'768 Tokens reicht für etwa 52'000 Zeichen. Die Procedure geht also ganz ans LLM. Mit dem LLM noch nicht getestet.
+Gemessen an der längsten Procedure im Testbestand: 66'792 Zeichen vorher, 49'795 verdichtet mit Kommentaren, 44'009 ohne. Der Platz bei 32'768 Tokens reicht für etwa 52'000 Zeichen. Die Procedure geht also mit Kommentaren ganz ans LLM. Mit dem LLM getestet: nicht gekürzt, Beschreibung in 103 Sekunden, kein Befund.
 
 Offen: 4 und 5.
 
