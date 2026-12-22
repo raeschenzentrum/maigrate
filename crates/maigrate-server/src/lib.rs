@@ -1107,10 +1107,24 @@ fn handle(sh: &Arc<Shared>, mut req: Request) -> Result<()> {
             respond_json(req, 200, &v)
         }
         // Speicher des LLM-Modells für die Kopfleiste
-        (Method::Get, ["api", "llm"]) => match maigrate_core::llm::speicher(&sh.cfg.llm) {
-            Ok(v) => respond_json(req, 200, &v),
-            Err(e) => respond_json(req, 502, &json!({"fehler": format!("{e:#}")})),
-        },
+        // Mit `kurz` nur, ob das LLM gerade arbeitet, ohne Ollama zu fragen
+        (Method::Get, ["api", "llm"]) => {
+            let (anfragen, vor) = maigrate_core::llm::aktivitaet();
+            let akt = json!({"anfragen": anfragen, "vor_s": vor});
+            if param("kurz").is_some() {
+                return respond_json(req, 200, &akt);
+            }
+            match maigrate_core::llm::speicher(&sh.cfg.llm) {
+                Ok(mut v) => {
+                    if v.is_object() {
+                        v["anfragen"] = akt["anfragen"].clone();
+                        v["vor_s"] = akt["vor_s"].clone();
+                    }
+                    respond_json(req, 200, &v)
+                }
+                Err(e) => respond_json(req, 502, &json!({"fehler": format!("{e:#}")})),
+            }
+        }
         (Method::Get, ["api", "projekte"]) => match projekte_ansicht(sh) {
             Ok(v) => respond_json(req, 200, &v),
             Err(e) => respond_json(req, 500, &json!({"fehler": format!("{e:#}")})),

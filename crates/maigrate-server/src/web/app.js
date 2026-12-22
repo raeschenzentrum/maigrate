@@ -92,8 +92,8 @@ const TEXT = {
       calls_n: (n, a) => `${n} LLM-Aufrufe, ${a} Versuche auf Teradata`, none: "keine" },
     connected: "verbunden", offline: "Dienst nicht erreichbar",
     ram_geladen: "geladen", ram_aus: "nicht geladen", ram_datei: (gb) => `Modell ${gb} GB`, ram_gpu: (b, g) => `GPU ${b} / ${g} GB`,
-    ram_t: (o, gtt) => `Alle 30 Sekunden neu. GPU: belegter Speicher der ganzen GPU, laut Server.${gtt ? ` Dazu ${gtt} GB Arbeitsspeicher, den die GPU mitbenutzt (GTT).` : ""} Ollama selbst meldet für das Modell ${o} GB; auf GPUs mit gemeinsamem Speicher ist das zu wenig.`,
-    ram_t_ohne: (o) => `Alle 30 Sekunden neu. Ollama meldet für das Modell ${o} GB; auf GPUs mit gemeinsamem Speicher ist das zu wenig. Den echten Wert zeigt mAIgrate mit [llm] gpu_url.`,
+    ram_t: (o, gtt) => `Alle 3 Minuten neu, während das LLM arbeitet alle 10 Sekunden. GPU: belegter Speicher der ganzen GPU, laut Server.${gtt ? ` Dazu ${gtt} GB Arbeitsspeicher, den die GPU mitbenutzt (GTT).` : ""} Ollama selbst meldet für das Modell ${o} GB; auf GPUs mit gemeinsamem Speicher ist das zu wenig.`,
+    ram_t_ohne: (o) => `Alle 3 Minuten neu, während das LLM arbeitet alle 10 Sekunden. Ollama meldet für das Modell ${o} GB; auf GPUs mit gemeinsamem Speicher ist das zu wenig. Den echten Wert zeigt mAIgrate mit [llm] gpu_url.`,
     new_run: "Neuer Lauf",
     s1: "Quelle", s1_help: "Zip-Datei mit den exportierten MS-SQL-Skripten.",
     upload: "Zip hochladen …", uploading: "lade hoch …", other_path: "Anderen Pfad auf dem Server eingeben",
@@ -248,8 +248,8 @@ const TEXT = {
       calls_n: (n, a) => `${n} LLM calls, ${a} tries on Teradata`, none: "none" },
     connected: "connected", offline: "Service not reachable",
     ram_geladen: "loaded", ram_aus: "not loaded", ram_datei: (gb) => `model ${gb} GB`, ram_gpu: (b, g) => `GPU ${b} / ${g} GB`,
-    ram_t: (o, gtt) => `Refreshed every 30 seconds. GPU: memory used on the whole GPU, according to the server.${gtt ? ` Plus ${gtt} GB of system memory the GPU also uses (GTT).` : ""} Ollama itself reports ${o} GB for the model; on GPUs with shared memory that is too low.`,
-    ram_t_ohne: (o) => `Refreshed every 30 seconds. Ollama reports ${o} GB for the model; on GPUs with shared memory that is too low. mAIgrate shows the real value with [llm] gpu_url.`,
+    ram_t: (o, gtt) => `Refreshed every 3 minutes, every 10 seconds while the LLM is working. GPU: memory used on the whole GPU, according to the server.${gtt ? ` Plus ${gtt} GB of system memory the GPU also uses (GTT).` : ""} Ollama itself reports ${o} GB for the model; on GPUs with shared memory that is too low.`,
+    ram_t_ohne: (o) => `Refreshed every 3 minutes, every 10 seconds while the LLM is working. Ollama reports ${o} GB for the model; on GPUs with shared memory that is too low. mAIgrate shows the real value with [llm] gpu_url.`,
     new_run: "New run",
     s1: "Source", s1_help: "Zip file with the exported MS SQL scripts.",
     upload: "Upload zip …", uploading: "uploading …", other_path: "Enter another path on the server",
@@ -439,10 +439,21 @@ async function loadInfo() {
   } catch (e) { $("#conn").innerHTML = `<span class="dot bad"></span>${T().offline}`; }
 }
 
-// Speicher des LLM-Modells hinter dem Namen; nur bei Ollama
+// Speicher des LLM-Modells hinter dem Namen; nur bei Ollama. Alle 3 Minuten neu, solange das
+// LLM arbeitet oder vor weniger als einer Minute gearbeitet hat alle 10 Sekunden. Ob es arbeitet,
+// weiss der Dienst selbst; dafür fragt er Ollama nicht.
+let ramZeit = 0;
+async function ramTakt() {
+  if (!info || !info.llm || document.hidden) return;
+  let a;
+  try { a = await api("/api/llm?kurz=1", {}, false); } catch (e) { return; }
+  const aktiv = a.anfragen > 0 || (a.vor_s != null && a.vor_s < 60);
+  if (Date.now() - ramZeit >= (aktiv ? 10000 : 180000)) loadRam();
+}
 async function loadRam() {
   const el = $("#ram");
   if (!el || !info || !info.llm || document.hidden) return;
+  ramZeit = Date.now();
   let r;
   try { r = await api("/api/llm", {}, false); } catch (e) { el.textContent = ""; return; }
   if (!r) { el.textContent = ""; return; }
@@ -2355,7 +2366,7 @@ window.onpopstate = () => { if (location.hash === "#merkliste") go("merkliste");
   mkApi().catch(() => {});
   route();
   setInterval(loadJobs, 3000);
-  setInterval(loadRam, 30000);
+  setInterval(ramTakt, 10000);
   setInterval(refreshProjekte, 10000);
   window.addEventListener("focus", refreshProjekte);
 })();

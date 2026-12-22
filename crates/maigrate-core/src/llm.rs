@@ -5,7 +5,43 @@
 //! gleiche Anfrage, gleiche Antwort, kein zweiter Aufruf.
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// Laufende Anfragen ans LLM in diesem Prozess und Ende der letzten (Unix-Sekunden).
+static LAUFEN: AtomicUsize = AtomicUsize::new(0);
+static LETZTE: AtomicU64 = AtomicU64::new(0);
+
+fn jetzt() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Zählt eine Anfrage, solange sie läuft.
+struct Laeuft;
+impl Laeuft {
+    fn neu() -> Self {
+        LAUFEN.fetch_add(1, Ordering::Relaxed);
+        Laeuft
+    }
+}
+impl Drop for Laeuft {
+    fn drop(&mut self) {
+        LAUFEN.fetch_sub(1, Ordering::Relaxed);
+        LETZTE.store(jetzt(), Ordering::Relaxed);
+    }
+}
+
+/// Laufende Anfragen ans LLM und Sekunden seit der letzten; `None`, wenn es noch keine gab.
+/// Die Kopfleiste fragt den Speicher nur dann oft ab, wenn das LLM arbeitet.
+pub fn aktivitaet() -> (usize, Option<u64>) {
+    let l = LETZTE.load(Ordering::Relaxed);
+    (
+        LAUFEN.load(Ordering::Relaxed),
+        (l > 0).then(|| jetzt().saturating_sub(l)),
+    )
+}
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
@@ -238,6 +274,7 @@ impl LlmClient {
     }
 
     fn post(&self, path: &str, body: Value) -> Result<Value> {
+        let _laeuft = Laeuft::neu();
         let url = format!("{}{path}", self.cfg.url.trim_end_matches('/'));
         let mut req = self
             .agent
